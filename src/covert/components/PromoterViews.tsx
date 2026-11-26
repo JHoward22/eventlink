@@ -584,6 +584,27 @@ export function PromoterLayout({
                   >
                     Edit
                   </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      const stamp = Date.now();
+                      await onCreateEvent({
+                        ...event,
+                        id: `evt-${stamp}`,
+                        name: `${event.name} (Copy)`,
+                        status: 'Draft',
+                        ticketsSold: 0,
+                        revenue: 0,
+                        checkedIn: 0,
+                        tiers: event.tiers.map((t, i) => ({ ...t, id: `tier-${stamp}-${i}`, sold: 0 })),
+                        promoCodes: event.promoCodes?.map((c) => ({ ...c, ...('used' in c ? { used: 0 } : {}) }))
+                      });
+                      showToast('Event duplicated as a draft.');
+                    }}
+                    className="px-3 min-h-[36px] rounded-lg bg-[#1B1E27] text-[12px] font-semibold text-[#C8CDD8] hover:text-[#F0F1F5]"
+                  >
+                    Duplicate
+                  </button>
                   {pendingDeleteId === event.id ? (
                     <div className="flex items-center gap-1.5">
                       <button
