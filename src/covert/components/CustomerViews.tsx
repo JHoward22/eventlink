@@ -63,6 +63,22 @@ export function CustomerLayout({
   const [confirmedTicket, setConfirmedTicket] = useState<TicketRecord | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
+
+  const [passLookup, setPassLookupState] = useState('');
+
+  useEffect(() => { setPassLookupState(localStorage.getItem('covert-pass-lookup') || ''); }, []);
+
+  const setPassLookup = (v: string) => { setPassLookupState(v); localStorage.setItem('covert-pass-lookup', v); };
+
+  const lookupKey = passLookup.trim().toLowerCase();
+
+  const lookupDigits = lookupKey.replace(/\D/g, '');
+
+  const myTickets = !lookupKey ? tickets : tickets.filter((t) =>
+
+    (t.customerEmail || '').toLowerCase() === lookupKey ||
+
+    (lookupDigits.length >= 7 && (t.customerPhone || '').replace(/\D/g, '').endsWith(lookupDigits.slice(-10))));
   const [showSearch, setShowSearch] = useState(false);
   const [filter, setFilter] = useState<'upcoming' | 'past' | 'tickets'>('upcoming');
   const [categoryFilter, setCategoryFilter] = useState<string>('All');
@@ -285,7 +301,22 @@ export function CustomerLayout({
         </div>
 
         {filter === 'tickets' ? (
-          <div>
+          <div className="space-y-3.5">
+            <div className="flex gap-2">
+              <input
+                value={passLookup}
+                onChange={(e) => setPassLookup(e.target.value)}
+                placeholder="Enter your email or phone to find your passes"
+                aria-label="Look up my passes"
+                className="co-input py-2.5 text-[13px] flex-1"
+              />
+              {passLookup && (
+                <Button variant="ghost" onClick={() => setPassLookup('')}>Clear</Button>
+              )}
+            </div>
+            {lookupKey && myTickets.length === 0 && tickets.length > 0 && (
+              <p className="text-[13px] text-[#8C92A0]">No passes found for that email or phone.</p>
+            )}
             {tickets.length === 0 ? (
               <Card className="py-12 text-center space-y-3">
                 <Ticket size={36} className="mx-auto text-zinc-600" />
@@ -296,7 +327,7 @@ export function CustomerLayout({
               </Card>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {tickets.map((tk) => {
+                {myTickets.map((tk) => {
                   const evt = events.find((e) => e.id === tk.eventId) || events[0];
                   return (
                     <Card
