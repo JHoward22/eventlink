@@ -10,9 +10,36 @@ export interface RailNavContextValue {
 
 export const PromoterRailContext = createContext<RailNavContextValue | null>(null);
 
+let audioCtx: AudioContext | null = null;
+const playScanTone = (type: 'success' | 'error' | 'warning') => {
+  try {
+    const Ctx = (window as any).AudioContext || (window as any).webkitAudioContext;
+    if (!Ctx) return;
+    audioCtx = audioCtx || new Ctx();
+    const ctx = audioCtx!;
+    const notes = type === 'success' ? [880, 1320] : type === 'warning' ? [520, 520] : [180, 140];
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = type === 'success' ? 'sine' : 'square';
+      osc.frequency.value = freq;
+      const t = ctx.currentTime + i * 0.13;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.25, t + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.13);
+    });
+  } catch {
+    // Audio unavailable; ignore.
+  }
+};
+
 export const hapticFeedback = (
   type: 'light' | 'medium' | 'heavy' | 'success' | 'warning' | 'error' = 'light'
 ) => {
+  if (type === 'success' || type === 'error' || type === 'warning') playScanTone(type);
   if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
     const pattern = type === 'heavy' || type === 'error' ? 25 : type === 'success' ? [12, 30, 12] : 8;
     try {
