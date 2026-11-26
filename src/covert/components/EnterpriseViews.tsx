@@ -34,6 +34,17 @@ function StatusPill({ children, tone = 'neutral' }: { children: React.ReactNode;
   return <span className={`inline-flex px-2 py-1 rounded-full border text-[11px] font-bold uppercase tracking-wide ${toneClass}`}>{children}</span>;
 }
 
+function exportOrdersCsv(list: Order[]) {
+  const cols = ['id','createdAt','eventName','customerName','customerEmail','customerPhone','status','paymentStatus','channel','subtotal','discount','serviceFee','total'] as const;
+  const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const rows = [cols.join(','), ...list.map((o) => [...cols.map((c) => esc((o as any)[c])), esc(o.lineItems.map((l) => `${l.quantity}x ${l.tierName}`).join('; '))].join(','))];
+  rows[0] += ',items';
+  const url = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv' }));
+  const a = document.createElement('a');
+  a.href = url; a.download = `covert-orders-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+  URL.revokeObjectURL(url);
+}
+
 export function OrdersView({ orders, bottomNav }: { orders: Order[]; bottomNav: React.ReactNode }) {
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState<'all' | Order['status']>('all');
@@ -57,6 +68,7 @@ export function OrdersView({ orders, bottomNav }: { orders: Order[]; bottomNav: 
             <option value="cancelled">Cancelled</option>
             <option value="refunded">Refunded</option>
           </select>
+          <button type="button" onClick={() => exportOrdersCsv(shown)} className="co-input md:w-40 min-h-11 font-semibold">Export CSV</button>
         </div>
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
