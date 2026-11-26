@@ -28,3 +28,4 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+- src/covert/ holds the ported Covert Tickets SPA; it renders client-only via src/routes/index.tsx and src/routes/$.tsx because it reads window/IndexedDB during render and owns its own paths.

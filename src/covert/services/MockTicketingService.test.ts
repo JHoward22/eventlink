@@ -1,0 +1,67 @@
+// @ts-nocheck -- ported prototype test.
+import { describe, expect, test } from 'vitest';
+import { MockTicketingService } from './MockTicketingService';
+
+function checkoutFor(eventId: string, tierId: string, overrides: Record<string, unknown> = {}) {
+  return {
+    eventId,
+    tierId,
+    quantity: 2,
+    customerInfo: { name: 'Contract Test Fan', email: 'contract@example.com', phone: '7165550199' },
+    marketingConsent: { email: true, sms: false },
+    demoPaymentResult: 'success' as const,
+    ...overrides
+  };
+}
+
+describe('MockTicketingService contract', () => {
+  test('issues one credential per admission and preserves consent', async () => {
+    const service = new MockTicketingService();
+    const seed = await service.resetDemo();
+    const event = seed.events.find((candidate) => candidate.status === 'Live' && candidate.tiers.some((tier) => tier.quantity - tier.sold >= 2));
+    expect(event).toBeDefined();
+    const tier = event!.tiers.find((candidate) => candidate.quantity - candidate.sold >= 2)!;
+
+    const result = await service.checkout(checkoutFor(event!.id, tier.id));
+    expect(result.tickets).toHaveLength(2);
+    expect(new Set(result.tickets.map((ticket) => ticket.code)).size).toBe(2);
+    expect(result.tickets.every((ticket) => ticket.quantity === 1)).toBe(true);
+    expect(result.tickets.every((ticket) => ticket.orderId === result.order.id)).toBe(true);
+    expect(result.snapshot.customers.find((fan) => fan.email === 'contract@example.com')?.emailOptIn).toBe(true);
+    expect(result.snapshot.customers.find((fan) => fan.email === 'contract@example.com')?.smsOptIn).toBe(false);
+  });
+
+  test('simulates failed payment without changing inventory', async () => {
+    const service = new MockTicketingService();
+    const seed = await service.resetDemo();
+    const event = seed.events.find((candidate) => candidate.status === 'Live')!;
+    const tier = event.tiers[0];
+    const before = tier.sold;
+
+    await expect(service.checkout(checkoutFor(event.id, tier.id, { quantity: 1, demoPaymentResult: 'failed' }))).rejects.toThrow('Demo payment failed');
+    const after = await service.bootstrap();
+    expect(after.events.find((candidate) => candidate.id === event.id)?.tiers.find((candidate) => candidate.id === tier.id)?.sold).toBe(before);
+  });
+
+  test('rejects wrong-event and duplicate scans while supporting offline status and reversal', async () => {
+    const service = new MockTicketingService();
+    const seed = await service.resetDemo();
+    const ticket = seed.tickets.find((candidate) => !candidate.checkedIn)!;
+    const otherEvent = seed.events.find((candidate) => candidate.id !== ticket.eventId)!;
+
+    const wrong = await service.scan({ eventId: otherEvent.id, codeOrPayload: ticket.qrPayload, deviceId: 'device-b', offline: false });
+    expect(wrong.outcome.title).toBe('Wrong event');
+
+    const first = await service.scan({ eventId: ticket.eventId, codeOrPayload: ticket.qrPayload, deviceId: 'device-a', offline: true });
+    expect(first.outcome.status).toBe('success');
+    expect(first.outcome.provisional).toBe(true);
+    expect(first.outcome.ticket?.syncStatus).toBe('offline-pending');
+
+    const duplicate = await service.scan({ eventId: ticket.eventId, codeOrPayload: ticket.qrPayload, deviceId: 'device-b', offline: false });
+    expect(duplicate.outcome.title).toBe('Already scanned');
+
+    const reversed = await service.reverseCheckIn(ticket.id);
+    expect(reversed.tickets.find((candidate) => candidate.id === ticket.id)?.checkedIn).toBe(false);
+    expect(reversed.auditEvents.some((event) => event.action === 'ticket.check_in_reversed')).toBe(true);
+  });
+});

@@ -1,0 +1,2636 @@
+// @ts-nocheck -- ported prototype code; written for looser compiler settings than this project.
+import React, { useState } from 'react';
+import {
+  ArrowLeft,
+  BarChart3,
+  Bell,
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  Copy,
+  Database,
+  DollarSign,
+  Home,
+  Layout,
+  Lock,
+  Megaphone,
+  MessageSquare,
+  Plus,
+  QrCode,
+  Scan,
+  Settings,
+  ShoppingBag,
+  Ticket,
+  Trash2,
+  Upload,
+  User,
+  Users,
+  X,
+  XCircle
+} from 'lucide-react';
+import { motion, AnimatePresence } from 'motion/react';
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis
+} from 'recharts';
+import {
+  AutomationRule,
+  Campaign,
+  Conversation,
+  CrewMember,
+  Customer,
+  Event,
+  EventCategory,
+  GHLConfig,
+  Message,
+  Notification,
+  Order,
+  Payout,
+  ProviderState,
+  PromoCode,
+  SecurityConfig,
+  TicketRecord,
+  AuditEvent
+} from '../types';
+import { resolveEventImage } from '../eventAssets';
+import { Button, Card, EventImage, MobileHeader, MobileScreen, PromoterRailContext, hapticFeedback } from './MobileShell';
+import { StaffChat } from './StaffChat';
+import { AlertsHubView, CRMView, CustomerProfileView } from './AlertsCRMViews';
+import { InboxView, OrdersView, ReportsView, SettingsView } from './EnterpriseViews';
+
+export function PromoterLayout({
+  activeTab,
+  setActiveTab,
+  events,
+  orders,
+  onCreateEvent,
+  onUpdateEvent,
+  onDeleteEvent,
+  customers,
+  onAddCustomer,
+  onUpdateCustomer,
+  onSendDirectMessage,
+  ghlConfig,
+  onUpdateGhlConfig,
+  onSyncAllGHL,
+  tickets,
+  campaigns,
+  onSendCampaign,
+  onDispatchCampaign,
+  onDeleteCampaign,
+  automations,
+  onToggleAutomation,
+  onUpdateAutomation,
+  onCreateAutomation,
+  onDeleteAutomation,
+  onBulkCustomers,
+  payouts,
+  availableBalance,
+  onInitiatePayout,
+  crew,
+  onAddCrew,
+  onRemoveCrew,
+  notifications,
+  onMarkNotificationsRead,
+  messages,
+  conversations,
+  auditEvents,
+  providerState,
+  onSendMessage,
+  securityConfig,
+  onUpdateSecurityConfig,
+  onEnterDoorMode,
+  onPreviewCustomerStore,
+  onResetDemo,
+  showToast
+}: {
+  activeTab: string;
+  setActiveTab: (t: string) => void;
+  events: Event[];
+  orders: Order[];
+  onCreateEvent: (e: Event) => Promise<void>;
+  onUpdateEvent: (e: Event) => Promise<void>;
+  onDeleteEvent: (id: string) => Promise<void>;
+  customers: Customer[];
+  onAddCustomer: (c: Customer) => void;
+  onUpdateCustomer: (c: Customer) => void;
+  onSendDirectMessage: (
+    customerId: string,
+    payload: { channel: 'sms' | 'email'; subject?: string; message: string }
+  ) => Promise<void>;
+  ghlConfig: GHLConfig;
+  onUpdateGhlConfig: (cfg: Partial<GHLConfig>) => Promise<void>;
+  onSyncAllGHL: () => Promise<void>;
+  tickets: TicketRecord[];
+  campaigns: Campaign[];
+  onSendCampaign: (c: Campaign) => void;
+  onDispatchCampaign: (id: string) => Promise<void>;
+  onDeleteCampaign: (id: string) => Promise<void>;
+  automations: AutomationRule[];
+  onToggleAutomation: (id: string) => void;
+  onUpdateAutomation: (id: string, patch: Partial<AutomationRule>) => Promise<void>;
+  onCreateAutomation: (rule: Omit<AutomationRule, 'id' | 'sentCount'>) => Promise<void>;
+  onDeleteAutomation: (id: string) => Promise<void>;
+  onBulkCustomers: (payload: {
+    customerIds: string[];
+    action: 'add-tag' | 'sync-ghl' | 'set-stage';
+    tag?: string;
+    lifecycleStage?: Customer['lifecycleStage'];
+  }) => Promise<void>;
+  payouts: Payout[];
+  availableBalance: number;
+  onInitiatePayout: (method: 'Standard' | 'Instant') => Promise<void>;
+  crew: CrewMember[];
+  onAddCrew: (member: { name: string; role: string; phone: string }) => Promise<void>;
+  onRemoveCrew: (id: string) => Promise<void>;
+  notifications: Notification[];
+  onMarkNotificationsRead: () => Promise<void>;
+  messages: Message[];
+  conversations: Conversation[];
+  auditEvents: AuditEvent[];
+  providerState: ProviderState;
+  onSendMessage: (text: string, conversationId?: string) => void;
+  securityConfig: { requirePin: boolean };
+  onUpdateSecurityConfig: (cfg: Partial<SecurityConfig>) => Promise<void>;
+  onEnterDoorMode: () => void;
+  onPreviewCustomerStore: () => void;
+  onResetDemo: () => Promise<void>;
+  showToast: (m: string) => void;
+}) {
+  const [subPage, setSubPage] = useState<string | null>(null);
+  const [editingEvent, setEditingEvent] = useState<Event | null>(null);
+  const [viewingEventId, setViewingEventId] = useState<string | null>(null);
+  const [viewingCustomerId, setViewingCustomerId] = useState<string | null>(null);
+  const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [eventFilter, setEventFilter] = useState<'All' | 'Live' | 'Draft' | 'Ended'>('All');
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+
+  const liveEvents = events.filter((e) => !e.isTemplate);
+  const nextEvent = liveEvents.find((e) => e.status === 'Live') || liveEvents[0];
+  const viewingEvent = events.find((e) => e.id === viewingEventId) || null;
+  const viewingCustomer = customers.find((c) => c.id === viewingCustomerId) || null;
+  const unreadNotifs = notifications.filter((n) => !n.isRead).length;
+
+  const navItems = [
+    { id: 'home', label: 'Overview', icon: Home },
+    { id: 'events', label: 'Events', icon: Calendar },
+    { id: 'orders', label: 'Orders', icon: ShoppingBag },
+    { id: 'customers', label: 'Fans', icon: Users },
+    { id: 'alerts', label: 'Campaigns', icon: Megaphone },
+    { id: 'inbox', label: 'Inbox', icon: MessageSquare },
+    { id: 'reports', label: 'Reports', icon: BarChart3 },
+    { id: 'ops', label: 'Settings', icon: Settings }
+  ] as const;
+
+  const navigatePrimary = (tabId: string) => {
+    hapticFeedback('light');
+    setSubPage(null);
+    setActiveTab(tabId);
+  };
+
+  const bottomNav = (
+    <nav className="flex gap-1 overflow-x-auto no-scrollbar">
+      {navItems.map((item) => {
+        const Icon = item.icon;
+        const active = activeTab === item.id && !subPage;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={() => navigatePrimary(item.id)}
+            className={`min-h-[48px] min-w-[68px] flex-1 flex flex-col items-center justify-center gap-1 rounded-xl transition-colors whitespace-nowrap ${
+              active ? 'text-[#F0F1F5]' : 'text-[#676C7A] hover:text-[#C8CDD8]'
+            }`}
+          >
+            <span className={active ? 'text-[#F5A524]' : ''}>
+              <Icon size={20} />
+            </span>
+            <span className="text-[11px] font-semibold leading-none">{item.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
+
+  const tabletRail = (
+    <div className="flex flex-col h-full py-4 px-2 justify-between">
+      <div className="space-y-1.5">
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id && !subPage;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigatePrimary(item.id)}
+              className={`w-full py-2.5 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors ${
+                active
+                  ? 'bg-[#232734] text-[#F0F1F5] border border-white/[0.1]'
+                  : 'text-[#8C92A0] hover:text-[#F0F1F5] hover:bg-white/[0.03]'
+              }`}
+            >
+              <Icon size={19} className={active ? 'text-[#F5A524]' : ''} />
+              <span className="text-[11px] font-semibold leading-none">{item.label}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="space-y-2 pt-3 border-t border-white/[0.07]">
+        <button
+          type="button"
+          onClick={() => {
+            setEditingEvent(null);
+            setSubPage('create-event');
+          }}
+          className="w-full py-2.5 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex flex-col items-center justify-center gap-1"
+        >
+          <Plus size={18} />
+          <span className="text-[10px] font-bold leading-none">New</span>
+        </button>
+        <button
+          type="button"
+          onClick={onEnterDoorMode}
+          className="w-full py-2.5 rounded-xl bg-[#171921] border border-white/[0.08] text-[#F5A524] flex flex-col items-center justify-center gap-1"
+        >
+          <Scan size={18} />
+          <span className="text-[10px] font-semibold leading-none">Door</span>
+        </button>
+      </div>
+    </div>
+  );
+
+  const desktopSidebar = (
+    <div className="flex flex-col h-full p-4 justify-between">
+      <div className="space-y-6">
+        <div className="px-2 pt-1">
+          <p className="text-[11px] font-semibold text-[#8C92A0] uppercase tracking-wider">
+            Covert Tickets
+          </p>
+          <p className="text-[15px] font-bold text-[#F0F1F5] mt-0.5 truncate">
+            Covert Event Operations
+          </p>
+        </div>
+
+        <nav className="space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeTab === item.id && !subPage;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => navigatePrimary(item.id)}
+                className={`w-full min-h-[42px] px-3 rounded-xl flex items-center gap-3 text-[13px] font-semibold transition-colors ${
+                  active
+                    ? 'bg-[#232734] text-[#F0F1F5] border border-white/[0.1]'
+                    : 'text-[#8C92A0] hover:text-[#F0F1F5] hover:bg-white/[0.03]'
+                }`}
+              >
+                <Icon size={18} className={active ? 'text-[#F5A524]' : ''} />
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="space-y-1 pt-4 border-t border-white/[0.07]">
+          <p className="px-3 pb-1 text-[11px] font-semibold text-[#676C7A] uppercase tracking-wider">
+            Quick Tools
+          </p>
+          <button
+            type="button"
+            onClick={() => setSubPage('team-management')}
+            className={`w-full min-h-[38px] px-3 rounded-xl flex items-center gap-2.5 text-[13px] font-medium transition-colors ${
+              subPage === 'team-management'
+                ? 'bg-[#1B1E27] text-[#F0F1F5]'
+                : 'text-[#8C92A0] hover:text-[#F0F1F5] hover:bg-white/[0.03]'
+            }`}
+          >
+            <MessageSquare size={16} />
+            Crew & Staff Chat
+          </button>
+        </div>
+      </div>
+
+      <div className="space-y-2 pt-4 border-t border-white/[0.07]">
+        <Button
+          variant="primary"
+          className="w-full min-h-[42px] text-[13px]"
+          onClick={() => {
+            setEditingEvent(null);
+            setSubPage('create-event');
+          }}
+        >
+          <Plus size={16} />
+          New Event
+        </Button>
+        <Button
+          variant="secondary"
+          className="w-full min-h-[40px] text-[12px]"
+          onClick={onEnterDoorMode}
+        >
+          <Scan size={15} className="text-[#F5A524]" />
+          Door Scanner
+        </Button>
+      </div>
+    </div>
+  );
+
+  const renderContent = () => {
+    if (subPage === 'create-event') {
+    return (
+      <CreateEventFlow
+        events={events}
+        initialData={editingEvent || undefined}
+        onCancel={() => {
+          setSubPage(null);
+          setEditingEvent(null);
+        }}
+        onPublish={async (savedEvent) => {
+          if (editingEvent) {
+            await onUpdateEvent(savedEvent);
+            showToast('Event updated.');
+          } else {
+            await onCreateEvent(savedEvent);
+            showToast(savedEvent.status === 'Live' ? 'Event published live!' : 'Draft saved.');
+          }
+          setSubPage(null);
+          setEditingEvent(null);
+        }}
+      />
+    );
+  }
+
+  if (subPage === 'event-stats' && viewingEvent) {
+    return (
+      <EventManagementView
+        event={viewingEvent}
+        tickets={tickets.filter((t) => t.eventId === viewingEvent.id)}
+        onUpdateEvent={onUpdateEvent}
+        onEditEvent={() => {
+          setEditingEvent(viewingEvent);
+          setSubPage('create-event');
+        }}
+        onBack={() => {
+          setSubPage(null);
+          setViewingEventId(null);
+        }}
+        showToast={showToast}
+      />
+    );
+  }
+
+  if (subPage === 'customer-profile' && viewingCustomer) {
+    return (
+      <CustomerProfileView
+        customer={viewingCustomer}
+        onUpdateCustomer={onUpdateCustomer}
+        onSendDirectMessage={onSendDirectMessage}
+        showToast={showToast}
+        onBack={() => {
+          setSubPage(null);
+          setViewingCustomerId(null);
+        }}
+      />
+    );
+  }
+
+  if (subPage === 'team-management') {
+    return (
+      <TeamManagementView
+        crew={crew}
+        onAddCrew={onAddCrew}
+        onRemoveCrew={onRemoveCrew}
+        messages={messages}
+        conversations={conversations}
+        onSendMessage={onSendMessage}
+        showToast={showToast}
+        onBack={() => setSubPage(null)}
+      />
+    );
+  }
+
+  if (activeTab === 'alerts') {
+    return (
+      <AlertsHubView
+        customers={customers}
+        events={liveEvents}
+        tickets={tickets}
+        campaigns={campaigns}
+        onSendCampaign={onSendCampaign}
+        onDispatchCampaign={onDispatchCampaign}
+        onDeleteCampaign={onDeleteCampaign}
+        automations={automations}
+        onToggleAutomation={onToggleAutomation}
+        onUpdateAutomation={onUpdateAutomation}
+        onCreateAutomation={onCreateAutomation}
+        onDeleteAutomation={onDeleteAutomation}
+        showToast={showToast}
+        bottomNav={bottomNav}
+      />
+    );
+  }
+
+  if (activeTab === 'orders') {
+    return <OrdersView orders={orders} bottomNav={bottomNav} />;
+  }
+
+  if (activeTab === 'inbox') {
+    return (
+      <InboxView
+        customers={customers}
+        onSend={onSendDirectMessage}
+        bottomNav={bottomNav}
+        showToast={showToast}
+      />
+    );
+  }
+
+  if (activeTab === 'reports') {
+    return (
+      <ReportsView
+        events={liveEvents}
+        orders={orders}
+        tickets={tickets}
+        auditEvents={auditEvents}
+        bottomNav={bottomNav}
+      />
+    );
+  }
+
+  if (activeTab === 'customers') {
+    return (
+      <CRMView
+        customers={customers}
+        onSelectCustomer={(c) => {
+          setViewingCustomerId(c.id);
+          setSubPage('customer-profile');
+        }}
+        onAddCustomer={onAddCustomer}
+        onBulkAction={onBulkCustomers}
+        showToast={showToast}
+        bottomNav={bottomNav}
+      />
+    );
+  }
+
+  if (activeTab === 'ops') {
+    return (
+      <SettingsView
+        providerState={providerState}
+        onResetDemo={onResetDemo}
+        onPreviewStore={onPreviewCustomerStore}
+        onOpenScanner={onEnterDoorMode}
+        bottomNav={bottomNav}
+      />
+    );
+  }
+
+  if (activeTab === 'events') {
+    const shownEvents = liveEvents.filter(
+      (e) => eventFilter === 'All' || e.status === eventFilter
+    );
+    return (
+      <MobileScreen
+        header={
+          <MobileHeader
+            title="Events"
+            subtitle="Westside Gunn · 4th Rope"
+            rightAction={
+              <button
+                type="button"
+                aria-label="New Event"
+                onClick={() => {
+                  setEditingEvent(null);
+                  setSubPage('create-event');
+                }}
+                className="min-w-[40px] min-h-[40px] md:px-3.5 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center gap-1.5 text-[12px] font-semibold"
+              >
+                <Plus size={18} />
+                <span className="hidden md:inline">New Event</span>
+              </button>
+            }
+          />
+        }
+        bottomBar={bottomNav}
+      >
+        <div className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="grid grid-cols-4 gap-1 p-1 bg-[#13151B] border border-white/[0.07] rounded-xl w-full sm:max-w-[360px]">
+              {(['All', 'Live', 'Draft', 'Ended'] as const).map((status) => (
+                <button
+                  key={status}
+                  type="button"
+                  onClick={() => setEventFilter(status)}
+                  className={`min-h-[36px] rounded-lg text-[12px] font-semibold transition-colors ${
+                    eventFilter === status
+                      ? 'bg-[#232734] text-[#F0F1F5] border border-white/[0.1]'
+                      : 'text-[#8C92A0]'
+                  }`}
+                >
+                  {status}
+                </button>
+              ))}
+            </div>
+            <span className="hidden sm:inline text-[12px] text-[#8C92A0] tabular-nums">
+              Showing {shownEvents.length} {shownEvents.length === 1 ? 'show' : 'shows'}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 md:gap-4">
+            {shownEvents.map((event) => (
+              <Card
+                key={event.id}
+                onClick={() => {
+                  setViewingEventId(event.id);
+                  setSubPage('event-stats');
+                }}
+                className="space-y-3 flex flex-col justify-between"
+              >
+                <div className="flex items-center gap-3.5">
+                  <EventImage
+                    src={resolveEventImage(event.image)}
+                    alt={event.name}
+                    className="w-16 h-16 rounded-xl object-cover shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-[15px] text-[#F0F1F5] truncate">{event.name}</p>
+                    <p className="text-[12px] text-[#8C92A0] truncate mt-0.5">
+                      {event.status} · {event.date} · {event.venue}
+                    </p>
+                    <p className="text-[12px] font-semibold text-[#F5A524] tabular-nums mt-1">
+                      {event.ticketsSold.toLocaleString()} sold · ${event.revenue.toLocaleString()}
+                    </p>
+                  </div>
+                </div>
+
+                <div
+                  className="flex items-center justify-end gap-2 pt-2 border-t border-white/[0.06]"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingEvent(event);
+                      setSubPage('create-event');
+                    }}
+                    className="px-3 min-h-[36px] rounded-lg bg-[#1B1E27] text-[12px] font-semibold text-[#C8CDD8] hover:text-[#F0F1F5]"
+                  >
+                    Edit
+                  </button>
+                  {pendingDeleteId === event.id ? (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await onDeleteEvent(event.id);
+                          setPendingDeleteId(null);
+                          showToast('Event deleted.');
+                        }}
+                        className="px-3 min-h-[36px] rounded-lg bg-[#EF4444] text-white text-[12px] font-semibold"
+                      >
+                        Confirm
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPendingDeleteId(null)}
+                        className="px-2.5 min-h-[36px] rounded-lg bg-[#1B1E27] text-[#8C92A0] text-[12px]"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setPendingDeleteId(event.id)}
+                      className="px-3 min-h-[36px] rounded-lg bg-[#1B1E27] text-[12px] font-semibold text-[#F87171] hover:text-red-300"
+                    >
+                      Delete
+                    </button>
+                  )}
+                </div>
+              </Card>
+            ))}
+
+            {shownEvents.length === 0 && (
+              <Card className="py-12 text-center space-y-3 md:col-span-2 lg:col-span-3">
+                <Calendar size={36} className="mx-auto text-[#676C7A]" />
+                <p className="text-sm text-[#8C92A0]">No {eventFilter.toLowerCase()} events.</p>
+                <Button
+                  variant="primary"
+                  onClick={() => {
+                    setEditingEvent(null);
+                    setSubPage('create-event');
+                  }}
+                  className="mx-auto"
+                >
+                  Create Event
+                </Button>
+              </Card>
+            )}
+          </div>
+        </div>
+      </MobileScreen>
+    );
+  }
+
+  // Default: HOME TAB
+  const totalGross = liveEvents.reduce((acc, e) => acc + e.revenue, 0);
+  const totalSold = liveEvents.reduce((acc, e) => acc + e.ticketsSold, 0);
+
+  return (
+    <MobileScreen
+      header={
+        <MobileHeader
+          title="Covert Operations"
+          subtitle="Westside Gunn · 4th Rope Wrestling"
+          rightAction={
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Notifications"
+                onClick={() => {
+                  setIsNotificationsOpen(true);
+                  if (unreadNotifs > 0) onMarkNotificationsRead();
+                }}
+                className={`min-w-[40px] min-h-[40px] rounded-xl bg-[#13151B] border flex items-center justify-center gap-1 px-2.5 ${
+                  unreadNotifs > 0
+                    ? 'border-[#F5A524]/40 text-[#F5A524]'
+                    : 'border-white/[0.08] text-[#9499A6]'
+                }`}
+              >
+                <Bell size={17} />
+                {unreadNotifs > 0 && (
+                  <span className="text-[11px] font-bold tabular-nums">{unreadNotifs}</span>
+                )}
+              </button>
+              <button
+                type="button"
+                aria-label="Crew chat"
+                onClick={() => setSubPage('team-management')}
+                className="min-w-[40px] min-h-[40px] rounded-xl bg-[#13151B] border border-white/[0.08] flex items-center justify-center text-[#9499A6] hover:text-[#F0F1F5]"
+              >
+                <MessageSquare size={17} />
+              </button>
+            </div>
+          }
+        />
+      }
+      bottomBar={bottomNav}
+    >
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-5 lg:gap-6 items-start">
+        {/* Left Column: Next Event Hero + Copy Ticket Link + Desktop Roster */}
+        <div className="md:col-span-7 space-y-5">
+          {nextEvent && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold text-[#8C92A0]">Next Live Event</span>
+                <span
+                  className={`text-[12px] font-semibold ${
+                    nextEvent.status === 'Live' ? 'text-[#34D399]' : 'text-[#8C92A0]'
+                  }`}
+                >
+                  {nextEvent.status === 'Live' ? 'On Sale' : nextEvent.status}
+                </span>
+              </div>
+
+              <Card
+                onClick={() => {
+                  hapticFeedback('medium');
+                  setViewingEventId(nextEvent.id);
+                  setSubPage('event-stats');
+                }}
+                className="p-0 overflow-hidden border-white/[0.08]"
+              >
+                <div className="relative h-44 md:h-52 lg:h-60">
+                  <EventImage
+                    src={resolveEventImage(nextEvent.image)}
+                    alt={nextEvent.name}
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C10] via-[#0B0C10]/45 to-transparent" />
+                  <div className="absolute bottom-3.5 left-4 right-4 md:bottom-5 md:left-5 md:right-5">
+                    <p className="text-[11px] md:text-[12px] font-semibold text-[#F5A524]">
+                      {nextEvent.category} · {nextEvent.date}
+                    </p>
+                    <h2 className="font-display-title text-2xl md:text-3xl font-extrabold text-[#F0F1F5] leading-tight mt-0.5">
+                      {nextEvent.name}
+                    </h2>
+                    <p className="text-[12px] md:text-[13px] text-[#C4C8D4] mt-0.5">
+                      {nextEvent.venue} · {nextEvent.city}
+                    </p>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 lg:grid-cols-3 divide-x divide-white/[0.07] border-t border-white/[0.07] bg-[#13151B]">
+                  <div className="px-4 py-3">
+                    <p className="text-[11px] text-[#8C92A0]">Tickets Sold</p>
+                    <p className="text-lg font-bold text-[#F0F1F5] tabular-nums">
+                      {nextEvent.ticketsSold.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="px-4 py-3">
+                    <p className="text-[11px] text-[#8C92A0]">Gross Revenue</p>
+                    <p className="text-lg font-bold text-[#F5A524] tabular-nums">
+                      ${nextEvent.revenue.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="hidden lg:block px-4 py-3">
+                    <p className="text-[11px] text-[#8C92A0]">Checked In</p>
+                    <p className="text-lg font-bold text-[#34D399] tabular-nums">
+                      {nextEvent.checkedIn.toLocaleString()}
+                    </p>
+                  </div>
+                </div>
+              </Card>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
+                <Button
+                  variant="primary"
+                  className="w-full"
+                  onClick={() => {
+                    const url = `${window.location.origin}/?event=${nextEvent.id}`;
+                    navigator.clipboard?.writeText(url);
+                    hapticFeedback('success');
+                    showToast('Ticket storefront link copied!');
+                  }}
+                >
+                  <Copy size={16} />
+                  Copy Ticket Link
+                </Button>
+                <Button
+                  variant="secondary"
+                  className="hidden lg:flex w-full"
+                  onClick={() => {
+                    setViewingEventId(nextEvent.id);
+                    setSubPage('event-stats');
+                  }}
+                >
+                  <BarChart3 size={16} className="text-[#F5A524]" />
+                  Manage Show & Promos
+                </Button>
+              </div>
+            </section>
+          )}
+
+          {/* Desktop Upcoming Roster Table */}
+          <section className="hidden lg:block space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-semibold text-[#8C92A0]">Active Roster & Shows</span>
+              <button
+                type="button"
+                onClick={() => setActiveTab('events')}
+                className="text-[12px] font-semibold text-[#F5A524]"
+              >
+                View All Events
+              </button>
+            </div>
+            <div className="bg-[#13151B] border border-white/[0.07] rounded-2xl divide-y divide-white/[0.06] overflow-hidden">
+              {liveEvents.slice(0, 4).map((ev) => (
+                <button
+                  key={ev.id}
+                  type="button"
+                  onClick={() => {
+                    setViewingEventId(ev.id);
+                    setSubPage('event-stats');
+                  }}
+                  className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#191C24] transition-colors"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <EventImage
+                      src={resolveEventImage(ev.image)}
+                      alt={ev.name}
+                      className="w-10 h-10 rounded-lg object-cover shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-semibold text-[#F0F1F5] truncate">{ev.name}</p>
+                      <p className="text-[11px] text-[#8C92A0] truncate">
+                        {ev.date} · {ev.venue}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-[13px] font-bold text-[#F5A524] tabular-nums">
+                      ${ev.revenue.toLocaleString()}
+                    </p>
+                    <p className="text-[11px] text-[#8C92A0] tabular-nums">
+                      {ev.ticketsSold.toLocaleString()} sold
+                    </p>
+                  </div>
+                </button>
+              ))}
+            </div>
+          </section>
+        </div>
+
+        {/* Right Column: 2x2 Quick Actions (Monochrome B&W) + Totals + Desktop Activity */}
+        <div className="md:col-span-5 space-y-5">
+          <section className="space-y-2.5">
+            <span className="text-[12px] font-semibold text-[#8C92A0] block">Quick Actions</span>
+            <div className="grid grid-cols-2 gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingEvent(null);
+                  setSubPage('create-event');
+                }}
+                className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
+              >
+                <div className="w-10 h-10 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center">
+                  <Plus size={19} />
+                </div>
+                <span className="text-[13px] font-semibold">New Event</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={onEnterDoorMode}
+                className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
+              >
+                <div className="w-10 h-10 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center">
+                  <Scan size={19} />
+                </div>
+                <span className="text-[13px] font-semibold">Door Scanner</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('alerts')}
+                className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
+              >
+                <div className="w-10 h-10 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center">
+                  <Megaphone size={19} />
+                </div>
+                <span className="text-[13px] font-semibold">SMS & Email</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('reports')}
+                className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
+              >
+                <div className="w-10 h-10 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center">
+                  <BarChart3 size={19} />
+                </div>
+                <span className="text-[13px] font-semibold">Reports</span>
+              </button>
+            </div>
+          </section>
+
+          <section className="space-y-2.5">
+            <span className="text-[12px] font-semibold text-[#8C92A0] block">
+              Demo workspace totals
+            </span>
+            <div className="grid grid-cols-3 divide-x divide-white/[0.07] bg-[#13151B] border border-white/[0.07] rounded-2xl">
+              <div className="p-3.5">
+                <p className="text-[11px] text-[#8C92A0]">Demo gross</p>
+                <p className="text-[15px] font-bold text-[#F0F1F5] tabular-nums mt-0.5">
+                  ${totalGross.toLocaleString()}
+                </p>
+              </div>
+              <div className="p-3.5">
+                <p className="text-[11px] text-[#8C92A0]">Tickets</p>
+                <p className="text-[15px] font-bold text-[#F0F1F5] tabular-nums mt-0.5">
+                  {totalSold.toLocaleString()}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveTab('customers')}
+                className="p-3.5 text-left hover:bg-[#191C24] rounded-r-2xl transition-colors"
+              >
+                <p className="text-[11px] text-[#8C92A0]">Contacts</p>
+                <p className="text-[15px] font-bold text-[#F5A524] tabular-nums mt-0.5">
+                  {customers.length}
+                </p>
+              </button>
+            </div>
+          </section>
+
+          {/* Desktop Live Feed */}
+          <section className="hidden lg:block space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-semibold text-[#8C92A0]">Recent Activity</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsNotificationsOpen(true);
+                  if (unreadNotifs > 0) onMarkNotificationsRead();
+                }}
+                className="text-[12px] font-semibold text-[#F5A524]"
+              >
+                All Logs
+              </button>
+            </div>
+            <div className="bg-[#13151B] border border-white/[0.07] rounded-2xl divide-y divide-white/[0.06]">
+              {notifications.slice(0, 3).map((n) => (
+                <div key={n.id} className="p-3.5 space-y-0.5">
+                  <div className="flex items-center justify-between gap-2 text-[12px]">
+                    <span className="font-semibold text-[#F0F1F5] truncate">{n.title}</span>
+                    <span className="text-[11px] text-[#676C7A] shrink-0">{n.timestamp}</span>
+                  </div>
+                  <p className="text-[12px] text-[#8C92A0] line-clamp-2">{n.message}</p>
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+
+      {/* Notifications Drawer */}
+      <AnimatePresence>
+        {isNotificationsOpen && (
+          <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex justify-end">
+            <motion.div
+              initial={{ x: '100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '100%' }}
+              className="w-full max-w-[430px] bg-[#0B0C10] border-l border-white/[0.08] h-full p-5 flex flex-col"
+            >
+              <div className="flex items-center justify-between pb-4 border-b border-white/[0.08]">
+                <h2 className="text-lg font-bold text-[#F0F1F5]">Activity</h2>
+                <button
+                  type="button"
+                  aria-label="Close notifications"
+                  onClick={() => setIsNotificationsOpen(false)}
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#8C92A0]"
+                >
+                  <X size={20} />
+                </button>
+              </div>
+              <div className="space-y-3 py-4 overflow-y-auto flex-1">
+                {notifications.map((n) => (
+                  <Card key={n.id} className="space-y-1">
+                    <div className="flex justify-between items-center text-[12px]">
+                      <span className="font-bold text-[#F0F1F5]">{n.title}</span>
+                      <span className="text-[#676C7A]">{n.timestamp}</span>
+                    </div>
+                    <p className="text-[13px] text-[#8C92A0] leading-relaxed">{n.message}</p>
+                  </Card>
+                ))}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </MobileScreen>
+  );
+  };
+
+  return (
+    <PromoterRailContext.Provider
+      value={{
+        tabletRail,
+        desktopSidebar,
+        mobileBottomNav: bottomNav
+      }}
+    >
+      {renderContent()}
+    </PromoterRailContext.Provider>
+  );
+}
+
+// --- Create Event Flow (No AI, Clean Template & Manual Flow) ---
+
+function CreateEventFlow({
+  onCancel,
+  onPublish,
+  initialData,
+  events
+}: {
+  onCancel: () => void;
+  onPublish: (e: Event) => Promise<void>;
+  initialData?: Event;
+  events: Event[];
+}) {
+  const [step, setStep] = useState(initialData ? 1 : 0);
+  const [validationError, setValidationError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [formData, setFormData] = useState({
+    name: initialData?.name || '',
+    category: (initialData?.category || '4th Rope Wrestling') as EventCategory,
+    venue: initialData?.venue || '',
+    city: initialData?.city || 'Buffalo, NY',
+    date: initialData?.date || '2026-12-28',
+    time: initialData?.time || '20:00',
+    description: initialData?.description || '',
+    image: initialData?.image || 'fourthRopeArena',
+    status: (initialData?.status || 'Live') as 'Draft' | 'Live' | 'Ended',
+    tableDeposit: initialData?.tableDeposit || 0,
+    tableNotes: initialData?.tableNotes || '',
+    isRSVPOnly: initialData?.isRSVPOnly || false,
+    requiredFields: initialData?.requiredFields || (['email', 'phone'] as ('email' | 'phone')[]),
+    tiers: initialData?.tiers || [
+      { id: 't1', name: 'General Admission', price: 45, quantity: 500, sold: 0 },
+      { id: 't2', name: 'Floor Ringside', price: 110, quantity: 200, sold: 0 }
+    ]
+  });
+
+  const templates = events.filter((e) => e.isTemplate || e.status === 'Ended');
+
+  const addTier = () => {
+    const newId = `t-${Date.now()}`;
+    setFormData({
+      ...formData,
+      tiers: [...formData.tiers, { id: newId, name: 'VIP Tier', price: 150, quantity: 50, sold: 0 }]
+    });
+  };
+
+  const removeTier = (id: string) => {
+    if (formData.tiers.length <= 1) return;
+    setFormData({
+      ...formData,
+      tiers: formData.tiers.filter((t) => t.id !== id)
+    });
+  };
+
+  const categoryDefaults: Record<EventCategory, string> = {
+    '4th Rope Wrestling': 'fourthRopeArena',
+    'Westside Gunn': 'westsideConcert',
+    Afterparty: 'vipLounge',
+    'Pop-Up': 'championshipRing'
+  };
+
+  const artworkOptions = [
+    { key: 'fourthRopeArena', label: '4th Rope Arena' },
+    { key: 'westsideConcert', label: 'Westside Live' },
+    { key: 'vipLounge', label: 'VIP Lounge' },
+    { key: 'championshipRing', label: 'Championship Ring' }
+  ];
+
+  if (step === 0) {
+    return (
+      <MobileScreen
+        contentWidth="narrow"
+        header={<MobileHeader title="Create Event" onBack={onCancel} />}
+      >
+        <div className="space-y-6">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="space-y-1">
+              <h2 className="text-xl md:text-2xl font-bold text-[#F0F1F5]">Start a Covert Ops Event</h2>
+              <p className="text-[13px] text-[#8C92A0]">
+                Start blank or clone an existing 4th Rope / Westside Gunn setup.
+              </p>
+            </div>
+
+            <Button variant="primary" className="w-full sm:w-auto shrink-0" onClick={() => setStep(1)}>
+              <Plus size={18} />
+              Start from Blank
+            </Button>
+          </div>
+
+          <section className="space-y-3 pt-1">
+            <span className="text-[12px] font-semibold text-[#8C92A0] block">
+              Clone from Template or Past Show
+            </span>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {templates.map((t) => (
+                <Card
+                  key={t.id}
+                  onClick={() => {
+                    setFormData({
+                      ...formData,
+                      name: t.isTemplate ? t.name : `${t.name} (Next)`,
+                      category: t.category,
+                      venue: t.venue,
+                      city: t.city,
+                      image: t.image,
+                      description: t.description || '',
+                      tiers: t.tiers.map((tier) => ({
+                        ...tier,
+                        id: `t-${Math.random().toString(36).slice(2, 7)}`,
+                        sold: 0
+                      })),
+                      isRSVPOnly: !!t.isRSVPOnly
+                    });
+                    setStep(1);
+                  }}
+                  className="flex items-center gap-3.5"
+                >
+                  <EventImage
+                    src={resolveEventImage(t.image)}
+                    alt={t.name}
+                    className="w-14 h-14 rounded-xl object-cover shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-[15px] text-[#F0F1F5] truncate">{t.name}</p>
+                    <p className="text-[12px] text-[#8C92A0] truncate">
+                      {t.category} · {t.tiers.length} ticket tiers
+                    </p>
+                  </div>
+                  <Layout size={18} className="text-[#676C7A] shrink-0" />
+                </Card>
+              ))}
+            </div>
+          </section>
+        </div>
+      </MobileScreen>
+    );
+  }
+
+  const submitEvent = async () => {
+    if (!formData.name.trim() || !formData.venue.trim()) {
+      setValidationError('Enter both an Event Name and Venue before saving.');
+      return;
+    }
+    const invalidTier = formData.tiers.find(
+      (t) => !t.name.trim() || t.price < 0 || t.quantity < 1
+    );
+    if (invalidTier) {
+      setValidationError('All tiers need a name, price >= $0, and quantity >= 1.');
+      return;
+    }
+    setValidationError(null);
+    setIsSaving(true);
+    try {
+      await onPublish({
+        id: initialData?.id || `evt-${Date.now()}`,
+        name: formData.name.trim(),
+        category: formData.category,
+        venue: formData.venue.trim(),
+        city: formData.city.trim() || 'Buffalo, NY',
+        date: formData.date,
+        time: formData.time,
+        image: formData.image,
+        status: formData.status,
+        ticketsSold: initialData?.ticketsSold || 0,
+        revenue: initialData?.revenue || 0,
+        checkedIn: initialData?.checkedIn || 0,
+        description: formData.description,
+        tableDeposit: formData.tableDeposit,
+        tableNotes: formData.tableNotes,
+        isRSVPOnly: formData.isRSVPOnly,
+        requiredFields: formData.requiredFields,
+        tiers: formData.tiers,
+        promoCodes: initialData?.promoCodes || []
+      });
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const editStepTabs = initialData ? (
+    <div className="grid grid-cols-3 gap-1 p-1 bg-[#13151B] border border-white/[0.07] rounded-xl md:max-w-[420px]">
+      {[
+        { id: 1, label: 'Basics & Status' },
+        { id: 2, label: 'Tickets & VIP' },
+        { id: 3, label: 'Review' }
+      ].map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => {
+            setValidationError(null);
+            setStep(item.id);
+          }}
+          className={`min-h-[36px] rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap ${
+            step === item.id
+              ? 'bg-[#232734] text-[#F0F1F5] border border-white/[0.1]'
+              : 'text-[#8C92A0] hover:text-[#F0F1F5]'
+          }`}
+        >
+          {item.label}
+        </button>
+      ))}
+    </div>
+  ) : null;
+
+  if (step === 1) {
+    return (
+      <MobileScreen
+        contentWidth="narrow"
+        header={
+          <MobileHeader
+            title={initialData ? 'Edit Event' : 'Event Basics'}
+            subtitle={initialData ? initialData.name : 'Step 1 of 3'}
+            onBack={() => (initialData ? onCancel() : setStep(0))}
+          />
+        }
+        bottomBar={
+          <div className="flex flex-col sm:flex-row sm:justify-end gap-2.5 w-full">
+            {initialData && (
+              <Button
+                variant="gold"
+                disabled={isSaving}
+                className="w-full sm:w-auto sm:min-w-[180px]"
+                onClick={submitEvent}
+              >
+                {isSaving ? 'Saving...' : 'Save Changes'}
+              </Button>
+            )}
+            <Button
+              variant={initialData ? 'secondary' : 'primary'}
+              className="w-full sm:w-auto sm:min-w-[200px]"
+              onClick={() => {
+                if (!formData.name.trim() || !formData.venue.trim()) {
+                  setValidationError('Enter both an Event Name and Venue before continuing.');
+                  return;
+                }
+                setValidationError(null);
+                setStep(2);
+              }}
+            >
+              {initialData ? 'Edit Tickets & VIP' : 'Continue to Tickets'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {editStepTabs}
+          {validationError && (
+            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-[12px] text-red-300">
+              {validationError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-semibold text-[#8C92A0]">Roster / Brand</label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
+                  {(['4th Rope Wrestling', 'Westside Gunn', 'Afterparty', 'Pop-Up'] as EventCategory[]).map(
+                    (cat) => (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() =>
+                          setFormData({
+                            ...formData,
+                            category: cat,
+                            image: initialData?.image || categoryDefaults[cat]
+                          })
+                        }
+                        className={`min-h-[42px] px-3 rounded-xl text-[12px] font-semibold border transition-colors whitespace-nowrap ${
+                          formData.category === cat
+                            ? 'bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40'
+                            : 'bg-[#13151B] text-[#8C92A0] border-white/[0.08]'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-semibold text-[#8C92A0]">Event Name</label>
+                <input
+                  value={formData.name}
+                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                  placeholder="e.g. 4th Rope: Heels Have Eyes IV"
+                  className="co-input"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-[#8C92A0]">Venue</label>
+                  <input
+                    value={formData.venue}
+                    onChange={(e) => setFormData({ ...formData, venue: e.target.value })}
+                    placeholder="Buffalo RiverWorks"
+                    className="co-input"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-[#8C92A0]">City</label>
+                  <input
+                    value={formData.city}
+                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
+                    placeholder="Buffalo, NY"
+                    className="co-input"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-[#8C92A0]">Date</label>
+                  <input
+                    type="date"
+                    value={formData.date}
+                    onChange={(e) => setFormData({ ...formData, date: e.target.value })}
+                    className="co-input"
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <label className="text-[12px] font-semibold text-[#8C92A0]">Doors Time</label>
+                  <input
+                    type="time"
+                    value={formData.time}
+                    onChange={(e) => setFormData({ ...formData, time: e.target.value })}
+                    className="co-input"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-semibold text-[#8C92A0]">Description</label>
+                <textarea
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  rows={3}
+                  placeholder="Match card, lineup, VIP perks..."
+                  className="co-input resize-none"
+                />
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 space-y-4">
+              <div className="space-y-1.5">
+                <label className="text-[12px] font-semibold text-[#8C92A0]">Event Status</label>
+                <div className={`grid ${initialData ? 'grid-cols-3' : 'grid-cols-2'} gap-2`}>
+                  {((initialData ? ['Live', 'Draft', 'Ended'] : ['Live', 'Draft']) as ('Live' | 'Draft' | 'Ended')[]).map(
+                    (st) => (
+                      <button
+                        key={st}
+                        type="button"
+                        onClick={() => setFormData({ ...formData, status: st })}
+                        className={`min-h-[42px] px-2 rounded-xl text-[12px] font-semibold border transition-colors whitespace-nowrap ${
+                          formData.status === st
+                            ? st === 'Live'
+                              ? 'bg-[#34D399]/15 text-[#34D399] border-[#34D399]/40'
+                              : 'bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40'
+                            : 'bg-[#13151B] text-[#8C92A0] border-white/[0.08] hover:text-[#F0F1F5]'
+                        }`}
+                      >
+                        {st === 'Live' ? 'Live' : st === 'Draft' ? 'Draft' : 'Ended'}
+                      </button>
+                    )
+                  )}
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="text-[12px] font-semibold text-[#8C92A0]">Cover Artwork</label>
+                  <label className="text-[12px] font-semibold text-[#F5A524] flex items-center gap-1 cursor-pointer">
+                    <Upload size={13} />
+                    Upload Flyer
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const img = new Image();
+                          img.onload = () => {
+                            const maxW = 900;
+                            const scale = Math.min(1, maxW / img.width);
+                            const canvas = document.createElement('canvas');
+                            canvas.width = Math.round(img.width * scale);
+                            canvas.height = Math.round(img.height * scale);
+                            const ctx = canvas.getContext('2d');
+                            if (ctx) {
+                              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                              const dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+                              setFormData((prev) => ({ ...prev, image: dataUrl }));
+                            }
+                          };
+                          img.src = String(reader.result);
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                  </label>
+                </div>
+                <div className="hidden lg:block relative rounded-2xl overflow-hidden border border-white/[0.08] h-44">
+                  <EventImage
+                    src={resolveEventImage(formData.image)}
+                    alt="Selected flyer"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C10]/90 via-transparent to-transparent" />
+                  <div className="absolute bottom-3 left-3.5 right-3.5">
+                    <p className="text-[11px] font-semibold text-[#F5A524]">{formData.category}</p>
+                    <p className="font-display-title text-xl font-extrabold text-[#F0F1F5] truncate">
+                      {formData.name || 'Untitled Covert Ops Show'}
+                    </p>
+                  </div>
+                </div>
+                {formData.image.startsWith('data:') && (
+                  <div className="lg:hidden relative rounded-xl overflow-hidden border border-[#F5A524]">
+                    <EventImage
+                      src={formData.image}
+                      alt="Custom flyer"
+                      className="w-full h-28 object-cover"
+                    />
+                    <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/70 text-[10px] font-semibold text-[#F5A524]">
+                      Custom Flyer Selected
+                    </span>
+                  </div>
+                )}
+                <div className="grid grid-cols-4 gap-2">
+                  {artworkOptions.map((art) => (
+                    <button
+                      key={art.key}
+                      type="button"
+                      onClick={() => setFormData({ ...formData, image: art.key })}
+                      className={`rounded-xl overflow-hidden border-2 transition-all ${
+                        formData.image === art.key ? 'border-[#F5A524]' : 'border-transparent opacity-60'
+                      }`}
+                    >
+                      <EventImage
+                        src={resolveEventImage(art.key)}
+                        alt={art.label}
+                        className="w-full h-14 object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </MobileScreen>
+    );
+  }
+
+  if (step === 2) {
+    return (
+      <MobileScreen
+        contentWidth="narrow"
+        header={
+          <MobileHeader
+            title={initialData ? 'Edit Event' : 'Tickets & Capture'}
+            subtitle={initialData ? initialData.name : 'Step 2 of 3'}
+            onBack={() => setStep(1)}
+          />
+        }
+        bottomBar={
+          <div className="flex flex-col sm:flex-row sm:justify-end gap-2.5 w-full">
+            {initialData && (
+              <Button
+                variant="gold"
+                disabled={isSaving}
+                className="w-full sm:w-auto sm:min-w-[180px]"
+                onClick={submitEvent}
+              >
+                {isSaving ? 'Saving...' : 'Save Changes'}
+              </Button>
+            )}
+            <Button
+              variant={initialData ? 'secondary' : 'primary'}
+              className="w-full sm:w-auto sm:min-w-[200px]"
+              onClick={() => {
+                const invalidTier = formData.tiers.find(
+                  (t) => !t.name.trim() || t.price < 0 || t.quantity < 1
+                );
+                if (invalidTier) {
+                  setValidationError('All tiers need a name, price >= $0, and quantity >= 1.');
+                  return;
+                }
+                setValidationError(null);
+                setStep(3);
+              }}
+            >
+              {initialData ? 'Review Changes' : 'Review & Publish'}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-5">
+          {editStepTabs}
+          {validationError && (
+            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-[12px] text-red-300">
+              {validationError}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <Card className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-bold text-[15px]">Free RSVP Event</p>
+                <p className="text-[12px] text-[#8C92A0]">No ticket charge, captures guest info</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Toggle RSVP only"
+                onClick={() => setFormData({ ...formData, isRSVPOnly: !formData.isRSVPOnly })}
+                className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${
+                  formData.isRSVPOnly ? 'bg-[#34D399]' : 'bg-[#2B3040]'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 bg-[#F0F1F5] rounded-full transition-transform ${
+                    formData.isRSVPOnly ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </Card>
+
+            <Card className="space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-bold text-[15px]">VIP Table / Suite Deposits</p>
+                  <p className="text-[12px] text-[#8C92A0]">Accept deposits for ringside suites</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Toggle VIP tables"
+                  onClick={() =>
+                    setFormData({ ...formData, tableDeposit: formData.tableDeposit > 0 ? 0 : 500 })
+                  }
+                  className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${
+                    formData.tableDeposit > 0 ? 'bg-[#34D399]' : 'bg-[#2B3040]'
+                  }`}
+                >
+                  <div
+                    className={`w-5 h-5 bg-[#F0F1F5] rounded-full transition-transform ${
+                      formData.tableDeposit > 0 ? 'translate-x-5' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+              </div>
+              {formData.tableDeposit > 0 && (
+                <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
+                  <input
+                    type="number"
+                    value={formData.tableDeposit}
+                    onChange={(e) => setFormData({ ...formData, tableDeposit: Number(e.target.value) })}
+                    placeholder="Deposit ($)"
+                    className="co-input py-2.5 tabular-nums"
+                  />
+                  <input
+                    value={formData.tableNotes}
+                    onChange={(e) => setFormData({ ...formData, tableNotes: e.target.value })}
+                    placeholder="Suite details (e.g. 6 passes + meet & greet)"
+                    className="co-input py-2.5"
+                  />
+                </div>
+              )}
+            </Card>
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-semibold text-[#8C92A0]">Ticket Tiers</span>
+              <button
+                type="button"
+                onClick={addTier}
+                className="text-[12px] font-semibold text-[#F5A524]"
+              >
+                + Add Tier
+              </button>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {formData.tiers.map((tier, idx) => (
+                <Card key={tier.id} className="space-y-3 relative">
+                  {formData.tiers.length > 1 && (
+                    <button
+                      type="button"
+                      aria-label="Remove tier"
+                      onClick={() => removeTier(tier.id)}
+                      className="absolute top-3 right-3 text-zinc-500 hover:text-red-400 p-1"
+                    >
+                      <XCircle size={18} />
+                    </button>
+                  )}
+                  <div className="space-y-1">
+                    <label className="text-[11px] text-[#8C92A0]">Tier Name</label>
+                    <input
+                      value={tier.name}
+                      onChange={(e) => {
+                        const next = [...formData.tiers];
+                        next[idx] = { ...next[idx], name: e.target.value };
+                        setFormData({ ...formData, tiers: next });
+                      }}
+                      className="co-input py-2.5"
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-[#8C92A0]">Price ($)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={tier.price}
+                        onChange={(e) => {
+                          const next = [...formData.tiers];
+                          next[idx] = { ...next[idx], price: Math.max(0, Number(e.target.value)) };
+                          setFormData({ ...formData, tiers: next });
+                        }}
+                        className="co-input py-2.5 tabular-nums"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="text-[11px] text-[#8C92A0]">Quantity</label>
+                      <input
+                        type="number"
+                        min={1}
+                        value={tier.quantity}
+                        onChange={(e) => {
+                          const next = [...formData.tiers];
+                          next[idx] = { ...next[idx], quantity: Math.max(1, Number(e.target.value)) };
+                          setFormData({ ...formData, tiers: next });
+                        }}
+                        className="co-input py-2.5 tabular-nums"
+                      />
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </div>
+        </div>
+      </MobileScreen>
+    );
+  }
+
+  return (
+    <MobileScreen
+      contentWidth="narrow"
+      header={
+        <MobileHeader
+          title={initialData ? 'Edit Event' : 'Review Event'}
+          subtitle={initialData ? initialData.name : 'Step 3 of 3'}
+          onBack={() => setStep(2)}
+        />
+      }
+      bottomBar={
+        <Button
+          variant="gold"
+          disabled={isSaving}
+          className="w-full md:w-auto md:min-w-[240px] md:ml-auto"
+          onClick={submitEvent}
+        >
+          {isSaving ? 'Saving...' : initialData ? 'Save Changes' : formData.status === 'Live' ? 'Publish Live Show' : 'Save Draft'}
+        </Button>
+      }
+    >
+      <div className="space-y-4">
+        {editStepTabs}
+        {validationError && (
+          <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-[12px] text-red-300">
+            {validationError}
+          </div>
+        )}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+          <Card className="md:col-span-7 p-0 overflow-hidden">
+            <div className="relative h-44 md:h-52">
+              <EventImage
+                src={resolveEventImage(formData.image)}
+                alt={formData.name || 'Preview'}
+                className="w-full h-full object-cover"
+              />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#13151B] via-black/30 to-transparent" />
+              <div className="absolute bottom-3 left-4 right-4">
+                <p className="text-[11px] font-semibold text-[#F5A524]">{formData.category}</p>
+                <h3 className="font-display-title text-2xl font-extrabold text-[#F0F1F5]">
+                  {formData.name}
+                </h3>
+              </div>
+            </div>
+            <div className="p-4 space-y-2 text-[13px]">
+              <div className="flex justify-between">
+                <span className="text-[#8C92A0]">Venue</span>
+                <span className="font-semibold">
+                  {formData.venue} · {formData.city}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#8C92A0]">Date & Doors</span>
+                <span className="font-semibold tabular-nums">
+                  {formData.date} · {formData.time}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-[#8C92A0]">Ticket Tiers</span>
+                <span className="font-semibold tabular-nums">{formData.tiers.length}</span>
+              </div>
+            </div>
+          </Card>
+
+          <Card className="md:col-span-5 space-y-2.5">
+            <span className="text-[12px] font-semibold text-[#8C92A0] block">Event Status</span>
+            <div className="grid grid-cols-1 gap-2">
+              {((initialData ? ['Live', 'Draft', 'Ended'] : ['Live', 'Draft']) as ('Live' | 'Draft' | 'Ended')[]).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setFormData({ ...formData, status: st })}
+                  className={`min-h-[44px] rounded-xl text-[13px] font-semibold border transition-colors ${
+                    formData.status === st
+                      ? st === 'Live'
+                        ? 'bg-[#34D399]/15 text-[#34D399] border-[#34D399]/40'
+                        : 'bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40'
+                      : 'bg-[#0B0C10] text-[#8C92A0] border-white/[0.08]'
+                  }`}
+                >
+                  {st === 'Live' ? 'Live (On Sale)' : st === 'Draft' ? 'Draft (Hidden)' : 'Ended (Past)'}
+                </button>
+              ))}
+            </div>
+          </Card>
+        </div>
+      </div>
+    </MobileScreen>
+  );
+}
+
+// --- Event Management (Stats, Issued Tickets, Promo Codes) ---
+
+function EventManagementView({
+  event,
+  tickets,
+  onUpdateEvent,
+  onEditEvent,
+  onBack,
+  showToast
+}: {
+  event: Event;
+  tickets: TicketRecord[];
+  onUpdateEvent: (e: Event) => void;
+  onEditEvent: () => void;
+  onBack: () => void;
+  showToast: (m: string) => void;
+}) {
+  const [tab, setTab] = useState<'stats' | 'tickets' | 'promos'>('stats');
+  const [newPromo, setNewPromo] = useState({
+    code: '',
+    value: 10,
+    type: 'percent' as 'percent' | 'fixed',
+    maxUsage: ''
+  });
+  const [showPromoForm, setShowPromoForm] = useState(false);
+
+  const totalCapacity = event.tiers.reduce((acc, t) => acc + t.quantity, 0);
+  const capPct = totalCapacity > 0 ? Math.round((event.ticketsSold / totalCapacity) * 100) : 0;
+
+  const chartData = [
+    { name: 'Wk 1', sales: Math.round(event.revenue * 0.14) },
+    { name: 'Wk 2', sales: Math.round(event.revenue * 0.21) },
+    { name: 'Wk 3', sales: Math.round(event.revenue * 0.28) },
+    { name: 'Wk 4', sales: Math.round(event.revenue * 0.37) }
+  ];
+
+  const handleAddPromo = () => {
+    if (!newPromo.code.trim()) return;
+    const maxNum = Number(newPromo.maxUsage);
+    const created: PromoCode = {
+      id: `pc-${Date.now()}`,
+      code: newPromo.code.trim().toUpperCase(),
+      discountType: newPromo.type,
+      value: Math.max(1, newPromo.value),
+      usageCount: 0,
+      maxUsage: Number.isFinite(maxNum) && maxNum > 0 ? maxNum : undefined
+    };
+    onUpdateEvent({
+      ...event,
+      promoCodes: [created, ...(event.promoCodes || [])]
+    });
+    setNewPromo({ code: '', value: 10, type: 'percent', maxUsage: '' });
+    setShowPromoForm(false);
+    showToast(`Promo code ${created.code} created.`);
+  };
+
+  return (
+    <MobileScreen
+      header={
+        <MobileHeader
+          title="Manage Show"
+          subtitle={event.name}
+          onBack={onBack}
+          rightAction={
+            <button
+              type="button"
+              onClick={onEditEvent}
+              className="min-h-[38px] px-3 rounded-lg bg-[#1B1E27] border border-white/10 text-[12px] font-semibold"
+            >
+              Edit
+            </button>
+          }
+        />
+      }
+    >
+      <div className="space-y-5">
+        <Card className="p-0 overflow-hidden">
+          <div className="relative h-36 md:h-48">
+            <EventImage
+              src={resolveEventImage(event.image)}
+              alt={event.name}
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#13151B] via-black/30 to-transparent" />
+            <div className="bottom-3 left-4 right-4 md:bottom-4 md:left-6 md:right-6 absolute">
+              <p className="text-[11px] md:text-[12px] font-semibold text-[#F5A524]">
+                {event.status} · {event.date} · {event.venue}
+              </p>
+              <h2 className="font-display-title text-2xl md:text-3xl font-extrabold text-[#F0F1F5]">
+                {event.name}
+              </h2>
+            </div>
+          </div>
+        </Card>
+
+        <div className="grid grid-cols-3 gap-1 p-1 bg-[#13151B] border border-white/[0.07] rounded-xl md:w-[360px]">
+          {[
+            { id: 'stats', label: 'Stats' },
+            { id: 'tickets', label: `Passes (${tickets.length})` },
+            { id: 'promos', label: 'Promos' }
+          ].map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setTab(t.id as 'stats' | 'tickets' | 'promos')}
+              className={`min-h-[38px] rounded-lg text-[11px] md:text-[12px] font-semibold whitespace-nowrap ${
+                tab === t.id ? 'bg-[#232734] text-[#F0F1F5] border border-white/[0.1]' : 'text-[#8C92A0]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'stats' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            <div className="lg:col-span-7 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                <Card>
+                  <p className="text-[11px] text-[#8C92A0]">Gross Revenue</p>
+                  <p className="text-2xl font-bold text-[#F5A524] tabular-nums mt-1">
+                    ${event.revenue.toLocaleString()}
+                  </p>
+                </Card>
+                <Card>
+                  <p className="text-[11px] text-[#8C92A0]">Tickets Sold</p>
+                  <p className="text-2xl font-bold text-[#F0F1F5] tabular-nums mt-1">
+                    {event.ticketsSold}{' '}
+                    <span className="text-xs font-normal text-[#676C7A]">({capPct}%)</span>
+                  </p>
+                </Card>
+              </div>
+
+              <Card className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] font-semibold text-[#8C92A0]">Revenue Pace</span>
+                  <BarChart3 size={16} className="text-[#F5A524]" />
+                </div>
+                <div className="h-44 md:h-56">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={chartData}>
+                      <defs>
+                        <linearGradient id="coGold" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#F5A524" stopOpacity={0.32} />
+                          <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#222530" vertical={false} />
+                      <XAxis dataKey="name" stroke="#8C92A0" fontSize={11} tickLine={false} axisLine={false} />
+                      <YAxis hide />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: '#13151B',
+                          border: '1px solid rgba(255,255,255,0.1)',
+                          borderRadius: '10px',
+                          fontSize: '12px'
+                        }}
+                      />
+                      <Area
+                        type="monotone"
+                        dataKey="sales"
+                        stroke="#F5A524"
+                        strokeWidth={2.5}
+                        fillOpacity={1}
+                        fill="url(#coGold)"
+                      />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+              </Card>
+            </div>
+
+            <section className="lg:col-span-5 space-y-2.5">
+              <span className="text-[12px] font-semibold text-[#8C92A0] block">
+                Tier Inventory
+              </span>
+              {event.tiers.map((tier) => {
+                const pct = tier.quantity > 0 ? Math.min(100, (tier.sold / tier.quantity) * 100) : 0;
+                return (
+                  <Card key={tier.id} className="space-y-2">
+                    <div className="flex justify-between items-center text-[14px]">
+                      <span className="font-bold text-[#F0F1F5]">{tier.name}</span>
+                      <span className="font-mono text-xs tabular-nums text-[#C8CDD8]">
+                        ${tier.price} · {tier.sold}/{tier.quantity}
+                      </span>
+                    </div>
+                    <div className="w-full h-1.5 bg-[#0B0C10] rounded-full overflow-hidden">
+                      <div className="h-full bg-[#F5A524]" style={{ width: `${pct}%` }} />
+                    </div>
+                  </Card>
+                );
+              })}
+            </section>
+          </div>
+        )}
+
+        {tab === 'tickets' && (
+          <div>
+            {tickets.length === 0 ? (
+              <Card className="py-10 text-center space-y-2">
+                <QrCode size={32} className="mx-auto text-zinc-600" />
+                <p className="text-sm text-zinc-400">No individual passes issued in current queue.</p>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {tickets.map((tk) => (
+                  <Card key={tk.id} className="flex items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <p className="font-bold text-[14px] truncate">{tk.customerName}</p>
+                      <p className="text-[12px] text-zinc-400 truncate">
+                        {tk.tierName} × {tk.quantity} · <span className="font-mono">{tk.code}</span>
+                      </p>
+                    </div>
+                    <span
+                      className={`text-[12px] font-semibold shrink-0 ${
+                        tk.checkedIn ? 'text-emerald-400' : 'text-zinc-400'
+                      }`}
+                    >
+                      {tk.checkedIn ? 'Scanned' : 'Valid'}
+                    </span>
+                  </Card>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {tab === 'promos' && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between">
+              <span className="text-[12px] font-semibold text-zinc-400">Active Promo Codes</span>
+              <button
+                type="button"
+                onClick={() => setShowPromoForm(!showPromoForm)}
+                className="text-[12px] font-semibold text-[#F5A524]"
+              >
+                + New Code
+              </button>
+            </div>
+            {showPromoForm && (
+              <Card className="space-y-3 md:max-w-xl">
+                <input
+                  value={newPromo.code}
+                  onChange={(e) => setNewPromo({ ...newPromo, code: e.target.value.toUpperCase() })}
+                  placeholder="Code (e.g. COVERT15)"
+                  className="co-input py-2.5"
+                />
+                <div className="grid grid-cols-3 gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    value={newPromo.value}
+                    onChange={(e) => setNewPromo({ ...newPromo, value: Number(e.target.value) })}
+                    placeholder="Amount"
+                    className="co-input py-2.5 tabular-nums"
+                  />
+                  <select
+                    value={newPromo.type}
+                    onChange={(e) =>
+                      setNewPromo({ ...newPromo, type: e.target.value as 'percent' | 'fixed' })
+                    }
+                    className="co-input py-2.5"
+                  >
+                    <option value="percent">% Off</option>
+                    <option value="fixed">$ Off</option>
+                  </select>
+                  <input
+                    type="number"
+                    min={1}
+                    value={newPromo.maxUsage}
+                    onChange={(e) => setNewPromo({ ...newPromo, maxUsage: e.target.value })}
+                    placeholder="Max uses"
+                    className="co-input py-2.5 tabular-nums"
+                  />
+                </div>
+                <Button variant="primary" className="w-full" onClick={handleAddPromo}>
+                  Save Code
+                </Button>
+              </Card>
+            )}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {(event.promoCodes || []).map((pc) => (
+                <Card key={pc.id} className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-mono font-bold text-[15px]">{pc.code}</p>
+                    <p className="text-[12px] text-[#8C92A0] tabular-nums">
+                      {pc.discountType === 'percent' ? `${pc.value}% off` : `$${pc.value} off`} ·{' '}
+                      {pc.usageCount}
+                      {pc.maxUsage ? ` / ${pc.maxUsage}` : ''} uses
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span className="text-[12px] font-semibold text-[#34D399]">Active</span>
+                    <button
+                      type="button"
+                      aria-label={`Delete promo ${pc.code}`}
+                      onClick={() => {
+                        onUpdateEvent({
+                          ...event,
+                          promoCodes: (event.promoCodes || []).filter((item) => item.id !== pc.id)
+                        });
+                        showToast(`Promo ${pc.code} deleted.`);
+                      }}
+                      className="min-w-[36px] min-h-[36px] rounded-lg bg-[#1B1E27] flex items-center justify-center text-[#F87171]"
+                    >
+                      <Trash2 size={15} />
+                    </button>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </MobileScreen>
+  );
+}
+
+// --- Payouts, Team & GoHighLevel Integration Views ---
+
+function PayoutsView({
+  payouts,
+  availableBalance,
+  onInitiatePayout,
+  onBack,
+  showToast
+}: {
+  payouts: Payout[];
+  availableBalance: number;
+  onInitiatePayout: (method: 'Standard' | 'Instant') => Promise<void>;
+  onBack: () => void;
+  showToast: (m: string) => void;
+}) {
+  const [submitting, setSubmitting] = useState(false);
+
+  const handleWithdraw = async (method: 'Standard' | 'Instant') => {
+    if (availableBalance <= 0 || submitting) return;
+    setSubmitting(true);
+    try {
+      await onInitiatePayout(method);
+      hapticFeedback('success');
+      showToast(`${method} payout of $${availableBalance.toLocaleString()} initiated.`);
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <MobileScreen header={<MobileHeader title="Payouts" subtitle="Stripe Connect · Covert Ops" onBack={onBack} />}>
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-5 bg-[#151720] border border-[#F5A524]/30 text-[#F0F1F5] rounded-2xl p-6 space-y-5">
+          <div>
+            <p className="text-[12px] font-semibold text-[#8C92A0]">Available Balance</p>
+            <p className="text-4xl font-extrabold tracking-tight text-[#F5A524] tabular-nums mt-1">
+              ${availableBalance.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+            </p>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              disabled={availableBalance <= 0 || submitting}
+              onClick={() => handleWithdraw('Standard')}
+              className="min-h-[46px] rounded-xl bg-[#1E222D] border border-white/[0.08] text-[#F0F1F5] font-semibold text-sm disabled:opacity-40 whitespace-nowrap"
+            >
+              Standard (ACH)
+            </button>
+            <button
+              type="button"
+              disabled={availableBalance <= 0 || submitting}
+              onClick={() => handleWithdraw('Instant')}
+              className="min-h-[46px] rounded-xl bg-[#F5A524] text-[#0B0C10] font-bold text-sm disabled:opacity-40 whitespace-nowrap"
+            >
+              Instant Transfer
+            </button>
+          </div>
+        </div>
+
+        <section className="lg:col-span-7 space-y-2.5">
+          <span className="text-[12px] font-semibold text-[#8C92A0] block">Transfer History</span>
+          <div className="space-y-2.5">
+            {payouts.map((p) => (
+              <Card key={p.id} className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="font-bold text-[16px] text-[#F0F1F5] tabular-nums">${p.amount.toLocaleString()}</p>
+                  <p className="text-[12px] text-[#8C92A0]">
+                    {p.date} · {p.method}
+                  </p>
+                </div>
+                <span
+                  className={`text-[12px] font-semibold ${
+                    p.status === 'Paid' ? 'text-[#34D399]' : 'text-[#F5A524]'
+                  }`}
+                >
+                  {p.status}
+                </span>
+              </Card>
+            ))}
+          </div>
+        </section>
+      </div>
+    </MobileScreen>
+  );
+}
+
+function TeamManagementView({
+  crew,
+  onAddCrew,
+  onRemoveCrew,
+  onBack,
+  messages,
+  conversations,
+  onSendMessage,
+  showToast
+}: {
+  crew: CrewMember[];
+  onAddCrew: (member: { name: string; role: string; phone: string }) => Promise<void>;
+  onRemoveCrew: (id: string) => Promise<void>;
+  onBack: () => void;
+  messages: Message[];
+  conversations: Conversation[];
+  onSendMessage: (text: string, conversationId?: string) => void;
+  showToast: (m: string) => void;
+}) {
+  const [tab, setTab] = useState<'chat' | 'staff'>('chat');
+  const [selectedConv, setSelectedConv] = useState<Conversation | null>(conversations[0] ?? null);
+  const [inviteName, setInviteName] = useState('');
+  const [inviteRole, setInviteRole] = useState('Door Scanner');
+  const [invitePhone, setInvitePhone] = useState('');
+  const [showInvite, setShowInvite] = useState(false);
+
+  const channelMessages = selectedConv
+    ? messages.filter((m) => (m.conversationId || 'c-general') === selectedConv.id)
+    : messages;
+
+  return (
+    <MobileScreen
+      fullHeight={tab === 'chat'}
+      noPadding={tab !== 'chat'}
+      header={
+        <MobileHeader
+          title={tab === 'chat' && selectedConv ? selectedConv.name : 'Crew & Staff'}
+          onBack={onBack}
+          rightAction={
+            <div className="flex gap-1 p-1 bg-[#13151B] rounded-xl border border-white/10">
+              {(['chat', 'staff'] as const).map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  onClick={() => setTab(t)}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold capitalize whitespace-nowrap ${
+                    tab === t ? 'bg-[#232734] text-[#F0F1F5] border border-white/[0.1]' : 'text-[#8C92A0]'
+                  }`}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+          }
+        />
+      }
+    >
+      {tab === 'chat' ? (
+        <div className="flex-1 min-h-0 flex flex-col md:flex-row">
+          {/* Mobile Horizontal Channel Strip */}
+          <div className="md:hidden px-4 py-2 border-b border-white/[0.06] flex gap-2 overflow-x-auto no-scrollbar shrink-0">
+            {conversations.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedConv(c)}
+                className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap ${
+                  selectedConv?.id === c.id
+                    ? 'bg-[#F5A524] text-[#0B0C10]'
+                    : 'bg-[#13151B] text-[#8C92A0] border border-white/[0.08]'
+                }`}
+              >
+                {c.name}
+              </button>
+            ))}
+          </div>
+
+          {/* Tablet / Desktop Channel Sidebar */}
+          <div className="hidden md:flex md:w-64 lg:w-72 shrink-0 flex-col border-r border-white/[0.07] bg-[#0D0F14] p-3 gap-1.5 overflow-y-auto">
+            <p className="px-2.5 py-1.5 text-[11px] font-semibold text-[#676C7A] uppercase tracking-wider">
+              Crew Channels
+            </p>
+            {conversations.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setSelectedConv(c)}
+                className={`w-full text-left px-3 py-2.5 rounded-xl transition-colors border ${
+                  selectedConv?.id === c.id
+                    ? 'bg-[#1D202A] text-[#F0F1F5] border-[#F5A524]/35'
+                    : 'bg-transparent text-[#8C92A0] border-transparent hover:bg-white/[0.03] hover:text-[#ECEEF2]'
+                }`}
+              >
+                <p className="text-[13px] font-semibold truncate">{c.name}</p>
+                <p className="text-[11px] text-[#676C7A] truncate mt-0.5">{c.lastMessage}</p>
+              </button>
+            ))}
+          </div>
+
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
+            {selectedConv && (
+              <StaffChat
+                conversation={selectedConv}
+                messages={channelMessages}
+                onSendMessage={(text) => onSendMessage(text, selectedConv.id)}
+              />
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="p-4 md:p-6 lg:p-8 space-y-5">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-semibold text-[#8C92A0]">
+              {crew.length} Active Staff Members
+            </span>
+            {!showInvite && (
+              <Button variant="outline" className="min-h-[38px] px-4 text-xs" onClick={() => setShowInvite(true)}>
+                + Add Door / VIP Staff
+              </Button>
+            )}
+          </div>
+
+          {showInvite && (
+            <Card className="space-y-3 md:max-w-xl">
+              <input
+                value={inviteName}
+                onChange={(e) => setInviteName(e.target.value)}
+                placeholder="Staff member full name"
+                className="co-input py-2.5"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value)}
+                  placeholder="Role"
+                  className="co-input py-2.5"
+                />
+                <input
+                  value={invitePhone}
+                  onChange={(e) => setInvitePhone(e.target.value)}
+                  placeholder="Phone"
+                  className="co-input py-2.5"
+                />
+              </div>
+              <div className="flex gap-2">
+                <Button variant="secondary" className="flex-1" onClick={() => setShowInvite(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  className="flex-1"
+                  onClick={async () => {
+                    if (!inviteName.trim()) return;
+                    await onAddCrew({
+                      name: inviteName.trim(),
+                      role: inviteRole.trim() || 'Door Scanner',
+                      phone: invitePhone.trim() || '(716) 555-0199'
+                    });
+                    setInviteName('');
+                    setInvitePhone('');
+                    setShowInvite(false);
+                    showToast('Staff member added.');
+                  }}
+                >
+                  Add Staff
+                </Button>
+              </div>
+            </Card>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+            {crew.map((member) => (
+              <Card key={member.id} className="flex items-center justify-between gap-3">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#1B1E27] flex items-center justify-center text-zinc-300 shrink-0">
+                    <User size={18} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-[15px] truncate">{member.name}</p>
+                    <p className="text-[12px] text-[#8C92A0] truncate">
+                      {member.role} · {member.phone}
+                    </p>
+                  </div>
+                </div>
+                {member.role !== 'Owner' && (
+                  <button
+                    type="button"
+                    aria-label={`Remove ${member.name}`}
+                    onClick={async () => {
+                      await onRemoveCrew(member.id);
+                      showToast(`${member.name} removed from crew.`);
+                    }}
+                    className="min-w-[40px] min-h-[40px] rounded-lg bg-[#1B1E27] flex items-center justify-center text-red-400"
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                )}
+              </Card>
+            ))}
+          </div>
+        </div>
+      )}
+    </MobileScreen>
+  );
+}
+
+function IntegrationsView({
+  customers,
+  ghlConfig,
+  onUpdateGhlConfig,
+  onSyncAllGHL,
+  onBack,
+  showToast
+}: {
+  customers: Customer[];
+  ghlConfig: GHLConfig;
+  onUpdateGhlConfig: (cfg: Partial<GHLConfig>) => Promise<void>;
+  onSyncAllGHL: () => Promise<void>;
+  onBack: () => void;
+  showToast: (m: string) => void;
+}) {
+  const [locationId, setLocationId] = useState(ghlConfig.locationId);
+  const [syncing, setSyncing] = useState(false);
+
+  const syncedCount = customers.filter((c) => c.ghlSynced).length;
+
+  return (
+    <MobileScreen
+      header={
+        <MobileHeader
+          title="GoHighLevel CRM"
+          subtitle="Two-way contact & pipeline sync"
+          onBack={onBack}
+        />
+      }
+    >
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <Card className="lg:col-span-7 space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <p className="font-bold text-[16px]">Covert Operations Sub-Account</p>
+              <p className="text-[12px] text-zinc-400">
+                {syncedCount} of {customers.length} contacts synced
+              </p>
+            </div>
+            <span
+              className={`text-[12px] font-semibold ${
+                ghlConfig.connected ? 'text-emerald-400' : 'text-zinc-500'
+              }`}
+            >
+              {ghlConfig.connected ? 'Connected' : 'Disconnected'}
+            </span>
+          </div>
+
+          <div className="p-3 rounded-xl bg-[#0B0C10] border border-white/[0.06] text-[12px] text-[#C8CDD8]">
+            {ghlConfig.liveApiConfigured ? (
+              <span className="text-[#34D399] font-semibold">
+                Live GHL API / Webhook configured on server.
+              </span>
+            ) : (
+              <span>
+                Local CRM persistence active. Set <code className="font-mono text-[#F5A524]">GHL_API_KEY</code> or{' '}
+                <code className="font-mono text-[#F5A524]">GHL_WEBHOOK_URL</code> in server environment for live GoHighLevel delivery.
+              </span>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-[12px] font-semibold text-[#8C92A0]">GHL Location ID</label>
+            <div className="flex gap-2">
+              <input
+                value={locationId}
+                onChange={(e) => setLocationId(e.target.value)}
+                className="co-input font-mono text-sm py-2.5 flex-1"
+              />
+              <Button
+                variant="secondary"
+                className="min-h-[44px] px-4 text-xs"
+                onClick={async () => {
+                  await onUpdateGhlConfig({ locationId: locationId.trim() });
+                  showToast('Location ID saved.');
+                }}
+              >
+                Save
+              </Button>
+            </div>
+          </div>
+
+          <div className="space-y-2 pt-2 border-t border-white/[0.06]">
+            <div className="flex items-center justify-between py-1">
+              <span className="text-[13px] font-medium">Auto-push buyers on checkout</span>
+              <button
+                type="button"
+                aria-label="Toggle auto push"
+                onClick={() => onUpdateGhlConfig({ autoSyncContacts: !ghlConfig.autoSyncContacts })}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
+                  ghlConfig.autoSyncContacts ? 'bg-[#34D399]' : 'bg-[#2B3040]'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-[#F0F1F5] transition-transform ${
+                    ghlConfig.autoSyncContacts ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+            <div className="flex items-center justify-between py-1">
+              <span className="text-[13px] font-medium">Sync event & VIP tags</span>
+              <button
+                type="button"
+                aria-label="Toggle tag sync"
+                onClick={() => onUpdateGhlConfig({ syncPurchaseTags: !ghlConfig.syncPurchaseTags })}
+                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
+                  ghlConfig.syncPurchaseTags ? 'bg-[#34D399]' : 'bg-[#2B3040]'
+                }`}
+              >
+                <div
+                  className={`w-5 h-5 rounded-full bg-[#F0F1F5] transition-transform ${
+                    ghlConfig.syncPurchaseTags ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5 pt-2">
+            <Button
+              variant="gold"
+              disabled={syncing}
+              onClick={async () => {
+                setSyncing(true);
+                try {
+                  await onSyncAllGHL();
+                  showToast(`Synced ${customers.length} contacts.`);
+                } finally {
+                  setSyncing(false);
+                }
+              }}
+            >
+              {syncing ? 'Syncing...' : 'Sync Now'}
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={() => onUpdateGhlConfig({ connected: !ghlConfig.connected })}
+            >
+              {ghlConfig.connected ? 'Disconnect' : 'Reconnect'}
+            </Button>
+          </div>
+        </Card>
+
+        <Card className="lg:col-span-5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="text-[12px] font-semibold text-[#8C92A0]">Inbound Webhook URL</span>
+            <button
+              type="button"
+              onClick={() => {
+                navigator.clipboard?.writeText(ghlConfig.webhookUrl);
+                showToast('Webhook URL copied.');
+              }}
+              className="text-[12px] font-semibold text-[#F5A524]"
+            >
+              Copy
+            </button>
+          </div>
+          <p className="font-mono text-[12px] text-[#C8CDD8] bg-[#0B0C10] p-3 rounded-xl border border-white/[0.06] break-all">
+            {ghlConfig.webhookUrl}
+          </p>
+        </Card>
+      </div>
+    </MobileScreen>
+  );
+}
+
+function SecuritySettingsView({
+  securityConfig,
+  onUpdateSecurityConfig,
+  onBack,
+  showToast
+}: {
+  securityConfig: { requirePin: boolean };
+  onUpdateSecurityConfig: (cfg: Partial<SecurityConfig>) => Promise<void>;
+  onBack: () => void;
+  showToast: (m: string) => void;
+}) {
+  const [promoterPin, setPromoterPin] = useState('');
+  const [doorPin, setDoorPin] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  return (
+    <MobileScreen
+      contentWidth="narrow"
+      header={
+        <MobileHeader
+          title="Access & PIN Lock"
+          subtitle="Protect Promoter & Scanner views"
+          onBack={onBack}
+        />
+      }
+    >
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
+        <Card className="flex items-center justify-between gap-3">
+          <div>
+            <p className="font-bold text-[15px]">Require Staff PIN</p>
+            <p className="text-[12px] text-[#8C92A0]">
+              Lock Promoter & Door Scanner switching behind a 4-digit PIN
+            </p>
+          </div>
+          <button
+            type="button"
+            aria-label="Toggle staff PIN lock"
+            onClick={async () => {
+              await onUpdateSecurityConfig({ requirePin: !securityConfig.requirePin });
+              showToast(
+                !securityConfig.requirePin
+                  ? 'Staff PIN lock enabled (Promoter: 4444, Door: 1234).'
+                  : 'Staff PIN lock disabled.'
+              );
+            }}
+            className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${
+              securityConfig.requirePin ? 'bg-[#34D399]' : 'bg-[#2B3040]'
+            }`}
+          >
+            <div
+              className={`w-5 h-5 bg-[#F0F1F5] rounded-full transition-transform ${
+                securityConfig.requirePin ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </Card>
+
+        <Card className="space-y-3">
+          <p className="font-bold text-[15px]">Update Staff PIN Codes</p>
+          <p className="text-[12px] text-zinc-400">
+            Default PINs are <span className="font-mono text-zinc-200">4444</span> (Promoter) and{' '}
+            <span className="font-mono text-zinc-200">1234</span> (Door Scanner). Leave blank to keep current PIN.
+          </p>
+          <div className="space-y-2.5">
+            <div>
+              <label className="text-[11px] text-zinc-400 block mb-1">New Promoter PIN (min 4 digits)</label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={8}
+                value={promoterPin}
+                onChange={(e) => setPromoterPin(e.target.value)}
+                placeholder="••••"
+                className="co-input font-mono py-2.5"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] text-zinc-400 block mb-1">New Door Scanner PIN (min 4 digits)</label>
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={8}
+                value={doorPin}
+                onChange={(e) => setDoorPin(e.target.value)}
+                placeholder="••••"
+                className="co-input font-mono py-2.5"
+              />
+            </div>
+          </div>
+          <Button
+            variant="primary"
+            disabled={saving || (promoterPin.trim().length > 0 && promoterPin.trim().length < 4) || (doorPin.trim().length > 0 && doorPin.trim().length < 4)}
+            className="w-full"
+            onClick={async () => {
+              if (!promoterPin.trim() && !doorPin.trim()) {
+                showToast('Enter a new 4+ digit PIN to update.');
+                return;
+              }
+              setSaving(true);
+              try {
+                await onUpdateSecurityConfig({
+                  ...(promoterPin.trim().length >= 4 ? { promoterPin: promoterPin.trim() } : {}),
+                  ...(doorPin.trim().length >= 4 ? { doorPin: doorPin.trim() } : {})
+                });
+                setPromoterPin('');
+                setDoorPin('');
+                showToast('Staff PIN codes updated.');
+              } finally {
+                setSaving(false);
+              }
+            }}
+          >
+            {saving ? 'Updating...' : 'Save New PINs'}
+          </Button>
+        </Card>
+      </div>
+    </MobileScreen>
+  );
+}
+

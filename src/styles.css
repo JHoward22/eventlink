@@ -145,12 +145,92 @@
 }
 
 @layer base {
-  * {
+  *  {
     border-color: var(--color-border);
   }
 
+}
+
+/* Covert Tickets design system (ported) */
+
+
+@theme {
+  --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-display: "Barlow Condensed", "Plus Jakarta Sans", sans-serif;
+  --font-mono: "JetBrains Mono", monospace;
+  --color-gold: #F5A524;
+  --color-obsidian: #0B0C10;
+  --color-surface: #13151B;
+  --color-elevated: #1A1D25;
+  --color-emerald-live: #34D399;
+  --color-crimson: #F87171;
+}
+
+@layer base {
   body {
-    background-color: var(--color-background);
-    color: var(--color-foreground);
+    @apply bg-[#07080B] text-[#F0F1F5] font-sans antialiased overflow-hidden;
+    -webkit-tap-highlight-color: transparent;
   }
+}
+
+@layer components {
+  .font-display-title {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .co-card {
+    @apply bg-[#13151B] border border-white/[0.07] rounded-2xl;
+  }
+
+  .co-button-primary {
+    @apply bg-[#ECEEF2] text-[#0B0C10] font-semibold min-h-[46px] px-5 rounded-xl hover:bg-white transition-all duration-150 active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-2 whitespace-nowrap;
+  }
+
+  .co-button-secondary {
+    @apply bg-[#1B1E27] text-[#E6E8EE] font-semibold min-h-[46px] px-5 rounded-xl border border-white/[0.08] hover:bg-[#232733] transition-all duration-150 active:scale-[0.98] disabled:opacity-40 flex items-center justify-center gap-2 whitespace-nowrap;
+  }
+
+  .co-button-gold {
+    @apply bg-[#F5A524] text-[#0B0C10] font-bold min-h-[46px] px-5 rounded-xl hover:bg-[#FFB84D] transition-all duration-150 active:scale-[0.98] disabled:opacity-40 flex items-center justify-center gap-2 whitespace-nowrap;
+  }
+
+  .co-input {
+    @apply bg-[#171921] border border-white/[0.09] rounded-xl px-4 py-3 text-[14px] text-[#F0F1F5] outline-none focus:border-[#F5A524]/70 focus:bg-[#1A1D26] transition-colors placeholder:text-[#676D7C] w-full;
+  }
+
+  .glass-header {
+    @apply sticky top-0 z-30 bg-[#0B0C10]/92 backdrop-blur-xl border-b border-white/[0.07];
+  }
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.safe-bottom {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-top {
+  padding-top: env(safe-area-inset-top);
+}
+
+@keyframes scan-line {
+  0% { transform: translateY(0); }
+  50% { transform: translateY(280px); }
+  100% { transform: translateY(0); }
+}
+
+.animate-scan-line {
+  animation: scan-line 2s ease-in-out infinite;
 }
