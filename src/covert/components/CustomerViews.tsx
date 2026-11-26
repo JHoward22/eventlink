@@ -1141,6 +1141,27 @@ function ConfirmationView({
               <Calendar size={17} />
               Add to Calendar
             </Button>
+            <Button
+              variant="secondary"
+              className="col-span-2 md:col-span-1"
+              onClick={async () => {
+                const url = `${window.location.origin}/events/${encodeURIComponent(event.id)}`;
+                const text = `I'm going to ${event.name} at ${event.venue}. Get your tickets:`;
+                try {
+                  if (navigator.share) {
+                    await navigator.share({ title: event.name, text, url });
+                  } else {
+                    await navigator.clipboard.writeText(`${text} ${url}`);
+                    showToast('Event link copied. Send it to your friends!');
+                  }
+                } catch {
+                  // Share sheet dismissed.
+                }
+              }}
+            >
+              <Share2 size={17} />
+              Invite Friends
+            </Button>
           </div>
         </div>
 
