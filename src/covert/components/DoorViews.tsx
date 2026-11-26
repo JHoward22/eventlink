@@ -412,7 +412,35 @@ export function DoorStaffLayout({
           />
         }
       >
-        <div>
+        <div className="space-y-4">
+          {(() => {
+            const expected = eventTickets.length;
+            const arrived = eventTickets.filter((t) => t.checkedIn).length;
+            const pct = expected ? Math.round((arrived / expected) * 100) : 0;
+            const tiers = Array.from(new Set(eventTickets.map((t) => t.tierName)));
+            return (
+              <Card className="space-y-3">
+                <div className="flex items-baseline justify-between">
+                  <p className="text-[12px] font-bold uppercase tracking-wider text-[#8C92A0]">Gate stats</p>
+                  <p className="text-[13px] font-bold tabular-nums">{arrived} / {expected} arrived · {pct}%</p>
+                </div>
+                <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
+                  <div className="h-full bg-[#F5A524]" style={{ width: `${pct}%` }} />
+                </div>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
+                  {tiers.map((tier) => {
+                    const list = eventTickets.filter((t) => t.tierName === tier);
+                    return (
+                      <div key={tier} className="rounded-lg bg-white/[0.04] px-3 py-2">
+                        <p className="text-[11px] text-[#8C92A0] truncate">{tier}</p>
+                        <p className="text-[14px] font-bold tabular-nums">{list.filter((t) => t.checkedIn).length} / {list.length}</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </Card>
+            );
+          })()}
           {scannedTickets.length === 0 ? (
             <Card className="py-12 text-center space-y-2">
               <History size={32} className="mx-auto text-zinc-600" />
