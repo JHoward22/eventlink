@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   CreditCard,
   Filter,
+  House,
   MapPin,
   Search,
   Share2,
@@ -91,6 +92,7 @@ export function CustomerLayout({
   const [filter, setFilter] = useState<"upcoming" | "past" | "tickets">("upcoming");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [showFilters, setShowFilters] = useState(false);
+  const [fanNav, setFanNav] = useState<"home" | "search" | "tickets">("home");
 
   useEffect(() => {
     if (initialEventId) {
@@ -241,63 +243,120 @@ export function CustomerLayout({
     return matchesSearch && matchesCategory;
   });
 
+  const openFanHome = () => {
+    setFanNav("home");
+    setFilter("upcoming");
+    setShowSearch(false);
+  };
+
+  const openFanSearch = () => {
+    setFanNav("search");
+    setFilter("upcoming");
+    setShowSearch(true);
+  };
+
+  const openFanTickets = () => {
+    setFanNav("tickets");
+    setFilter("tickets");
+    setShowSearch(false);
+  };
+
+  const fanBottomBar = (
+    <nav className="fan-bottom-nav grid grid-cols-3 gap-1 md:hidden" aria-label="Fan navigation">
+      {[
+        { id: "home", label: "Home", icon: House, onClick: openFanHome },
+        { id: "search", label: "Search", icon: Search, onClick: openFanSearch },
+        { id: "tickets", label: "Tickets", icon: Ticket, onClick: openFanTickets },
+      ].map((item) => {
+        const Icon = item.icon;
+        return (
+          <button
+            key={item.id}
+            type="button"
+            onClick={item.onClick}
+            className={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-semibold transition-colors ${fanNav === item.id ? "is-active" : ""}`}
+          >
+            <Icon size={20} />
+            {item.label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+
   return (
     <MobileScreen
       header={
-        <MobileHeader
-          title="COVERT"
-          subtitle="TICKETS · OFFICIAL ACCESS"
-          rightAction={
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                aria-label="Search events"
-                onClick={() => setShowSearch(!showSearch)}
-                className={`min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center transition-colors ${
-                  showSearch
-                    ? "bg-[#F6F1E7] text-[#080808] border-[#F6F1E7]"
-                    : "text-[#9D9B96] border-white/10 hover:text-[#F6F1E7]"
-                }`}
-              >
-                <Search size={19} />
-              </button>
-              <button
-                type="button"
-                aria-label="Filter events"
-                onClick={() => setShowFilters(true)}
-                className={`min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center transition-colors ${
-                  categoryFilter !== "All"
-                    ? "bg-[#F4B942] text-[#080808] border-[#F4B942]"
-                    : "text-[#9D9B96] border-white/10 hover:text-[#F6F1E7]"
-                }`}
-              >
-                <Filter size={19} />
-              </button>
-            </div>
-          }
-        />
-      }
-      bottomBar={
-        onSwitchToPromoter ? (
-          <div className="flex items-center justify-between gap-3">
-            <span className="text-[12px] text-[#8C92A0]">Previewing Fan Ticket Storefront</span>
+        <header className="fan-header safe-top flex min-h-[68px] shrink-0 items-center justify-between gap-4 px-4 md:px-7 lg:px-10">
+          <button type="button" onClick={openFanHome} className="min-w-0 text-left">
+            <span className="block text-[17px] font-extrabold tracking-[-0.03em] text-white">
+              COVERT
+            </span>
+            <span className="block truncate text-[11px] font-semibold text-[#8f8f98]">
+              Events in {events[0]?.city || "your city"}
+            </span>
+          </button>
+          <nav
+            className="hidden items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1 md:flex"
+            aria-label="Fan desktop navigation"
+          >
             <button
               type="button"
-              onClick={onSwitchToPromoter}
-              className="px-4 min-h-[40px] rounded-lg bg-[#1B1E27] border border-white/[0.09] text-[12px] font-semibold text-[#F0F1F5] whitespace-nowrap"
+              onClick={openFanHome}
+              className={`min-h-9 rounded-lg px-3 text-[12px] font-semibold ${fanNav === "home" ? "bg-white/10 text-white" : "text-[#92929a]"}`}
             >
-              Promoter HQ
+              Discover
+            </button>
+            <button
+              type="button"
+              onClick={openFanTickets}
+              className={`min-h-9 rounded-lg px-3 text-[12px] font-semibold ${fanNav === "tickets" ? "bg-white/10 text-white" : "text-[#92929a]"}`}
+            >
+              My tickets
+            </button>
+          </nav>
+          <div className="flex items-center gap-1.5">
+            {onSwitchToPromoter && (
+              <span className="hidden rounded-lg border border-[#F59E0B]/25 bg-[#F59E0B]/10 px-2.5 py-1.5 text-[10px] font-bold text-[#FBBF24] lg:inline-flex">
+                Staff preview
+              </span>
+            )}
+            <button
+              type="button"
+              aria-label="Search events"
+              onClick={openFanSearch}
+              className={`min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center transition-colors ${
+                showSearch
+                  ? "bg-[#F59E0B] text-[#160f02] border-[#F59E0B]"
+                  : "text-[#a0a0a7] border-white/10 hover:text-white"
+              }`}
+            >
+              <Search size={19} />
+            </button>
+            <button
+              type="button"
+              aria-label="Filter events"
+              onClick={() => setShowFilters(true)}
+              className={`min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center transition-colors ${
+                categoryFilter !== "All"
+                  ? "bg-[#F59E0B] text-[#160f02] border-[#F59E0B]"
+                  : "text-[#a0a0a7] border-white/10 hover:text-white"
+              }`}
+            >
+              <Filter size={19} />
             </button>
           </div>
-        ) : undefined
+        </header>
       }
+      bottomBar={fanBottomBar}
+      className="fan-surface"
     >
       <div className="space-y-8">
         {filter !== "tickets" && filteredEvents[0] && (
           <button
             type="button"
             onClick={() => setSelectedEvent(filteredEvents[0])}
-            className="group relative min-h-[430px] md:min-h-[520px] w-full overflow-hidden rounded-[2rem] border border-white/10 text-left shadow-[0_30px_100px_rgba(0,0,0,0.38)]"
+            className="group relative min-h-[430px] md:min-h-[520px] w-full overflow-hidden rounded-2xl border border-white/10 text-left shadow-[0_30px_100px_rgba(0,0,0,0.38)]"
           >
             <EventImage
               src={resolveEventImage(filteredEvents[0].image)}
@@ -362,9 +421,10 @@ export function CustomerLayout({
                 onClick={() => {
                   hapticFeedback("light");
                   setFilter(tab.id as "upcoming" | "past" | "tickets");
+                  setFanNav(tab.id === "tickets" ? "tickets" : "home");
                 }}
                 className={`co-pill whitespace-nowrap ${
-                  filter === tab.id ? "bg-[#F6F1E7] text-[#080808] border-[#F6F1E7]" : ""
+                  filter === tab.id ? "bg-[#F59E0B] text-[#160F02] border-[#F59E0B]" : ""
                 }`}
               >
                 {tab.label}
@@ -795,7 +855,7 @@ function EventDetailView({
         </div>
       }
     >
-      <div className="relative min-h-[430px] md:min-h-[560px] md:mx-7 md:mt-7 lg:mx-10 md:rounded-[2rem] md:overflow-hidden md:border md:border-white/10 shadow-[0_35px_120px_rgba(0,0,0,0.45)]">
+      <div className="relative min-h-[430px] md:min-h-[560px] md:mx-7 md:mt-7 lg:mx-10 md:rounded-2xl md:overflow-hidden md:border md:border-white/10 shadow-[0_35px_120px_rgba(0,0,0,0.45)]">
         <EventImage
           src={resolveEventImage(event.image)}
           alt={event.name}
@@ -940,7 +1000,7 @@ function EventDetailView({
           )}
         </div>
 
-        <section className="lg:col-span-5 space-y-4 lg:sticky lg:top-8 rounded-[1.75rem] border border-white/10 bg-[#111]/90 p-5 md:p-6 shadow-[0_30px_90px_rgba(0,0,0,0.3)] backdrop-blur-xl">
+        <section className="lg:col-span-5 space-y-4 lg:sticky lg:top-8 rounded-2xl border border-white/10 bg-[#151518] p-5 md:p-6 shadow-[0_30px_90px_rgba(0,0,0,0.3)]">
           <div>
             <p className="co-kicker">Admission</p>
             <h3 className="mt-2 font-display-title text-[34px] font-extrabold uppercase text-[#F6F1E7]">
@@ -1399,7 +1459,7 @@ function CheckoutView({
             >
               <span
                 className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                  agreed ? "bg-[#ECEEF2] border-[#ECEEF2] text-[#0B0C10]" : "border-[#676C7A]"
+                  agreed ? "bg-[#F59E0B] border-[#F59E0B] text-[#160F02]" : "border-[#676C7A]"
                 }`}
               >
                 {agreed && <CheckCircle2 size={14} />}
@@ -1622,7 +1682,7 @@ function ConfirmationView({
         </div>
 
         <div className="md:col-span-7">
-          <div className="bg-[#ECEEF2] text-[#0B0C10] rounded-3xl p-6 space-y-5 shadow-2xl max-w-[440px] mx-auto w-full">
+          <div className="bg-[#161619] text-[#F5F5F3] border border-white/10 rounded-2xl p-6 space-y-5 shadow-2xl max-w-[440px] mx-auto w-full">
             <div className="flex justify-between items-start gap-3">
               <div>
                 <p className="text-[11px] font-bold text-zinc-500">COVERT OPERATIONS PASS</p>
@@ -1650,7 +1710,7 @@ function ConfirmationView({
               </p>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-zinc-200 text-[13px]">
+            <div className="grid grid-cols-2 gap-3 pt-2 border-t border-white/10 text-[13px]">
               <div>
                 <p className="text-[11px] text-zinc-500">Guest</p>
                 <p className="font-bold truncate">{ticket.customerName}</p>

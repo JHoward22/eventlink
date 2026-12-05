@@ -110,38 +110,38 @@
 
 .dark {
   color-scheme: dark;
-  --background: oklch(0.129 0.042 264.695);
-  --foreground: oklch(0.984 0.003 247.858);
-  --card: oklch(0.208 0.042 265.755);
-  --card-foreground: oklch(0.984 0.003 247.858);
-  --popover: oklch(0.208 0.042 265.755);
-  --popover-foreground: oklch(0.984 0.003 247.858);
-  --primary: oklch(0.929 0.013 255.508);
-  --primary-foreground: oklch(0.208 0.042 265.755);
-  --secondary: oklch(0.279 0.041 260.031);
-  --secondary-foreground: oklch(0.984 0.003 247.858);
-  --muted: oklch(0.279 0.041 260.031);
-  --muted-foreground: oklch(0.704 0.04 256.788);
-  --accent: oklch(0.279 0.041 260.031);
-  --accent-foreground: oklch(0.984 0.003 247.858);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.984 0.003 247.858);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.551 0.027 264.364);
-  --chart-1: oklch(0.488 0.243 264.376);
-  --chart-2: oklch(0.696 0.17 162.48);
-  --chart-3: oklch(0.769 0.188 70.08);
-  --chart-4: oklch(0.627 0.265 303.9);
-  --chart-5: oklch(0.645 0.246 16.439);
-  --sidebar: oklch(0.208 0.042 265.755);
-  --sidebar-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-accent: oklch(0.279 0.041 260.031);
-  --sidebar-accent-foreground: oklch(0.984 0.003 247.858);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.551 0.027 264.364);
+  --background: oklch(0.235 0.004 285);
+  --foreground: oklch(0.965 0.004 90);
+  --card: oklch(0.275 0.005 285);
+  --card-foreground: oklch(0.915 0.004 90);
+  --popover: oklch(0.315 0.005 285);
+  --popover-foreground: oklch(0.915 0.004 90);
+  --primary: oklch(0.76 0.17 52);
+  --primary-foreground: oklch(0.16 0.01 45);
+  --secondary: oklch(0.31 0.005 285);
+  --secondary-foreground: oklch(0.9 0.004 90);
+  --muted: oklch(0.31 0.005 285);
+  --muted-foreground: oklch(0.74 0.006 285);
+  --accent: oklch(0.33 0.035 48);
+  --accent-foreground: oklch(0.88 0.11 58);
+  --destructive: oklch(0.62 0.19 25);
+  --destructive-foreground: oklch(0.97 0 0);
+  --border: oklch(0.36 0.005 285);
+  --input: oklch(0.34 0.005 285);
+  --ring: oklch(0.76 0.17 52);
+  --chart-1: oklch(0.76 0.17 52);
+  --chart-2: oklch(0.75 0.17 152);
+  --chart-3: oklch(0.8 0.15 82);
+  --chart-4: oklch(0.72 0.13 250);
+  --chart-5: oklch(0.62 0.008 285);
+  --sidebar: oklch(0.205 0.003 285);
+  --sidebar-foreground: oklch(0.93 0.002 285);
+  --sidebar-primary: oklch(0.76 0.17 52);
+  --sidebar-primary-foreground: oklch(0.16 0.01 45);
+  --sidebar-accent: oklch(0.31 0.035 48);
+  --sidebar-accent-foreground: oklch(0.88 0.11 58);
+  --sidebar-border: oklch(0.31 0.004 285);
+  --sidebar-ring: oklch(0.7 0.212 42);
 }
 
 @layer base {
@@ -153,34 +153,31 @@
 /* Covert Tickets design system (ported) */
 
 @theme {
-  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-display: "Barlow Condensed", "Manrope", sans-serif;
-  --font-mono: "JetBrains Mono", monospace;
-  --color-gold: #f4b942;
-  --color-obsidian: #090909;
-  --color-surface: #121212;
-  --color-elevated: #1a1a1a;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --color-gold: #f59e0b;
+  --color-obsidian: #303032;
+  --color-surface: #38383a;
+  --color-elevated: #414143;
   --color-emerald-live: #56d99f;
   --color-crimson: #ff6b6b;
 }
 
 @layer base {
   :root {
-    --co-ink: #080808;
-    --co-panel: #121212;
-    --co-panel-raised: #191919;
-    --co-ivory: #f6f1e7;
-    --co-muted: #9d9b96;
-    --co-gold: #f4b942;
-    --co-line: rgba(255, 255, 255, 0.1);
+    --co-ink: #303032;
+    --co-panel: #38383a;
+    --co-panel-raised: #414143;
+    --co-ivory: #f5f5f3;
+    --co-muted: #b6b4af;
+    --co-gold: #f59e0b;
+    --co-line: rgba(255, 255, 255, 0.12);
   }
 
   body {
     @apply font-sans antialiased overflow-hidden;
-    background:
-      radial-gradient(circle at 78% -10%, rgba(244, 185, 66, 0.09), transparent 31rem),
-      radial-gradient(circle at -10% 90%, rgba(118, 96, 255, 0.06), transparent 34rem),
-      var(--co-ink);
+    background: var(--co-ink);
     color: var(--co-ivory);
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
@@ -195,8 +192,9 @@
 @layer components {
   .font-display-title {
     font-family: var(--font-display);
-    letter-spacing: -0.025em;
-    line-height: 0.94;
+    letter-spacing: -0.02em;
+    line-height: 1.02;
+    text-transform: none !important;
     text-wrap: balance;
   }
 
@@ -206,32 +204,32 @@
 
   .co-card {
     @apply border transition-colors duration-200;
-    background: linear-gradient(145deg, rgba(25, 25, 25, 0.98), rgba(15, 15, 15, 0.98));
+    background: var(--co-panel);
     border-color: var(--co-line);
-    border-radius: 1.5rem;
-    box-shadow: 0 18px 60px rgba(0, 0, 0, 0.16);
+    border-radius: 0.875rem;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
   }
 
   .co-button-primary,
   .co-button-gold,
   .co-button-secondary {
-    @apply min-h-[48px] px-5 font-bold transition-all duration-200 active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-2 whitespace-nowrap;
-    border-radius: 999px;
+    @apply min-h-[44px] px-4 font-semibold transition-all duration-200 active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-2 whitespace-nowrap;
+    border-radius: 0.625rem;
   }
 
   .co-button-primary {
-    background: var(--co-ivory);
-    color: #090909;
+    background: var(--co-gold);
+    color: #231a06;
   }
 
   .co-button-gold {
     background: var(--co-gold);
     color: #0a0907;
-    box-shadow: 0 12px 36px rgba(244, 185, 66, 0.15);
+    box-shadow: none;
   }
 
   .co-button-secondary {
-    background: rgba(255, 255, 255, 0.065);
+    background: var(--co-panel-raised);
     border: 1px solid var(--co-line);
     color: var(--co-ivory);
   }
@@ -240,16 +238,16 @@
     @apply w-full outline-none transition-all duration-200 placeholder:text-[#6f6d68];
     min-height: 3rem;
     padding: 0.75rem 1rem;
-    border-radius: 1rem;
+    border-radius: 0.625rem;
     border: 1px solid var(--co-line);
     background: rgba(255, 255, 255, 0.045);
     color: var(--co-ivory);
   }
 
   .glass-header {
-    @apply sticky top-0 z-30 backdrop-blur-2xl;
-    background: rgba(8, 8, 8, 0.78);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.075);
+    @apply sticky top-0 z-30;
+    background: var(--co-ink);
+    border-bottom: 1px solid var(--co-line);
   }
 
   .co-kicker {
@@ -260,18 +258,18 @@
 
   .co-page-title {
     font-family: var(--font-display);
-    font-size: clamp(2.6rem, 7vw, 5.75rem);
-    font-weight: 800;
-    letter-spacing: -0.035em;
-    line-height: 0.88;
-    text-transform: uppercase;
+    font-size: clamp(2.25rem, 6vw, 4.5rem);
+    font-weight: 750;
+    letter-spacing: -0.04em;
+    line-height: 0.94;
+    text-transform: none;
     color: var(--co-ivory);
   }
 
   .co-pill {
-    @apply inline-flex min-h-10 items-center justify-center gap-2 px-4 text-[12px] font-bold transition-all;
+    @apply inline-flex min-h-9 items-center justify-center gap-2 px-3 text-[12px] font-semibold transition-all;
     border: 1px solid var(--co-line);
-    border-radius: 999px;
+    border-radius: 0.625rem;
     background: rgba(255, 255, 255, 0.04);
     color: #aaa7a1;
   }
@@ -279,7 +277,7 @@
   .co-poster-card {
     @apply relative overflow-hidden cursor-pointer;
     min-height: 27rem;
-    border-radius: 1.75rem;
+    border-radius: 1rem;
     border: 1px solid rgba(255, 255, 255, 0.1);
     background: #151515;
     box-shadow: 0 24px 80px rgba(0, 0, 0, 0.24);
@@ -317,6 +315,54 @@
       linear-gradient(90deg, rgba(255, 255, 255, 0.022) 1px, transparent 1px);
     background-size: 48px 48px;
     mask-image: linear-gradient(to bottom, black, transparent 80%);
+  }
+
+  .co-surface-bar {
+    background: #222224;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    color: #f5f5f3;
+  }
+
+  .co-surface-link {
+    @apply inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-semibold text-[#aaa8a4] transition-colors sm:px-3;
+  }
+
+  .co-surface-link:hover {
+    background: rgba(255, 255, 255, 0.06);
+    color: #f5f5f3;
+  }
+
+  .co-surface-link.is-active {
+    background: rgba(245, 158, 11, 0.14);
+    color: #fbbf24;
+    box-shadow: inset 0 0 0 1px rgba(245, 158, 11, 0.24);
+  }
+
+  .fan-surface {
+    background: #0b0b0d;
+  }
+
+  .fan-surface .co-card {
+    background: #161619;
+    border-color: rgba(255, 255, 255, 0.1);
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.24);
+  }
+
+  .fan-header {
+    background: rgba(11, 11, 13, 0.94);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  }
+
+  .fan-bottom-nav button {
+    color: #77777f;
+  }
+
+  .fan-bottom-nav button.is-active {
+    color: #f6f6f4;
+  }
+
+  .fan-bottom-nav button.is-active svg {
+    color: #f59e0b;
   }
 }
 

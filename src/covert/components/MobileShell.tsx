@@ -49,9 +49,9 @@ export function Button({
     secondary: "co-button-secondary",
     gold: "co-button-gold",
     outline:
-      "border border-white/[0.14] text-[#F6F1E7] font-bold min-h-[48px] px-5 rounded-full hover:bg-white/[0.07] active:scale-[0.98] transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40",
+      "border border-border text-foreground font-semibold min-h-[44px] px-4 rounded-lg hover:bg-accent active:scale-[0.98] transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40",
     ghost:
-      "text-[#9D9B96] hover:text-[#F6F1E7] hover:bg-white/[0.05] font-bold min-h-[44px] px-4 rounded-full active:scale-[0.98] transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40",
+      "text-muted-foreground hover:text-foreground hover:bg-accent font-semibold min-h-[44px] px-4 rounded-lg active:scale-[0.98] transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40",
   };
 
   return (
@@ -142,18 +142,18 @@ export function MobileScreen({
   const isPromoterNavBottomBar = Boolean(rail && bottomBar && rail.mobileBottomNav === bottomBar);
 
   return (
-    <div className="w-full flex-1 min-h-0 bg-[#080808] flex overflow-hidden relative">
-      <div className="co-ambient-grid pointer-events-none absolute inset-0 opacity-70" />
+    <div className="w-full flex-1 min-h-0 bg-background flex overflow-hidden relative">
+      <div className="co-ambient-grid pointer-events-none absolute inset-0 opacity-30" />
       {/* Desktop Sidebar (>= 1024px) */}
       {rail?.desktopSidebar && (
-        <aside className="hidden lg:flex w-[268px] shrink-0 bg-[#0A0A0A]/95 border-r border-white/[0.08] flex-col relative z-10">
+        <aside className="hidden lg:flex w-[252px] shrink-0 bg-sidebar border-r border-sidebar-border flex-col relative z-10">
           {rail.desktopSidebar}
         </aside>
       )}
 
       {/* Tablet Icon Rail (768px - 1023px) */}
       {rail?.tabletRail && (
-        <aside className="hidden md:flex lg:hidden w-[88px] shrink-0 bg-[#0A0A0A]/95 border-r border-white/[0.08] flex-col relative z-10">
+        <aside className="hidden md:flex lg:hidden w-[82px] shrink-0 bg-sidebar border-r border-sidebar-border flex-col relative z-10">
           {rail.tabletRail}
         </aside>
       )}
@@ -183,7 +183,7 @@ export function MobileScreen({
 
         {bottomBar && (
           <div
-            className={`shrink-0 px-4 pt-2.5 pb-3 md:px-7 lg:px-10 bg-[#0A0A0A]/88 backdrop-blur-2xl border-t border-white/[0.08] safe-bottom z-30 ${
+            className={`mobile-bottom-shell shrink-0 px-4 pt-2.5 pb-3 md:px-7 lg:px-10 bg-background border-t border-border safe-bottom z-30 ${
               isPromoterNavBottomBar ? "md:hidden" : ""
             }`}
           >

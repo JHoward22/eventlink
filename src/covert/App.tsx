@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Database, RotateCcw } from "lucide-react";
+import { CheckCircle2, Database, LogOut, ScanLine, Store, Tickets, RotateCcw } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AutomationRule,
@@ -89,7 +89,10 @@ export default function App() {
   const [activeTab, setActiveTabState] = useState<string>(initialRoute.tab);
   const [initialEventId, setInitialEventId] = useState<string | null>(initialRoute.eventId);
   const [setupEventId, setSetupEventId] = useState<string | null>(initialRoute.setupEventId);
-  const isPublicEventLink = Boolean(initialEventId) || role === "customer";
+  const isDirectPublicEvent = Boolean(initialEventId);
+  const isFanPreview =
+    role === "customer" && new URLSearchParams(window.location.search).get("preview") === "staff";
+  const showStaffSurfaceBar = !isDirectPublicEvent && (role !== "customer" || isFanPreview);
   const [isHydrated, setIsHydrated] = useState(false);
   const [authReady, setAuthReady] = useState(service.mode === "mock");
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -262,7 +265,13 @@ export default function App() {
 
   const requestRoleChange = (targetRole: UserRole) => {
     hapticFeedback("light");
-    navigate(targetRole === "customer" ? "/tickets" : targetRole === "door" ? "/scan" : "/app");
+    navigate(
+      targetRole === "customer"
+        ? "/tickets?preview=staff"
+        : targetRole === "door"
+          ? "/scan?preview=staff"
+          : "/app",
+    );
   };
 
   const handleCreateEvent = async (event: Event) => {
@@ -514,7 +523,7 @@ export default function App() {
 
   if (!isHydrated || (requiresStaffAuth && !authReady)) {
     return (
-      <div className="min-h-dvh bg-[#090A0D] text-[#F2F3F6] flex items-center justify-center">
+      <div className="min-h-dvh bg-background text-foreground flex items-center justify-center">
         <div className="text-center">
           <div className="w-9 h-9 rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524] animate-spin mx-auto mb-4" />
           <p className="text-[13px] font-bold uppercase tracking-[0.18em]">
@@ -527,81 +536,90 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-dvh w-full bg-[#080808] text-[#F6F1E7] flex flex-col">
-      <div className="w-full h-dvh bg-[#080808] flex flex-col overflow-hidden relative">
-        {/* Standalone product context bar (hidden on public event deep-links). */}
-        {!isPublicEventLink && (
-          <div className="min-h-[68px] shrink-0 px-3 md:px-7 lg:px-10 py-2 bg-[#080808]/90 backdrop-blur-2xl border-b border-white/[0.08] flex items-center justify-between gap-3 z-40">
+    <div className="min-h-dvh w-full bg-background text-foreground flex flex-col">
+      <div className="w-full h-dvh bg-background flex flex-col overflow-hidden relative">
+        {/* Staff surface preview bar. Public storefront and event links stay consumer-only. */}
+        {showStaffSurfaceBar && (
+          <div className="co-surface-bar min-h-[58px] shrink-0 px-3 md:px-5 lg:px-6 py-2 flex items-center justify-between gap-3 z-40">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[#F4B942]/40 bg-[#F4B942]/10 font-display-title text-[19px] font-black text-[#F4B942]">
+              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-[15px] font-black text-primary">
                 C
               </div>
               <div className="min-w-0">
-                <p className="text-[13px] md:text-[14px] font-extrabold tracking-[0.08em] text-[#F6F1E7] uppercase whitespace-nowrap">
-                  Covert
+                <p className="text-[13px] md:text-[14px] font-bold text-foreground whitespace-nowrap">
+                  Covert Tickets
                 </p>
-                <span className="hidden sm:flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#77746F] whitespace-nowrap">
+                <span className="hidden sm:flex items-center gap-1.5 text-[10px] font-semibold text-muted-foreground whitespace-nowrap">
                   <Database size={12} aria-hidden="true" />
-                  {providerState.dataMode === "mock"
-                    ? "Isolated mock workspace"
-                    : "Supabase workspace"}
+                  {providerState.dataMode === "mock" ? "Preview workspace" : "Shared Supabase"}
                 </span>
               </div>
             </div>
-            {service.mode === "mock" && (
-              <button
-                type="button"
-                onClick={handleResetDemo}
-                className="hidden lg:flex min-h-9 items-center gap-1.5 px-3 ml-auto rounded-lg border border-white/[0.09] text-[12px] font-semibold text-[#A7ACB8] hover:text-white hover:border-white/20 transition-colors"
-              >
-                <RotateCcw size={13} aria-hidden="true" /> Reset demo data
-              </button>
-            )}
-            {service.mode === "mock" ? (
-              <div className="grid grid-cols-3 gap-1 p-1 bg-white/[0.04] rounded-full border border-white/[0.09] shrink-0">
-                {(
-                  [
-                    {
-                      id: "promoter",
-                      label: "Operate",
-                      desktopLabel: "Operations",
-                    },
-                    {
-                      id: "customer",
-                      label: "Fan Store",
-                      desktopLabel: "Fan Store",
-                    },
-                    {
-                      id: "door",
-                      label: "Scanner",
-                      desktopLabel: "Door Scanner",
-                    },
-                  ] as const
-                ).map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => requestRoleChange(opt.id)}
-                    className={`px-2.5 md:px-4 py-2 rounded-full text-[10px] md:text-[11px] font-bold transition-colors whitespace-nowrap ${
-                      role === opt.id
-                        ? "bg-[#F6F1E7] text-[#080808]"
-                        : "text-[#8E8B85] hover:text-[#F6F1E7]"
-                    }`}
+            <nav
+              className="flex min-w-0 flex-1 items-center justify-center gap-1 overflow-x-auto no-scrollbar"
+              aria-label="Preview product surfaces"
+            >
+              {(
+                [
+                  {
+                    id: "promoter",
+                    label: "Operations",
+                    shortLabel: "Ops",
+                    href: "/app",
+                    icon: Tickets,
+                  },
+                  {
+                    id: "customer",
+                    label: "Fan Store",
+                    shortLabel: "Fans",
+                    href: "/tickets?preview=staff",
+                    icon: Store,
+                  },
+                  {
+                    id: "door",
+                    label: "Door Scanner",
+                    shortLabel: "Scanner",
+                    href: "/scan?preview=staff",
+                    icon: ScanLine,
+                  },
+                ] as const
+              ).map((surface) => {
+                const Icon = surface.icon;
+                return (
+                  <a
+                    key={surface.id}
+                    href={surface.href}
+                    className={`co-surface-link ${role === surface.id ? "is-active" : ""}`}
                   >
-                    <span className="md:hidden">{opt.label}</span>
-                    <span className="hidden md:inline">{opt.desktopLabel}</span>
-                  </button>
-                ))}
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => void requireSupabase().auth.signOut()}
-                className="min-h-9 px-3 rounded-lg border border-white/[0.09] text-[12px] font-semibold text-[#A7ACB8] hover:text-white"
-              >
-                Sign out
-              </button>
-            )}
+                    <Icon size={14} aria-hidden="true" />
+                    <span className="sm:hidden">{surface.shortLabel}</span>
+                    <span className="hidden sm:inline">{surface.label}</span>
+                  </a>
+                );
+              })}
+            </nav>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {service.mode === "mock" && (
+                <button
+                  type="button"
+                  aria-label="Reset preview data"
+                  onClick={handleResetDemo}
+                  className="hidden lg:flex min-h-9 items-center gap-1.5 px-3 rounded-lg border border-border text-[12px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
+                >
+                  <RotateCcw size={13} aria-hidden="true" /> Reset
+                </button>
+              )}
+              {service.mode === "supabase" && authUser && (
+                <button
+                  type="button"
+                  aria-label="Sign out"
+                  onClick={() => void requireSupabase().auth.signOut()}
+                  className="grid h-9 w-9 place-items-center rounded-lg border border-border text-muted-foreground hover:text-foreground"
+                >
+                  <LogOut size={14} />
+                </button>
+              )}
+            </div>
           </div>
         )}
 
@@ -694,7 +712,7 @@ export default function App() {
             userProfile={userProfile}
             setUserProfile={setUserProfile}
             showToast={showToast}
-            onSwitchToPromoter={isPublicEventLink ? undefined : () => requestRoleChange("promoter")}
+            onSwitchToPromoter={isFanPreview ? () => requestRoleChange("promoter") : undefined}
           />
         )}
 

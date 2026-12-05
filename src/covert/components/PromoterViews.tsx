@@ -297,8 +297,8 @@ export function PromoterLayout({
               onClick={() => navigatePrimary(item.id)}
               className={`w-full py-2.5 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors ${
                 active
-                  ? "bg-[#232734] text-[#F0F1F5] border border-white/[0.1]"
-                  : "text-[#8C92A0] hover:text-[#F0F1F5] hover:bg-white/[0.03]"
+                  ? "bg-sidebar-accent text-sidebar-foreground border border-primary/20"
+                  : "text-sidebar-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-hover"
               }`}
             >
               <Icon size={19} className={active ? "text-[#F5A524]" : ""} />
@@ -315,7 +315,7 @@ export function PromoterLayout({
             setEditingEvent(null);
             setSubPage("create-event");
           }}
-          className="w-full py-2.5 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex flex-col items-center justify-center gap-1"
+          className="w-full py-2.5 rounded-lg bg-primary text-primary-foreground flex flex-col items-center justify-center gap-1"
         >
           <Plus size={18} />
           <span className="text-[10px] font-bold leading-none">New</span>
@@ -323,7 +323,7 @@ export function PromoterLayout({
         <button
           type="button"
           onClick={onEnterDoorMode}
-          className="w-full py-2.5 rounded-xl bg-[#171921] border border-white/[0.08] text-[#F5A524] flex flex-col items-center justify-center gap-1"
+          className="w-full py-2.5 rounded-lg bg-sidebar-hover border border-sidebar-border text-primary flex flex-col items-center justify-center gap-1"
         >
           <Scan size={18} />
           <span className="text-[10px] font-semibold leading-none">Door</span>
@@ -333,10 +333,10 @@ export function PromoterLayout({
   );
 
   const desktopSidebar = (
-    <div className="flex flex-col h-full p-5 justify-between">
+    <div className="flex flex-col h-full p-4 justify-between">
       <div className="space-y-8">
         <div className="flex items-center gap-3 px-1 pt-1">
-          <div className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-[#F4B942]/40 bg-[#F4B942]/10 font-display-title text-[20px] font-black text-[#F4B942]">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-[17px] font-black text-primary">
             C
           </div>
           <div className="min-w-0">
@@ -358,13 +358,13 @@ export function PromoterLayout({
                 key={item.id}
                 type="button"
                 onClick={() => navigatePrimary(item.id)}
-                className={`w-full min-h-[46px] px-3.5 rounded-2xl flex items-center gap-3 text-[13px] font-bold transition-all ${
+                className={`w-full min-h-[42px] px-3 rounded-lg flex items-center gap-3 text-[13px] font-semibold transition-all ${
                   active
-                    ? "bg-[#F6F1E7] text-[#080808] shadow-[0_10px_30px_rgba(246,241,231,0.06)]"
-                    : "text-[#8E8B85] hover:text-[#F6F1E7] hover:bg-white/[0.045]"
+                    ? "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-primary/20"
+                    : "text-sidebar-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-hover"
                 }`}
               >
-                <Icon size={18} className={active ? "text-[#9B6B0E]" : ""} />
+                <Icon size={18} className={active ? "text-primary" : ""} />
                 <span>{item.label}</span>
               </button>
             );
@@ -413,6 +413,14 @@ export function PromoterLayout({
         >
           <Scan size={15} className="text-[#F5A524]" />
           Door Scanner
+        </Button>
+        <Button
+          variant="secondary"
+          className="w-full min-h-[40px] text-[12px]"
+          onClick={onPreviewCustomerStore}
+        >
+          <Ticket size={15} className="text-primary" />
+          Preview Fan Store
         </Button>
       </div>
     </div>
@@ -604,7 +612,7 @@ export function PromoterLayout({
                       setEditingEvent(null);
                       setSubPage("create-event");
                     }}
-                    className="min-w-[40px] min-h-[40px] md:px-3.5 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center gap-1.5 text-[12px] font-semibold"
+                    className="min-w-[40px] min-h-[40px] md:px-3.5 rounded-lg bg-primary text-primary-foreground flex items-center justify-center gap-1.5 text-[12px] font-semibold"
                   >
                     <Plus size={18} />
                     <span className="hidden md:inline">New Event</span>
@@ -619,8 +627,8 @@ export function PromoterLayout({
             <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
               <div>
                 <p className="co-kicker">Event portfolio</p>
-                <h1 className="mt-2 font-display-title text-[44px] font-extrabold uppercase text-[#F6F1E7] md:text-[64px]">
-                  Every room. One view.
+                <h1 className="mt-2 font-display-title text-[38px] font-bold text-foreground md:text-[48px]">
+                  Events
                 </h1>
               </div>
               <p className="max-w-sm text-[13px] leading-6 text-[#8E8B85]">
@@ -636,7 +644,9 @@ export function PromoterLayout({
                     type="button"
                     onClick={() => setEventFilter(status)}
                     className={`co-pill ${
-                      eventFilter === status ? "bg-[#F6F1E7] text-[#080808] border-[#F6F1E7]" : ""
+                      eventFilter === status
+                        ? "bg-primary text-primary-foreground border-primary"
+                        : ""
                     }`}
                   >
                     {status}
@@ -770,8 +780,8 @@ export function PromoterLayout({
       <MobileScreen
         header={
           <MobileHeader
-            title="Covert Operations"
-            subtitle="Westside Gunn · 4th Rope Wrestling"
+            title="Ticket Operations"
+            subtitle="Covert · live sales and door control"
             rightAction={
               <div className="flex items-center gap-1.5">
                 <button
@@ -808,9 +818,9 @@ export function PromoterLayout({
       >
         <div className="mb-8 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
-            <p className="co-kicker">Live command center</p>
-            <h1 className="mt-2 font-display-title text-[48px] font-extrabold uppercase text-[#F6F1E7] md:text-[72px]">
-              Make the night move.
+            <p className="co-kicker">Operations overview</p>
+            <h1 className="mt-2 font-display-title text-[38px] font-bold text-foreground md:text-[48px]">
+              Ticketing at a glance
             </h1>
           </div>
           <div className="flex gap-2">
@@ -984,7 +994,7 @@ export function PromoterLayout({
                   }}
                   className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                     {productionMode ? <Calendar size={19} /> : <Plus size={19} />}
                   </div>
                   <span className="text-[13px] font-semibold">
@@ -997,7 +1007,7 @@ export function PromoterLayout({
                   onClick={onEnterDoorMode}
                   className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                     <Scan size={19} />
                   </div>
                   <span className="text-[13px] font-semibold">Door Scanner</span>
@@ -1008,7 +1018,7 @@ export function PromoterLayout({
                   onClick={() => setActiveTab(productionMode ? "orders" : "alerts")}
                   className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                     {productionMode ? <ShoppingBag size={19} /> : <Megaphone size={19} />}
                   </div>
                   <span className="text-[13px] font-semibold">
@@ -1021,7 +1031,7 @@ export function PromoterLayout({
                   onClick={() => setActiveTab("reports")}
                   className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
                 >
-                  <div className="w-10 h-10 rounded-xl bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                     <BarChart3 size={19} />
                   </div>
                   <span className="text-[13px] font-semibold">Reports</span>

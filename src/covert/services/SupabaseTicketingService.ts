@@ -127,8 +127,11 @@ export class SupabaseTicketingService implements TicketingService {
   async queryEvents(page = 0, pageSize = 50): Promise<Event[]> {
     const client = requireSupabase();
     const { data: sessionData } = await client.auth.getSession();
+    const staffPreview = new URLSearchParams(window.location.search).get("preview") === "staff";
     const staffSurface =
-      window.location.pathname.startsWith("/app") || window.location.pathname.startsWith("/scan");
+      window.location.pathname.startsWith("/app") ||
+      window.location.pathname.startsWith("/scan") ||
+      (window.location.pathname.startsWith("/tickets") && staffPreview);
     let rows: unknown[];
 
     if (sessionData.session && staffSurface) {
