@@ -1,7 +1,15 @@
 import { createClient } from "@supabase/supabase-js";
 
-const url = import.meta.env.VITE_SUPABASE_URL?.trim();
-const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim();
+// The ticketing app and Covert OS intentionally share this Supabase project.
+// These are public browser credentials (not the service-role secret), so the
+// app can still connect when Lovable does not inject environment variables for
+// a Supabase project already attached to the OS Lovable project.
+const SHARED_SUPABASE_URL = "https://cailxnkbtcbmglptorub.supabase.co";
+const SHARED_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_HTY97yD5EpSM8TB5UFFr3Q_1rLIQHH4";
+
+const url = import.meta.env.VITE_SUPABASE_URL?.trim() || SHARED_SUPABASE_URL;
+const publishableKey =
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || SHARED_SUPABASE_PUBLISHABLE_KEY;
 
 export const hasSupabaseConfig = Boolean(url && publishableKey);
 
