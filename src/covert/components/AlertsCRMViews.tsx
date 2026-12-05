@@ -1,5 +1,4 @@
-// @ts-nocheck -- ported prototype code; written for looser compiler settings than this project.
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useState } from "react";
 import {
   CalendarClock,
   Check,
@@ -20,88 +19,88 @@ import {
   UserPlus,
   Users,
   X,
-  Zap
-} from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { AutomationRule, Campaign, Customer, Event, TicketRecord } from '../types';
-import { Button, Card, MobileHeader, MobileScreen, hapticFeedback } from './MobileShell';
+  Zap,
+} from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import { AutomationRule, Campaign, Customer, Event, TicketRecord } from "../types";
+import { Button, Card, MobileHeader, MobileScreen, hapticFeedback } from "./MobileShell";
 
-function deriveLifecycleStage(c: Customer): NonNullable<Customer['lifecycleStage']> {
+function deriveLifecycleStage(c: Customer): NonNullable<Customer["lifecycleStage"]> {
   if (c.lifecycleStage) return c.lifecycleStage;
-  if (c.tags.includes('VIP') || c.ltv >= 500) return 'VIP';
-  if (c.totalTickets >= 2 || c.tags.includes('Repeat')) return 'Repeat Fan';
-  if (c.totalTickets > 0) return 'Ticket Buyer';
-  return 'Lead';
+  if (c.tags.includes("VIP") || c.ltv >= 500) return "VIP";
+  if (c.totalTickets >= 2 || c.tags.includes("Repeat")) return "Repeat Fan";
+  if (c.totalTickets > 0) return "Ticket Buyer";
+  return "Lead";
 }
 
 const ALERT_RECIPES = [
   {
-    id: 'doors',
-    label: 'Show Night Doors',
-    channel: 'sms' as const,
-    suggestedSegment: 'This Show Buyers',
-    subject: 'Tonight: Doors & Check-In Info for {{event_name}}',
-    body: 'Hey {{first_name}} — doors open tonight for {{event_name}} at {{venue}}. Have your QR pass ready on your phone for fast entry.'
+    id: "doors",
+    label: "Show Night Doors",
+    channel: "sms" as const,
+    suggestedSegment: "This Show Buyers",
+    subject: "Tonight: Doors & Check-In Info for {{event_name}}",
+    body: "Hey {{first_name}} — doors open tonight for {{event_name}} at {{venue}}. Have your QR pass ready on your phone for fast entry.",
   },
   {
-    id: 'low-tix',
-    label: 'Low Ticket Push',
-    channel: 'sms' as const,
-    suggestedSegment: 'All Contacts',
-    subject: 'Final Passes Remaining — {{event_name}}',
-    body: '{{first_name}}, less than 15% of floor passes remain for {{event_name}} at {{venue}}. Lock yours in now: {{ticket_link}}'
+    id: "low-tix",
+    label: "Low Ticket Push",
+    channel: "sms" as const,
+    suggestedSegment: "All Contacts",
+    subject: "Final Passes Remaining — {{event_name}}",
+    body: "{{first_name}}, less than 15% of floor passes remain for {{event_name}} at {{venue}}. Lock yours in now: {{ticket_link}}",
   },
   {
-    id: 'vip-up',
-    label: 'VIP Upgrade',
-    channel: 'both' as const,
-    suggestedSegment: 'VIP & Ringside',
-    subject: 'VIP Ringside Upgrade Available — {{event_name}}',
-    body: 'Hey {{first_name}}, limited Front Row VIP & Ringside passes just opened for {{event_name}}. Upgrade here: {{ticket_link}}'
+    id: "vip-up",
+    label: "VIP Upgrade",
+    channel: "both" as const,
+    suggestedSegment: "VIP & Ringside",
+    subject: "VIP Ringside Upgrade Available — {{event_name}}",
+    body: "Hey {{first_name}}, limited Front Row VIP & Ringside passes just opened for {{event_name}}. Upgrade here: {{ticket_link}}",
   },
   {
-    id: 'presale',
-    label: 'Presale Drop',
-    channel: 'both' as const,
-    suggestedSegment: 'All Contacts',
-    subject: 'Covert Ops Presale Access: {{event_name}}',
-    body: 'Early access is live for {{event_name}} at {{venue}}. Claim your tickets before public release: {{ticket_link}}'
+    id: "presale",
+    label: "Presale Drop",
+    channel: "both" as const,
+    suggestedSegment: "All Contacts",
+    subject: "Covert Ops Presale Access: {{event_name}}",
+    body: "Early access is live for {{event_name}} at {{venue}}. Claim your tickets before public release: {{ticket_link}}",
   },
   {
-    id: 'post',
-    label: 'Post-Show Thanks',
-    channel: 'email' as const,
-    suggestedSegment: 'This Show Buyers',
-    subject: 'Thank You from Covert Operations · {{event_name}}',
-    body: 'Appreciate you pulling up to {{event_name}}, {{first_name}}. Watch for next week’s priority ticket drop: {{ticket_link}}'
-  }
+    id: "post",
+    label: "Post-Show Thanks",
+    channel: "email" as const,
+    suggestedSegment: "This Show Buyers",
+    subject: "Thank You from Covert Operations · {{event_name}}",
+    body: "Appreciate you pulling up to {{event_name}}, {{first_name}}. Watch for next week’s priority ticket drop: {{ticket_link}}",
+  },
 ];
 
 const FRIENDLY_TOKENS = [
-  { token: '{{first_name}}', label: 'First Name' },
-  { token: '{{event_name}}', label: 'Show Name' },
-  { token: '{{venue}}', label: 'Venue' },
-  { token: '{{ticket_link}}', label: 'Ticket Link' }
+  { token: "{{first_name}}", label: "First Name" },
+  { token: "{{event_name}}", label: "Show Name" },
+  { token: "{{venue}}", label: "Venue" },
+  { token: "{{ticket_link}}", label: "Ticket Link" },
 ];
 
 const AUTO_TOKENS = [
-  { token: '{{first_name}}', label: 'First Name' },
-  { token: '{{event_name}}', label: 'Show Name' },
-  { token: '{{venue}}', label: 'Venue' },
-  { token: '{{event_time}}', label: 'Doors Time' },
-  { token: '{{ticket_code}}', label: 'Ticket Code' },
-  { token: '{{ticket_link}}', label: 'Ticket Link' }
+  { token: "{{first_name}}", label: "First Name" },
+  { token: "{{event_name}}", label: "Show Name" },
+  { token: "{{venue}}", label: "Venue" },
+  { token: "{{event_time}}", label: "Doors Time" },
+  { token: "{{ticket_code}}", label: "Ticket Code" },
+  { token: "{{ticket_link}}", label: "Ticket Link" },
 ];
 
 const TRIGGER_OPTIONS = [
-  'Immediately on ticket purchase',
-  '24 hours before doors open',
-  '2 hours before doors open',
-  'When a Covert Ops event switches to Live',
-  '12 hours after event check-in closes'
+  "Immediately on ticket purchase",
+  "24 hours before doors open",
+  "2 hours before doors open",
+  "When a Covert Ops event switches to Live",
+  "12 hours after event check-in closes",
 ];
 
-const TIMING_PRESETS = ['Instant', '2h before doors', '24h before doors', '12h after show'];
+const TIMING_PRESETS = ["Instant", "2h before doors", "24h before doors", "12h after show"];
 
 function renderLiveTemplate(
   template: string,
@@ -109,14 +108,14 @@ function renderLiveTemplate(
     firstName: string;
     event?: Event;
     ticketUrl: string;
-  }
+  },
 ): string {
   return template
     .replace(/\{\{first_name\}\}/g, params.firstName)
-    .replace(/\{\{event_name\}\}/g, params.event?.name || 'Covert Operations Live')
-    .replace(/\{\{venue\}\}/g, params.event?.venue || 'Main Arena')
-    .replace(/\{\{event_time\}\}/g, params.event?.time || '7:30 PM')
-    .replace(/\{\{ticket_code\}\}/g, 'CO-4819')
+    .replace(/\{\{event_name\}\}/g, params.event?.name || "Covert Operations Live")
+    .replace(/\{\{venue\}\}/g, params.event?.venue || "Main Arena")
+    .replace(/\{\{event_time\}\}/g, params.event?.time || "7:30 PM")
+    .replace(/\{\{ticket_code\}\}/g, "CO-4819")
     .replace(/\{\{ticket_link\}\}/g, params.ticketUrl);
 }
 
@@ -135,7 +134,7 @@ export function AlertsHubView({
   onDeleteAutomation,
   onBack,
   showToast,
-  bottomNav
+  bottomNav,
 }: {
   customers: Customer[];
   events: Event[];
@@ -147,47 +146,48 @@ export function AlertsHubView({
   automations: AutomationRule[];
   onToggleAutomation: (id: string) => void;
   onUpdateAutomation?: (id: string, patch: Partial<AutomationRule>) => Promise<void>;
-  onCreateAutomation?: (rule: Omit<AutomationRule, 'id' | 'sentCount'>) => Promise<void>;
+  onCreateAutomation?: (rule: Omit<AutomationRule, "id" | "sentCount">) => Promise<void>;
   onDeleteAutomation?: (id: string) => Promise<void>;
   onBack?: () => void;
   showToast: (m: string) => void;
   bottomNav?: React.ReactNode;
 }) {
-  const [subTab, setSubTab] = useState<'compose' | 'automations' | 'history'>('compose');
-  const [activeRecipeId, setActiveRecipeId] = useState<string>('low-tix');
-  const [channel, setChannel] = useState<'sms' | 'email' | 'both'>('sms');
-  const [segment, setSegment] = useState<string>('All Contacts');
+  const [subTab, setSubTab] = useState<"compose" | "automations" | "history">("compose");
+  const [activeRecipeId, setActiveRecipeId] = useState<string>("low-tix");
+  const [channel, setChannel] = useState<"sms" | "email" | "both">("sms");
+  const [segment, setSegment] = useState<string>("All Contacts");
   const [selectedEventId, setSelectedEventId] = useState<string>(
-    events.find((e) => e.status === 'Live')?.id || events[0]?.id || ''
+    events.find((e) => e.status === "Live")?.id || events[0]?.id || "",
   );
-  const [campaignName, setCampaignName] = useState('');
+  const [campaignName, setCampaignName] = useState("");
   const [showCustomName, setShowCustomName] = useState(false);
-  const [subject, setSubject] = useState('');
+  const [subject, setSubject] = useState("");
   const [message, setMessage] = useState(ALERT_RECIPES[1].body);
-  const [deliveryMode, setDeliveryMode] = useState<'now' | 'schedule'>('now');
-  const [scheduledDateTime, setScheduledDateTime] = useState('2026-12-10T18:00');
+  const [deliveryMode, setDeliveryMode] = useState<"now" | "schedule">("now");
+  const [scheduledDateTime, setScheduledDateTime] = useState("2026-12-10T18:00");
 
   const [editingAutoId, setEditingAutoId] = useState<string | null>(null);
   const [autoDraft, setAutoDraft] = useState<{
     name: string;
     trigger: string;
     delayLabel: string;
-    channel: 'sms' | 'email' | 'both';
+    channel: "sms" | "email" | "both";
     template: string;
   }>({
-    name: '',
+    name: "",
     trigger: TRIGGER_OPTIONS[0],
-    delayLabel: 'Instant',
-    channel: 'sms',
-    template: ''
+    delayLabel: "Instant",
+    channel: "sms",
+    template: "",
   });
   const [showNewAutoModal, setShowNewAutoModal] = useState(false);
   const [newAuto, setNewAuto] = useState({
-    name: '',
+    name: "",
     trigger: TRIGGER_OPTIONS[2],
-    delayLabel: '2h before doors',
-    channel: 'sms' as 'sms' | 'email' | 'both',
-    template: 'Hey {{first_name}}, doors for {{event_name}} at {{venue}} open in 2 hours ({{event_time}}). Keep your QR pass handy!'
+    delayLabel: "2h before doors",
+    channel: "sms" as "sms" | "email" | "both",
+    template:
+      "Hey {{first_name}}, doors for {{event_name}} at {{venue}} open in 2 hours ({{event_time}}). Keep your QR pass handy!",
   });
 
   const smsOptInTotal = customers.filter((c) => c.smsOptIn).length;
@@ -207,50 +207,55 @@ export function AlertsHubView({
 
   const segmentMatches: Record<string, Customer[]> = useMemo(
     () => ({
-      'All Contacts': customers,
-      'This Show Buyers': customers.filter((c) => eventBuyerIds[selectedEventId]?.has(c.id)),
-      'VIP & Ringside': customers.filter(
-        (c) => c.tags.includes('VIP') || c.tags.includes('Ringside') || deriveLifecycleStage(c) === 'VIP'
+      "All Contacts": customers,
+      "This Show Buyers": customers.filter((c) => eventBuyerIds[selectedEventId]?.has(c.id)),
+      "VIP & Ringside": customers.filter(
+        (c) =>
+          c.tags.includes("VIP") ||
+          c.tags.includes("Ringside") ||
+          deriveLifecycleStage(c) === "VIP",
       ),
-      '4th Rope Fans': customers.filter((c) => c.tags.includes('4th Rope')),
-      'Westside Gunn': customers.filter((c) => c.tags.includes('Westside Gunn')),
-      'Repeat Buyers': customers.filter((c) => c.totalTickets >= 2 || c.tags.includes('Repeat'))
+      "4th Rope Fans": customers.filter((c) => c.tags.includes("4th Rope")),
+      "Westside Gunn": customers.filter((c) => c.tags.includes("Westside Gunn")),
+      "Repeat Buyers": customers.filter((c) => c.totalTickets >= 2 || c.tags.includes("Repeat")),
     }),
-    [customers, eventBuyerIds, selectedEventId]
+    [customers, eventBuyerIds, selectedEventId],
   );
 
   const segmentOptions = Object.entries(segmentMatches).map(([label, list]) => {
     const reachable = list.filter((c) => {
-      if (channel === 'sms') return c.smsOptIn;
-      if (channel === 'email') return c.emailOptIn;
+      if (channel === "sms") return c.smsOptIn;
+      if (channel === "email") return c.emailOptIn;
       return c.smsOptIn || c.emailOptIn;
     });
     return {
       label,
       totalCount: list.length,
       reachableCount: reachable.length,
-      sampleFirstName: reachable[0]?.name.split(' ')[0] || list[0]?.name.split(' ')[0] || 'Marcus'
+      sampleFirstName: reachable[0]?.name.split(" ")[0] || list[0]?.name.split(" ")[0] || "Marcus",
     };
   });
 
   const activeSegment = segmentOptions.find((s) => s.label === segment) || segmentOptions[0];
   const resolvedTicketUrl = activeEvent
-    ? `${typeof window !== 'undefined' ? window.location.origin : ''}/events/${encodeURIComponent(activeEvent.id)}`
-    : typeof window !== 'undefined' ? `${window.location.origin}/tickets` : '/tickets';
+    ? `${typeof window !== "undefined" ? window.location.origin : ""}/events/${encodeURIComponent(activeEvent.id)}`
+    : typeof window !== "undefined"
+      ? `${window.location.origin}/tickets`
+      : "/tickets";
 
   const renderedPreview = renderLiveTemplate(message, {
     firstName: activeSegment.sampleFirstName,
     event: activeEvent,
-    ticketUrl: resolvedTicketUrl
+    ticketUrl: resolvedTicketUrl,
   });
 
   const renderedSubject = subject.trim()
     ? renderLiveTemplate(subject, {
         firstName: activeSegment.sampleFirstName,
         event: activeEvent,
-        ticketUrl: resolvedTicketUrl
+        ticketUrl: resolvedTicketUrl,
       })
-    : '';
+    : "";
 
   const smsSegments = Math.max(1, Math.ceil(renderedPreview.length / 160));
 
@@ -261,55 +266,50 @@ export function AlertsHubView({
     setSubject(recipe.subject);
     setMessage(recipe.body);
     setCampaignName(recipe.label);
-    hapticFeedback('light');
+    hapticFeedback("light");
   };
 
   const handleSend = () => {
     if (!message.trim() || activeSegment.reachableCount === 0) return;
-    if ((channel === 'email' || channel === 'both') && !subject.trim()) {
-      showToast('Add an email subject line first.');
+    if ((channel === "email" || channel === "both") && !subject.trim()) {
+      showToast("Add an email subject line first.");
       return;
     }
-    const isScheduled = deliveryMode === 'schedule';
+    const isScheduled = deliveryMode === "schedule";
     const autoLabel =
       campaignName.trim() ||
-      `${activeEvent ? `${activeEvent.name} · ` : ''}${segment} (${channel.toUpperCase()})`;
+      `${activeEvent ? `${activeEvent.name} · ` : ""}${segment} (${channel.toUpperCase()})`;
 
     const newCampaign: Campaign = {
       id: `cmp-${Date.now()}`,
       name: autoLabel,
       channel,
       segment:
-        segment === 'This Show Buyers' && activeEvent
-          ? `Buyers: ${activeEvent.name}`
-          : segment,
-      subject: channel === 'sms' ? undefined : renderedSubject || subject.trim(),
+        segment === "This Show Buyers" && activeEvent ? `Buyers: ${activeEvent.name}` : segment,
+      subject: channel === "sms" ? undefined : renderedSubject || subject.trim(),
       message: renderedPreview.trim(),
       recipientCount: activeSegment.reachableCount,
-      sentAt: isScheduled ? `Scheduled · ${scheduledDateTime.replace('T', ' ')}` : 'Just now',
-      deliveryRate: isScheduled ? 'Pending' : '100%',
-      engagementRate: isScheduled ? 'Scheduled' : 'Delivered',
-      status: isScheduled ? 'Scheduled' : 'Sent',
-      scheduledFor: isScheduled ? scheduledDateTime : undefined
+      sentAt: isScheduled ? `Scheduled · ${scheduledDateTime.replace("T", " ")}` : "Just now",
+      deliveryRate: isScheduled ? "Pending" : "100%",
+      engagementRate: isScheduled ? "Scheduled" : "Delivered",
+      status: isScheduled ? "Scheduled" : "Sent",
+      scheduledFor: isScheduled ? scheduledDateTime : undefined,
     };
     onSendCampaign(newCampaign);
-    hapticFeedback('success');
+    hapticFeedback("success");
     showToast(
       isScheduled
         ? `Alert scheduled for ${newCampaign.recipientCount} opted-in contacts.`
-        : `${channel.toUpperCase()} alert sent to ${newCampaign.recipientCount} opted-in contacts.`
+        : `${channel.toUpperCase()} alert sent to ${newCampaign.recipientCount} opted-in contacts.`,
     );
-    setCampaignName('');
+    setCampaignName("");
     setShowCustomName(false);
-    setDeliveryMode('now');
-    setSubTab('history');
+    setDeliveryMode("now");
+    setSubTab("history");
   };
 
-  const insertToken = (
-    token: string,
-    setter: React.Dispatch<React.SetStateAction<string>>
-  ) => {
-    setter((prev) => `${prev}${prev.endsWith(' ') || prev === '' ? '' : ' '}${token}`);
+  const insertToken = (token: string, setter: React.Dispatch<React.SetStateAction<string>>) => {
+    setter((prev) => `${prev}${prev.endsWith(" ") || prev === "" ? "" : " "}${token}`);
   };
 
   return (
@@ -344,7 +344,10 @@ export function AlertsHubView({
             <p className="text-[11px] md:text-[12px] text-[#8C92A0]">Active Auto-Alerts</p>
             <p className="text-[16px] md:text-[20px] font-bold text-[#F5A524] tabular-nums mt-0.5">
               {activeWorkflowsCount}
-              <span className="text-[11px] font-normal text-[#676C7A]"> / {automations.length}</span>
+              <span className="text-[11px] font-normal text-[#676C7A]">
+                {" "}
+                / {automations.length}
+              </span>
             </p>
           </div>
         </div>
@@ -353,21 +356,21 @@ export function AlertsHubView({
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
           <div className="grid grid-cols-3 gap-1 p-1 bg-[#13151B] border border-white/[0.07] rounded-xl w-full md:max-w-[440px]">
             {[
-              { id: 'compose', label: 'Send Alert' },
-              { id: 'automations', label: `Auto-Alerts (${activeWorkflowsCount})` },
-              { id: 'history', label: `History (${campaigns.length})` }
+              { id: "compose", label: "Send Alert" },
+              { id: "automations", label: `Auto-Alerts (${activeWorkflowsCount})` },
+              { id: "history", label: `History (${campaigns.length})` },
             ].map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => {
-                  hapticFeedback('light');
-                  setSubTab(tab.id as 'compose' | 'automations' | 'history');
+                  hapticFeedback("light");
+                  setSubTab(tab.id as "compose" | "automations" | "history");
                 }}
                 className={`min-h-[38px] px-2 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap ${
                   subTab === tab.id
-                    ? 'bg-[#232734] text-[#F0F1F5] border border-white/[0.1]'
-                    : 'text-[#8C92A0] hover:text-[#F0F1F5]'
+                    ? "bg-[#232734] text-[#F0F1F5] border border-white/[0.1]"
+                    : "text-[#8C92A0] hover:text-[#F0F1F5]"
                 }`}
               >
                 {tab.label}
@@ -375,7 +378,7 @@ export function AlertsHubView({
             ))}
           </div>
 
-          {subTab === 'automations' && onCreateAutomation && (
+          {subTab === "automations" && onCreateAutomation && (
             <Button
               variant="gold"
               className="min-h-[40px] px-4 text-[12px] w-full sm:w-auto shrink-0"
@@ -388,7 +391,7 @@ export function AlertsHubView({
         </div>
 
         {/* TAB 1: STREAMLINED CAMPAIGN COMPOSER */}
-        {subTab === 'compose' && (
+        {subTab === "compose" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
             {/* Left Composer Column */}
             <div className="lg:col-span-7 space-y-5">
@@ -401,10 +404,10 @@ export function AlertsHubView({
                   <button
                     type="button"
                     onClick={() => {
-                      setActiveRecipeId('blank');
-                      setSubject('');
-                      setMessage('');
-                      setCampaignName('');
+                      setActiveRecipeId("blank");
+                      setSubject("");
+                      setMessage("");
+                      setCampaignName("");
                     }}
                     className="text-[11px] font-semibold text-[#8C92A0] hover:text-[#F0F1F5]"
                   >
@@ -421,8 +424,8 @@ export function AlertsHubView({
                         onClick={() => applyRecipe(recipe)}
                         className={`min-h-[36px] px-3 rounded-xl border text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
                           selected
-                            ? 'bg-[#F5A524]/15 border-[#F5A524]/60 text-[#F5A524]'
-                            : 'bg-[#13151B] border-white/[0.08] text-[#C8CDD8] hover:border-white/20'
+                            ? "bg-[#F5A524]/15 border-[#F5A524]/60 text-[#F5A524]"
+                            : "bg-[#13151B] border-white/[0.08] text-[#C8CDD8] hover:border-white/20"
                         }`}
                       >
                         {recipe.label}
@@ -440,7 +443,7 @@ export function AlertsHubView({
                       2. Show / Ticket Link
                     </label>
                     <select
-                      value={activeEvent?.id || ''}
+                      value={activeEvent?.id || ""}
                       onChange={(e) => setSelectedEventId(e.target.value)}
                       className="co-input py-2.5 text-[13px]"
                     >
@@ -458,18 +461,18 @@ export function AlertsHubView({
                     </label>
                     <div className="grid grid-cols-3 gap-1.5">
                       {[
-                        { id: 'sms', label: 'SMS', icon: MessageSquare },
-                        { id: 'email', label: 'Email', icon: Mail },
-                        { id: 'both', label: 'Both', icon: Send }
+                        { id: "sms", label: "SMS", icon: MessageSquare },
+                        { id: "email", label: "Email", icon: Mail },
+                        { id: "both", label: "Both", icon: Send },
                       ].map((opt) => (
                         <button
                           key={opt.id}
                           type="button"
-                          onClick={() => setChannel(opt.id as 'sms' | 'email' | 'both')}
+                          onClick={() => setChannel(opt.id as "sms" | "email" | "both")}
                           className={`min-h-[42px] px-2 rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
                             channel === opt.id
-                              ? 'bg-[#232734] text-[#F5A524] border-[#F5A524]/50'
-                              : 'bg-[#0B0C10] text-[#8C92A0] border-white/[0.08] hover:text-[#F0F1F5]'
+                              ? "bg-[#232734] text-[#F5A524] border-[#F5A524]/50"
+                              : "bg-[#0B0C10] text-[#8C92A0] border-white/[0.08] hover:text-[#F0F1F5]"
                           }`}
                         >
                           <opt.icon size={13} />
@@ -496,8 +499,8 @@ export function AlertsHubView({
                         onClick={() => setSegment(seg.label)}
                         className={`min-h-[34px] px-3 rounded-xl border text-[12px] font-medium transition-colors whitespace-nowrap tabular-nums ${
                           segment === seg.label
-                            ? 'bg-[#232734] border-[#F5A524]/55 text-[#F0F1F5]'
-                            : 'bg-[#0B0C10] border-white/[0.07] text-[#8C92A0] hover:text-[#F0F1F5]'
+                            ? "bg-[#232734] border-[#F5A524]/55 text-[#F0F1F5]"
+                            : "bg-[#0B0C10] border-white/[0.07] text-[#8C92A0] hover:text-[#F0F1F5]"
                         }`}
                       >
                         {seg.label} ({seg.reachableCount})
@@ -511,11 +514,11 @@ export function AlertsHubView({
                   <div className="grid grid-cols-2 gap-1.5">
                     <button
                       type="button"
-                      onClick={() => setDeliveryMode('now')}
+                      onClick={() => setDeliveryMode("now")}
                       className={`min-h-[40px] rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                        deliveryMode === 'now'
-                          ? 'bg-[#232734] border-white/[0.15] text-[#F0F1F5]'
-                          : 'bg-[#0B0C10] border-white/[0.07] text-[#8C92A0]'
+                        deliveryMode === "now"
+                          ? "bg-[#232734] border-white/[0.15] text-[#F0F1F5]"
+                          : "bg-[#0B0C10] border-white/[0.07] text-[#8C92A0]"
                       }`}
                     >
                       <Send size={13} />
@@ -523,11 +526,11 @@ export function AlertsHubView({
                     </button>
                     <button
                       type="button"
-                      onClick={() => setDeliveryMode('schedule')}
+                      onClick={() => setDeliveryMode("schedule")}
                       className={`min-h-[40px] rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                        deliveryMode === 'schedule'
-                          ? 'bg-[#232734] border-[#F5A524]/50 text-[#F5A524]'
-                          : 'bg-[#0B0C10] border-white/[0.07] text-[#8C92A0]'
+                        deliveryMode === "schedule"
+                          ? "bg-[#232734] border-[#F5A524]/50 text-[#F5A524]"
+                          : "bg-[#0B0C10] border-white/[0.07] text-[#8C92A0]"
                       }`}
                     >
                       <CalendarClock size={13} />
@@ -535,7 +538,7 @@ export function AlertsHubView({
                     </button>
                   </div>
 
-                  {deliveryMode === 'schedule' ? (
+                  {deliveryMode === "schedule" ? (
                     <input
                       type="datetime-local"
                       value={scheduledDateTime}
@@ -555,11 +558,12 @@ export function AlertsHubView({
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] font-semibold text-[#8C92A0]">3. Message Copy</span>
                   <span className="text-[11px] text-[#8C92A0] tabular-nums">
-                    {renderedPreview.length} chars · {smsSegments} SMS {smsSegments === 1 ? 'part' : 'parts'}
+                    {renderedPreview.length} chars · {smsSegments} SMS{" "}
+                    {smsSegments === 1 ? "part" : "parts"}
                   </span>
                 </div>
 
-                {(channel === 'email' || channel === 'both') && (
+                {(channel === "email" || channel === "both") && (
                   <div className="space-y-1">
                     <label className="text-[11px] text-[#8C92A0] block">Email Subject Line</label>
                     <input
@@ -598,7 +602,7 @@ export function AlertsHubView({
                     onClick={() => setShowCustomName((v) => !v)}
                     className="text-[11px] font-semibold text-[#8C92A0] hover:text-[#F5A524]"
                   >
-                    {showCustomName ? 'Hide log title' : '+ Custom log title'}
+                    {showCustomName ? "Hide log title" : "+ Custom log title"}
                   </button>
                 </div>
 
@@ -618,22 +622,23 @@ export function AlertsHubView({
               <div className="rounded-2xl bg-[#101218] border border-white/[0.08] p-4 md:p-5 space-y-3">
                 <div className="flex items-center justify-between text-[11px] text-[#8C92A0]">
                   <span className="font-semibold text-[#F5A524]">
-                    Live Fan Preview · {channel === 'email' ? 'Email' : channel === 'both' ? 'SMS & Email' : 'SMS'}
+                    Live Fan Preview ·{" "}
+                    {channel === "email" ? "Email" : channel === "both" ? "SMS & Email" : "SMS"}
                   </span>
                   <span>Shown as: {activeSegment.sampleFirstName}</span>
                 </div>
 
-                {channel !== 'sms' && (
+                {channel !== "sms" && (
                   <div className="pb-2 border-b border-white/[0.06]">
                     <p className="text-[11px] text-[#676C7A]">Subject</p>
                     <p className="text-[13px] font-semibold text-[#F0F1F5] mt-0.5">
-                      {renderedSubject || 'Add an email subject line...'}
+                      {renderedSubject || "Add an email subject line..."}
                     </p>
                   </div>
                 )}
 
                 <div className="bg-[#1C212E] text-[#ECEEF2] rounded-2xl rounded-tl-sm px-4 py-3 text-[13px] leading-relaxed break-words">
-                  {renderedPreview || 'Your preview appears here as you type...'}
+                  {renderedPreview || "Your preview appears here as you type..."}
                 </div>
 
                 <div className="pt-2 border-t border-white/[0.06] space-y-1 text-[12px] text-[#8C92A0] tabular-nums">
@@ -646,9 +651,9 @@ export function AlertsHubView({
                   <div className="flex justify-between">
                     <span>Timing</span>
                     <span className="font-semibold text-[#F0F1F5]">
-                      {deliveryMode === 'schedule'
-                        ? scheduledDateTime.replace('T', ' ')
-                        : 'Send immediately'}
+                      {deliveryMode === "schedule"
+                        ? scheduledDateTime.replace("T", " ")
+                        : "Send immediately"}
                     </span>
                   </div>
                 </div>
@@ -659,12 +664,12 @@ export function AlertsHubView({
                   className="w-full mt-1"
                   onClick={handleSend}
                 >
-                  {deliveryMode === 'schedule' ? <CalendarClock size={16} /> : <Send size={16} />}
+                  {deliveryMode === "schedule" ? <CalendarClock size={16} /> : <Send size={16} />}
                   {activeSegment.reachableCount === 0
-                    ? 'No Opted-In Contacts Match'
-                    : deliveryMode === 'schedule'
-                    ? `Schedule for ${activeSegment.reachableCount} Contacts`
-                    : `Send Alert to ${activeSegment.reachableCount} Contacts`}
+                    ? "No Opted-In Contacts Match"
+                    : deliveryMode === "schedule"
+                      ? `Schedule for ${activeSegment.reachableCount} Contacts`
+                      : `Send Alert to ${activeSegment.reachableCount} Contacts`}
                 </Button>
               </div>
             </div>
@@ -672,10 +677,11 @@ export function AlertsHubView({
         )}
 
         {/* TAB 2: STREAMLINED AUTO-ALERTS (WORKFLOWS) */}
-        {subTab === 'automations' && (
+        {subTab === "automations" && (
           <div className="space-y-4">
             <p className="text-[13px] text-[#8C92A0] leading-relaxed">
-              Toggle automatic fan alerts on or off, or customize timing and copy. Every message renders live using your show details.
+              Toggle automatic fan alerts on or off, or customize timing and copy. Every message
+              renders live using your show details.
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
@@ -684,10 +690,10 @@ export function AlertsHubView({
                 const liveSample = renderLiveTemplate(
                   isEditing ? autoDraft.template : rule.template,
                   {
-                    firstName: customers[0]?.name.split(' ')[0] || 'Marcus',
+                    firstName: customers[0]?.name.split(" ")[0] || "Marcus",
                     event: activeEvent,
-                    ticketUrl: resolvedTicketUrl
-                  }
+                    ticketUrl: resolvedTicketUrl,
+                  },
                 );
 
                 return (
@@ -697,28 +703,33 @@ export function AlertsHubView({
                         <div className="flex items-center gap-2">
                           <Zap
                             size={15}
-                            className={rule.enabled ? 'text-[#F5A524] shrink-0' : 'text-[#676C7A] shrink-0'}
+                            className={
+                              rule.enabled ? "text-[#F5A524] shrink-0" : "text-[#676C7A] shrink-0"
+                            }
                           />
-                          <p className="font-bold text-[15px] text-[#F0F1F5] truncate">{rule.name}</p>
+                          <p className="font-bold text-[15px] text-[#F0F1F5] truncate">
+                            {rule.name}
+                          </p>
                         </div>
                         <p className="text-[12px] text-[#8C92A0] mt-1">
-                          {rule.trigger} · {rule.delayLabel || 'Instant'} · {rule.channel === 'both' ? 'SMS + Email' : rule.channel.toUpperCase()}
+                          {rule.trigger} · {rule.delayLabel || "Instant"} ·{" "}
+                          {rule.channel === "both" ? "SMS + Email" : rule.channel.toUpperCase()}
                         </p>
                       </div>
                       <button
                         type="button"
                         aria-label={`Toggle ${rule.name}`}
                         onClick={() => {
-                          hapticFeedback('medium');
+                          hapticFeedback("medium");
                           onToggleAutomation(rule.id);
                         }}
                         className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                          rule.enabled ? 'bg-[#34D399]' : 'bg-[#2B2F3C]'
+                          rule.enabled ? "bg-[#34D399]" : "bg-[#2B2F3C]"
                         }`}
                       >
                         <div
                           className={`w-5 h-5 rounded-full bg-[#0B0C10] transition-transform ${
-                            rule.enabled ? 'translate-x-5' : 'translate-x-0'
+                            rule.enabled ? "translate-x-5" : "translate-x-0"
                           }`}
                         />
                       </button>
@@ -730,7 +741,9 @@ export function AlertsHubView({
                           <label className="text-[11px] text-[#8C92A0] block">When it sends</label>
                           <select
                             value={autoDraft.trigger}
-                            onChange={(e) => setAutoDraft({ ...autoDraft, trigger: e.target.value })}
+                            onChange={(e) =>
+                              setAutoDraft({ ...autoDraft, trigger: e.target.value })
+                            }
                             className="co-input py-2 text-[12px]"
                           >
                             {TRIGGER_OPTIONS.map((opt) => (
@@ -754,8 +767,8 @@ export function AlertsHubView({
                                 onClick={() => setAutoDraft({ ...autoDraft, delayLabel: preset })}
                                 className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap ${
                                   autoDraft.delayLabel === preset
-                                    ? 'bg-[#232734] border-[#F5A524]/50 text-[#F5A524]'
-                                    : 'bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]'
+                                    ? "bg-[#232734] border-[#F5A524]/50 text-[#F5A524]"
+                                    : "bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]"
                                 }`}
                               >
                                 {preset}
@@ -767,18 +780,18 @@ export function AlertsHubView({
                         <div className="space-y-1">
                           <label className="text-[11px] text-[#8C92A0] block">Channel</label>
                           <div className="grid grid-cols-3 gap-1.5">
-                            {(['sms', 'email', 'both'] as const).map((ch) => (
+                            {(["sms", "email", "both"] as const).map((ch) => (
                               <button
                                 key={ch}
                                 type="button"
                                 onClick={() => setAutoDraft({ ...autoDraft, channel: ch })}
                                 className={`min-h-[36px] rounded-lg border text-[11px] font-semibold whitespace-nowrap ${
                                   autoDraft.channel === ch
-                                    ? 'bg-[#232734] border-[#F5A524]/50 text-[#F5A524]'
-                                    : 'bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]'
+                                    ? "bg-[#232734] border-[#F5A524]/50 text-[#F5A524]"
+                                    : "bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]"
                                 }`}
                               >
-                                {ch === 'both' ? 'SMS + Email' : ch.toUpperCase()}
+                                {ch === "both" ? "SMS + Email" : ch.toUpperCase()}
                               </button>
                             ))}
                           </div>
@@ -788,7 +801,9 @@ export function AlertsHubView({
                           <label className="text-[11px] text-[#8C92A0] block">Message</label>
                           <textarea
                             value={autoDraft.template}
-                            onChange={(e) => setAutoDraft({ ...autoDraft, template: e.target.value })}
+                            onChange={(e) =>
+                              setAutoDraft({ ...autoDraft, template: e.target.value })
+                            }
                             rows={3}
                             className="co-input text-[12px] leading-relaxed resize-none"
                           />
@@ -800,7 +815,7 @@ export function AlertsHubView({
                                 onClick={() =>
                                   setAutoDraft((prev) => ({
                                     ...prev,
-                                    template: `${prev.template}${prev.template.endsWith(' ') || prev.template === '' ? '' : ' '}${item.token}`
+                                    template: `${prev.template}${prev.template.endsWith(" ") || prev.template === "" ? "" : " "}${item.token}`,
                                   }))
                                 }
                                 className="px-2 py-1 rounded-md bg-[#0B0C10] border border-white/[0.08] text-[10px] font-medium text-[#C8CDD8] hover:border-[#F5A524]/50 whitespace-nowrap"
@@ -824,7 +839,7 @@ export function AlertsHubView({
                               onClick={async () => {
                                 await onDeleteAutomation(rule.id);
                                 setEditingAutoId(null);
-                                showToast('Auto-alert deleted.');
+                                showToast("Auto-alert deleted.");
                               }}
                               className="min-w-[38px] min-h-[38px] rounded-xl bg-[#1B1E27] border border-white/[0.08] flex items-center justify-center text-[#F87171]"
                             >
@@ -847,7 +862,7 @@ export function AlertsHubView({
                                   trigger: autoDraft.trigger,
                                   delayLabel: autoDraft.delayLabel,
                                   channel: autoDraft.channel,
-                                  template: autoDraft.template
+                                  template: autoDraft.template,
                                 });
                                 showToast(`${rule.name} updated.`);
                               }
@@ -861,16 +876,24 @@ export function AlertsHubView({
                     ) : (
                       <>
                         <div className="bg-[#0B0C10] border border-white/[0.05] rounded-xl p-3 space-y-1">
-                          <p className="text-[11px] font-semibold text-[#676C7A]">What fans receive</p>
+                          <p className="text-[11px] font-semibold text-[#676C7A]">
+                            What fans receive
+                          </p>
                           <p className="text-[13px] text-[#D5D8E2] leading-relaxed">{liveSample}</p>
                         </div>
                         <div className="flex items-center justify-between text-[12px] pt-1 border-t border-white/[0.06]">
                           <div className="flex items-center gap-2 tabular-nums">
-                            <span className={rule.enabled ? 'text-[#34D399] font-semibold' : 'text-[#676C7A]'}>
-                              {rule.enabled ? 'Active' : 'Paused'}
+                            <span
+                              className={
+                                rule.enabled ? "text-[#34D399] font-semibold" : "text-[#676C7A]"
+                              }
+                            >
+                              {rule.enabled ? "Active" : "Paused"}
                             </span>
                             <span className="text-[#676C7A]">·</span>
-                            <span className="text-[#8C92A0]">{rule.sentCount.toLocaleString()} sent</span>
+                            <span className="text-[#8C92A0]">
+                              {rule.sentCount.toLocaleString()} sent
+                            </span>
                           </div>
                           {onUpdateAutomation && (
                             <button
@@ -880,9 +903,9 @@ export function AlertsHubView({
                                 setAutoDraft({
                                   name: rule.name,
                                   trigger: rule.trigger,
-                                  delayLabel: rule.delayLabel || 'Instant',
+                                  delayLabel: rule.delayLabel || "Instant",
                                   channel: rule.channel,
-                                  template: rule.template
+                                  template: rule.template,
                                 });
                               }}
                               className="text-[12px] font-semibold text-[#F5A524] flex items-center gap-1"
@@ -902,7 +925,7 @@ export function AlertsHubView({
         )}
 
         {/* TAB 3: CAMPAIGN HISTORY */}
-        {subTab === 'history' && (
+        {subTab === "history" && (
           <div>
             {campaigns.length === 0 ? (
               <Card className="py-12 text-center space-y-2">
@@ -916,17 +939,19 @@ export function AlertsHubView({
                     <div className="space-y-2">
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <p className="font-bold text-[14px] text-[#F0F1F5] truncate">{cmp.name}</p>
+                          <p className="font-bold text-[14px] text-[#F0F1F5] truncate">
+                            {cmp.name}
+                          </p>
                           <p className="text-[12px] text-[#8C92A0] mt-0.5">
                             {cmp.channel.toUpperCase()} · {cmp.segment} · {cmp.sentAt}
                           </p>
                         </div>
                         <span
                           className={`text-[12px] font-semibold shrink-0 flex items-center gap-1 ${
-                            cmp.status === 'Scheduled' ? 'text-[#F5A524]' : 'text-[#34D399]'
+                            cmp.status === "Scheduled" ? "text-[#F5A524]" : "text-[#34D399]"
                           }`}
                         >
-                          {cmp.status === 'Scheduled' && <Clock size={12} />}
+                          {cmp.status === "Scheduled" && <Clock size={12} />}
                           {cmp.status}
                         </span>
                       </div>
@@ -943,7 +968,7 @@ export function AlertsHubView({
                         <span className="text-[#F5A524]">{cmp.engagementRate}</span>
                       </div>
                       <div className="flex items-center gap-2.5">
-                        {cmp.status === 'Scheduled' && onDispatchCampaign && (
+                        {cmp.status === "Scheduled" && onDispatchCampaign && (
                           <button
                             type="button"
                             onClick={async () => {
@@ -955,13 +980,13 @@ export function AlertsHubView({
                             Send Now
                           </button>
                         )}
-                        {cmp.status === 'Scheduled' && onDeleteCampaign && (
+                        {cmp.status === "Scheduled" && onDeleteCampaign && (
                           <button
                             type="button"
                             aria-label={`Cancel ${cmp.name}`}
                             onClick={async () => {
                               await onDeleteCampaign(cmp.id);
-                              showToast('Scheduled alert cancelled.');
+                              showToast("Scheduled alert cancelled.");
                             }}
                             className="text-[#F87171]"
                           >
@@ -972,12 +997,12 @@ export function AlertsHubView({
                           type="button"
                           onClick={() => {
                             setChannel(cmp.channel);
-                            setSubject(cmp.subject || '');
+                            setSubject(cmp.subject || "");
                             setMessage(cmp.message);
                             setCampaignName(`${cmp.name} (Copy)`);
                             setShowCustomName(true);
-                            setSubTab('compose');
-                            showToast('Loaded into alert composer.');
+                            setSubTab("compose");
+                            showToast("Loaded into alert composer.");
                           }}
                           className="text-[11px] font-semibold text-[#9499A6] hover:text-[#F0F1F5] flex items-center gap-1"
                         >
@@ -1017,7 +1042,9 @@ export function AlertsHubView({
 
               <div className="space-y-3">
                 <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-[#8C92A0] block">Rule Name</label>
+                  <label className="text-[11px] font-semibold text-[#8C92A0] block">
+                    Rule Name
+                  </label>
                   <input
                     value={newAuto.name}
                     onChange={(e) => setNewAuto({ ...newAuto, name: e.target.value })}
@@ -1028,7 +1055,9 @@ export function AlertsHubView({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#8C92A0] block">When to Send</label>
+                    <label className="text-[11px] font-semibold text-[#8C92A0] block">
+                      When to Send
+                    </label>
                     <select
                       value={newAuto.trigger}
                       onChange={(e) => setNewAuto({ ...newAuto, trigger: e.target.value })}
@@ -1043,20 +1072,22 @@ export function AlertsHubView({
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#8C92A0] block">Channel</label>
+                    <label className="text-[11px] font-semibold text-[#8C92A0] block">
+                      Channel
+                    </label>
                     <div className="grid grid-cols-3 gap-1.5">
-                      {(['sms', 'email', 'both'] as const).map((ch) => (
+                      {(["sms", "email", "both"] as const).map((ch) => (
                         <button
                           key={ch}
                           type="button"
                           onClick={() => setNewAuto({ ...newAuto, channel: ch })}
                           className={`min-h-[40px] rounded-xl border text-[11px] font-semibold ${
                             newAuto.channel === ch
-                              ? 'bg-[#232734] border-[#F5A524]/50 text-[#F5A524]'
-                              : 'bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]'
+                              ? "bg-[#232734] border-[#F5A524]/50 text-[#F5A524]"
+                              : "bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]"
                           }`}
                         >
-                          {ch === 'both' ? 'Both' : ch.toUpperCase()}
+                          {ch === "both" ? "Both" : ch.toUpperCase()}
                         </button>
                       ))}
                     </div>
@@ -1073,8 +1104,8 @@ export function AlertsHubView({
                         onClick={() => setNewAuto({ ...newAuto, delayLabel: preset })}
                         className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap ${
                           newAuto.delayLabel === preset
-                            ? 'bg-[#232734] border-[#F5A524]/50 text-[#F5A524]'
-                            : 'bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]'
+                            ? "bg-[#232734] border-[#F5A524]/50 text-[#F5A524]"
+                            : "bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]"
                         }`}
                       >
                         {preset}
@@ -1099,7 +1130,7 @@ export function AlertsHubView({
                         onClick={() =>
                           setNewAuto((prev) => ({
                             ...prev,
-                            template: `${prev.template}${prev.template.endsWith(' ') || prev.template === '' ? '' : ' '}${item.token}`
+                            template: `${prev.template}${prev.template.endsWith(" ") || prev.template === "" ? "" : " "}${item.token}`,
                           }))
                         }
                         className="px-2 py-1 rounded-md bg-[#0B0C10] border border-white/[0.08] text-[10px] font-medium text-[#C8CDD8] hover:border-[#F5A524]/50 whitespace-nowrap"
@@ -1114,9 +1145,9 @@ export function AlertsHubView({
                   <p className="text-[10px] font-semibold text-[#F5A524]">Live Sample Preview</p>
                   <p className="text-[12px] text-[#D5D8E2] leading-relaxed">
                     {renderLiveTemplate(newAuto.template, {
-                      firstName: customers[0]?.name.split(' ')[0] || 'Marcus',
+                      firstName: customers[0]?.name.split(" ")[0] || "Marcus",
                       event: activeEvent,
-                      ticketUrl: resolvedTicketUrl
+                      ticketUrl: resolvedTicketUrl,
                     })}
                   </p>
                 </div>
@@ -1133,18 +1164,18 @@ export function AlertsHubView({
                     delayLabel: newAuto.delayLabel,
                     channel: newAuto.channel,
                     enabled: true,
-                    template: newAuto.template.trim()
+                    template: newAuto.template.trim(),
                   });
                   setShowNewAutoModal(false);
                   setNewAuto({
-                    name: '',
+                    name: "",
                     trigger: TRIGGER_OPTIONS[2],
-                    delayLabel: '2h before doors',
-                    channel: 'sms',
+                    delayLabel: "2h before doors",
+                    channel: "sms",
                     template:
-                      'Hey {{first_name}}, doors for {{event_name}} at {{venue}} open in 2 hours ({{event_time}}). Keep your QR pass handy!'
+                      "Hey {{first_name}}, doors for {{event_name}} at {{venue}} open in 2 hours ({{event_time}}). Keep your QR pass handy!",
                   });
-                  showToast('Auto-alert rule created and enabled.');
+                  showToast("Auto-alert rule created and enabled.");
                 }}
               >
                 Create & Enable Auto-Alert
@@ -1163,88 +1194,109 @@ export function CRMView({
   onAddCustomer,
   onBulkAction,
   showToast,
-  bottomNav
+  bottomNav,
 }: {
   customers: Customer[];
   onSelectCustomer: (c: Customer) => void;
   onAddCustomer: (c: Customer) => void;
   onBulkAction?: (payload: {
     customerIds: string[];
-    action: 'add-tag' | 'sync-ghl' | 'set-stage';
+    action: "add-tag" | "sync-ghl" | "set-stage";
     tag?: string;
-    lifecycleStage?: Customer['lifecycleStage'];
+    lifecycleStage?: Customer["lifecycleStage"];
   }) => Promise<void>;
   showToast: (m: string) => void;
   bottomNav: React.ReactNode;
 }) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const [segmentFilter, setSegmentFilter] = useState('All');
-  const [sortBy, setSortBy] = useState<'ltv' | 'tickets' | 'name'>('ltv');
+  const [searchQuery, setSearchQuery] = useState("");
+  const [segmentFilter, setSegmentFilter] = useState("All");
+  const [sortBy, setSortBy] = useState<"ltv" | "tickets" | "name">("ltv");
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showAddSheet, setShowAddSheet] = useState(false);
-  const [bulkTagInput, setBulkTagInput] = useState('');
+  const [bulkTagInput, setBulkTagInput] = useState("");
   const [showBulkTagPrompt, setShowBulkTagPrompt] = useState(false);
   const [newContact, setNewContact] = useState({
-    name: '',
-    phone: '',
-    email: '',
-    city: '',
-    tag: '4th Rope'
+    name: "",
+    phone: "",
+    email: "",
+    city: "",
+    tag: "4th Rope",
   });
 
-  const filters = ['All', 'VIP', 'Ringside', '4th Rope', 'Westside Gunn', 'Repeat (2+)', 'High LTV', 'No marketing opt-in'];
+  const filters = [
+    "All",
+    "VIP",
+    "Ringside",
+    "4th Rope",
+    "Westside Gunn",
+    "Repeat (2+)",
+    "High LTV",
+    "No marketing opt-in",
+  ];
 
   const filtered = useMemo(() => {
     const q = searchQuery.toLowerCase();
     const list = customers.filter((c) => {
       const stage = deriveLifecycleStage(c);
       let matchesSegment = true;
-      if (segmentFilter === 'Repeat (2+)') matchesSegment = c.totalTickets >= 2;
-      else if (segmentFilter === 'High LTV') matchesSegment = c.ltv >= 250;
-      else if (segmentFilter === 'No marketing opt-in') matchesSegment = !c.smsOptIn && !c.emailOptIn;
-      else if (segmentFilter !== 'All') matchesSegment = c.tags.includes(segmentFilter) || stage === segmentFilter;
+      if (segmentFilter === "Repeat (2+)") matchesSegment = c.totalTickets >= 2;
+      else if (segmentFilter === "High LTV") matchesSegment = c.ltv >= 250;
+      else if (segmentFilter === "No marketing opt-in")
+        matchesSegment = !c.smsOptIn && !c.emailOptIn;
+      else if (segmentFilter !== "All")
+        matchesSegment = c.tags.includes(segmentFilter) || stage === segmentFilter;
 
       const matchesQuery =
         !q ||
         c.name.toLowerCase().includes(q) ||
         c.email.toLowerCase().includes(q) ||
         c.phone.includes(searchQuery) ||
-        (c.city || '').toLowerCase().includes(q) ||
+        (c.city || "").toLowerCase().includes(q) ||
         c.tags.some((t) => t.toLowerCase().includes(q));
 
       return matchesSegment && matchesQuery;
     });
 
     return [...list].sort((a, b) => {
-      if (sortBy === 'ltv') return b.ltv - a.ltv;
-      if (sortBy === 'tickets') return b.totalTickets - a.totalTickets;
+      if (sortBy === "ltv") return b.ltv - a.ltv;
+      if (sortBy === "tickets") return b.totalTickets - a.totalTickets;
       return a.name.localeCompare(b.name);
     });
   }, [customers, searchQuery, segmentFilter, sortBy]);
 
   const exportCSV = (subset: Customer[]) => {
-    const header = ['Name', 'Stage', 'Phone', 'Email', 'City', 'Total Tickets', 'LTV', 'Tags', 'Marketing Consent'];
+    const header = [
+      "Name",
+      "Stage",
+      "Phone",
+      "Email",
+      "City",
+      "Total Tickets",
+      "LTV",
+      "Tags",
+      "Marketing Consent",
+    ];
     const rows = subset.map((c) => [
       `"${c.name}"`,
       `"${deriveLifecycleStage(c)}"`,
       `"${c.phone}"`,
       `"${c.email}"`,
-      `"${c.city || ''}"`,
+      `"${c.city || ""}"`,
       c.totalTickets,
       c.ltv,
-      `"${c.tags.join('; ')}"`,
-      c.smsOptIn || c.emailOptIn ? 'Opted in' : 'Not opted in'
+      `"${c.tags.join("; ")}"`,
+      c.smsOptIn || c.emailOptIn ? "Opted in" : "Not opted in",
     ]);
-    const csv = [header.join(','), ...rows.map((r) => r.join(','))].join('\n');
-    const blob = new Blob([csv], { type: 'text/csv' });
+    const csv = [header.join(","), ...rows.map((r) => r.join(","))].join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
+    const a = document.createElement("a");
     a.href = url;
-    a.download = 'covert-operations-customers.csv';
+    a.download = "covert-operations-customers.csv";
     a.click();
     URL.revokeObjectURL(url);
-    hapticFeedback('success');
+    hapticFeedback("success");
     showToast(`Exported ${subset.length} contacts to CSV.`);
   };
 
@@ -1253,27 +1305,27 @@ export function CRMView({
     onAddCustomer({
       id: `c-${Date.now()}`,
       name: newContact.name.trim(),
-      phone: newContact.phone.trim() || 'N/A',
-      email: newContact.email.trim() || 'N/A',
-      city: newContact.city.trim() || 'Buffalo, NY',
-      lastEvent: 'Manual Entry',
+      phone: newContact.phone.trim() || "N/A",
+      email: newContact.email.trim() || "N/A",
+      city: newContact.city.trim() || "Buffalo, NY",
+      lastEvent: "Manual Entry",
       totalTickets: 0,
       tags: [newContact.tag],
       ltv: 0,
       smsOptIn: true,
       emailOptIn: true,
       ghlSynced: false,
-      lifecycleStage: 'Lead',
-      history: []
+      lifecycleStage: "Lead",
+      history: [],
     });
-    setNewContact({ name: '', phone: '', email: '', city: '', tag: '4th Rope' });
+    setNewContact({ name: "", phone: "", email: "", city: "", tag: "4th Rope" });
     setShowAddSheet(false);
-    showToast('Contact added to Covert Ops CRM.');
+    showToast("Contact added to Covert Ops CRM.");
   };
 
   const toggleSelected = (id: string) => {
     setSelectedIds((prev) =>
-      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
   };
 
@@ -1296,11 +1348,11 @@ export function CRMView({
                 }}
                 className={`min-h-[38px] px-2.5 rounded-lg border text-[11px] font-semibold transition-colors ${
                   selectMode
-                    ? 'bg-[#F5A524]/15 border-[#F5A524]/60 text-[#F5A524]'
-                    : 'bg-[#171921] border-white/[0.08] text-[#9499A6]'
+                    ? "bg-[#F5A524]/15 border-[#F5A524]/60 text-[#F5A524]"
+                    : "bg-[#171921] border-white/[0.08] text-[#9499A6]"
                 }`}
               >
-                {selectMode ? 'Done' : 'Select'}
+                {selectMode ? "Done" : "Select"}
               </button>
               <button
                 type="button"
@@ -1356,7 +1408,7 @@ export function CRMView({
           <select
             aria-label="Sort contacts"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'ltv' | 'tickets' | 'name')}
+            onChange={(e) => setSortBy(e.target.value as "ltv" | "tickets" | "name")}
             className="co-input w-[112px] md:w-[140px] px-2.5 py-2.5 text-[12px] shrink-0"
           >
             <option value="ltv">Top LTV</option>
@@ -1382,8 +1434,8 @@ export function CRMView({
               onClick={() => setSegmentFilter(f)}
               className={`min-h-[34px] px-3 rounded-lg text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors border ${
                 segmentFilter === f
-                  ? 'bg-[#232734] border-white/[0.15] text-[#F0F1F5]'
-                  : 'bg-[#13151B] border-white/[0.07] text-[#8C92A0]'
+                  ? "bg-[#232734] border-white/[0.15] text-[#F0F1F5]"
+                  : "bg-[#13151B] border-white/[0.07] text-[#8C92A0]"
               }`}
             >
               {f}
@@ -1402,12 +1454,12 @@ export function CRMView({
                 type="button"
                 onClick={() =>
                   setSelectedIds(
-                    selectedIds.length === filtered.length ? [] : filtered.map((c) => c.id)
+                    selectedIds.length === filtered.length ? [] : filtered.map((c) => c.id),
                   )
                 }
                 className="text-[#B7BCC9] font-medium"
               >
-                {selectedIds.length === filtered.length ? 'Clear All' : 'Select All Visible'}
+                {selectedIds.length === filtered.length ? "Clear All" : "Select All Visible"}
               </button>
             </div>
             {showBulkTagPrompt ? (
@@ -1425,11 +1477,11 @@ export function CRMView({
                     if (bulkTagInput.trim() && onBulkAction && selectedIds.length > 0) {
                       await onBulkAction({
                         customerIds: selectedIds,
-                        action: 'add-tag',
-                        tag: bulkTagInput.trim()
+                        action: "add-tag",
+                        tag: bulkTagInput.trim(),
                       });
                       showToast(`Tagged ${selectedIds.length} contacts.`);
-                      setBulkTagInput('');
+                      setBulkTagInput("");
                       setShowBulkTagPrompt(false);
                     }
                   }}
@@ -1452,7 +1504,11 @@ export function CRMView({
                   disabled={selectedIds.length === 0 || !onBulkAction}
                   onClick={async () => {
                     if (!onBulkAction) return;
-                    await onBulkAction({ customerIds: selectedIds, action: 'set-stage', lifecycleStage: 'VIP' });
+                    await onBulkAction({
+                      customerIds: selectedIds,
+                      action: "set-stage",
+                      lifecycleStage: "VIP",
+                    });
                     showToast(`Updated ${selectedIds.length} fans to VIP.`);
                   }}
                   className="min-h-[34px] rounded-lg bg-[#12141B] border border-white/[0.08] text-[11px] font-semibold text-[#E6E8EE] disabled:opacity-40"
@@ -1499,9 +1555,9 @@ export function CRMView({
                   {filtered.map((customer) => {
                     const stage = deriveLifecycleStage(customer);
                     const initials = customer.name
-                      .split(' ')
+                      .split(" ")
                       .map((w) => w[0])
-                      .join('')
+                      .join("")
                       .slice(0, 2)
                       .toUpperCase();
                     const isChecked = selectedIds.includes(customer.id);
@@ -1509,7 +1565,7 @@ export function CRMView({
                       <tr
                         key={customer.id}
                         onClick={() => {
-                          hapticFeedback('light');
+                          hapticFeedback("light");
                           if (selectMode) toggleSelected(customer.id);
                           else onSelectCustomer(customer);
                         }}
@@ -1517,7 +1573,7 @@ export function CRMView({
                       >
                         {selectMode && (
                           <td className="py-3 pl-4 pr-2">
-                            <span className={isChecked ? 'text-[#F5A524]' : 'text-[#676C7A]'}>
+                            <span className={isChecked ? "text-[#F5A524]" : "text-[#676C7A]"}>
                               {isChecked ? <CheckSquare size={18} /> : <Square size={18} />}
                             </span>
                           </td>
@@ -1526,9 +1582,9 @@ export function CRMView({
                           <div className="flex items-center gap-3">
                             <div
                               className={`w-8 h-8 rounded-lg flex items-center justify-center text-[11px] font-bold shrink-0 ${
-                                stage === 'VIP'
-                                  ? 'bg-[#F5A524]/15 text-[#F5A524] border border-[#F5A524]/30'
-                                  : 'bg-[#1C1F2A] text-[#C4C8D4]'
+                                stage === "VIP"
+                                  ? "bg-[#F5A524]/15 text-[#F5A524] border border-[#F5A524]/30"
+                                  : "bg-[#1C1F2A] text-[#C4C8D4]"
                               }`}
                             >
                               {initials}
@@ -1539,7 +1595,11 @@ export function CRMView({
                           </div>
                         </td>
                         <td className="py-3 px-4 text-[12px]">
-                          <span className={stage === 'VIP' ? 'text-[#F5A524] font-semibold' : 'text-[#9499A6]'}>
+                          <span
+                            className={
+                              stage === "VIP" ? "text-[#F5A524] font-semibold" : "text-[#9499A6]"
+                            }
+                          >
                             {stage}
                           </span>
                         </td>
@@ -1550,10 +1610,10 @@ export function CRMView({
                           </div>
                         </td>
                         <td className="py-3 px-4 text-[12px] text-[#9499A6] whitespace-nowrap">
-                          {customer.city || 'Buffalo, NY'}
+                          {customer.city || "Buffalo, NY"}
                         </td>
                         <td className="py-3 px-4 text-[11px] text-[#8C92A0] max-w-[180px] truncate">
-                          {customer.tags.join(', ') || 'General'}
+                          {customer.tags.join(", ") || "General"}
                         </td>
                         <td className="py-3 px-4 text-right text-[13px] font-medium text-[#ECEEF2] tabular-nums">
                           {customer.totalTickets}
@@ -1562,8 +1622,16 @@ export function CRMView({
                           ${customer.ltv.toLocaleString()}
                         </td>
                         <td className="py-3 px-4 text-right text-[11px] font-semibold whitespace-nowrap">
-                          <span className={customer.smsOptIn || customer.emailOptIn ? 'text-[#34D399]' : 'text-[#676C7A]'}>
-                            {customer.smsOptIn || customer.emailOptIn ? 'Opted in' : 'Transactional'}
+                          <span
+                            className={
+                              customer.smsOptIn || customer.emailOptIn
+                                ? "text-[#34D399]"
+                                : "text-[#676C7A]"
+                            }
+                          >
+                            {customer.smsOptIn || customer.emailOptIn
+                              ? "Opted in"
+                              : "Transactional"}
                           </span>
                         </td>
                       </tr>
@@ -1580,9 +1648,9 @@ export function CRMView({
           {filtered.map((customer) => {
             const stage = deriveLifecycleStage(customer);
             const initials = customer.name
-              .split(' ')
+              .split(" ")
               .map((w) => w[0])
-              .join('')
+              .join("")
               .slice(0, 2)
               .toUpperCase();
             const isChecked = selectedIds.includes(customer.id);
@@ -1591,7 +1659,7 @@ export function CRMView({
                 key={customer.id}
                 type="button"
                 onClick={() => {
-                  hapticFeedback('light');
+                  hapticFeedback("light");
                   if (selectMode) toggleSelected(customer.id);
                   else onSelectCustomer(customer);
                 }}
@@ -1599,15 +1667,15 @@ export function CRMView({
               >
                 <div className="flex items-center gap-3 min-w-0">
                   {selectMode ? (
-                    <span className={isChecked ? 'text-[#F5A524]' : 'text-[#676C7A]'}>
+                    <span className={isChecked ? "text-[#F5A524]" : "text-[#676C7A]"}>
                       {isChecked ? <CheckSquare size={20} /> : <Square size={20} />}
                     </span>
                   ) : (
                     <div
                       className={`w-9 h-9 rounded-xl flex items-center justify-center text-[12px] font-bold shrink-0 ${
-                        stage === 'VIP'
-                          ? 'bg-[#F5A524]/15 text-[#F5A524] border border-[#F5A524]/30'
-                          : 'bg-[#1C1F2A] text-[#C4C8D4]'
+                        stage === "VIP"
+                          ? "bg-[#F5A524]/15 text-[#F5A524] border border-[#F5A524]/30"
+                          : "bg-[#1C1F2A] text-[#C4C8D4]"
                       }`}
                     >
                       {initials}
@@ -1620,17 +1688,17 @@ export function CRMView({
                       </p>
                       <span
                         className={`text-[11px] font-medium shrink-0 ${
-                          stage === 'VIP' ? 'text-[#F5A524]' : 'text-[#676C7A]'
+                          stage === "VIP" ? "text-[#F5A524]" : "text-[#676C7A]"
                         }`}
                       >
                         · {stage}
                       </span>
                     </div>
                     <p className="text-[12px] text-[#8C92A0] truncate mt-0.5 tabular-nums">
-                      {customer.phone} · {customer.city || 'Buffalo, NY'}
+                      {customer.phone} · {customer.city || "Buffalo, NY"}
                     </p>
                     <p className="text-[11px] text-[#676C7A] mt-0.5 truncate">
-                      {customer.tags.join(' · ') || 'General'}
+                      {customer.tags.join(" · ") || "General"}
                     </p>
                   </div>
                 </div>
@@ -1721,7 +1789,11 @@ export function CRMView({
                   </div>
                 </div>
                 <div className="flex gap-2.5 pt-2">
-                  <Button variant="secondary" className="flex-1" onClick={() => setShowAddSheet(false)}>
+                  <Button
+                    variant="secondary"
+                    className="flex-1"
+                    onClick={() => setShowAddSheet(false)}
+                  >
                     Cancel
                   </Button>
                   <Button variant="primary" className="flex-1" onClick={handleSaveContact}>
@@ -1742,48 +1814,60 @@ export function CustomerProfileView({
   onBack,
   onUpdateCustomer,
   onSendDirectMessage,
-  showToast
+  showToast,
 }: {
   customer: Customer;
   onBack: () => void;
   onUpdateCustomer: (c: Customer) => void;
   onSendDirectMessage: (
     customerId: string,
-    payload: { channel: 'sms' | 'email'; subject?: string; message: string }
+    payload: { channel: "sms" | "email"; subject?: string; message: string },
   ) => Promise<void>;
   showToast: (m: string) => void;
 }) {
-  const [profileTab, setProfileTab] = useState<'timeline' | 'orders' | 'profile'>('timeline');
-  const [notes, setNotes] = useState(customer.staffNotes || '');
-  const [tableInput, setTableInput] = useState(customer.tableNumber || '');
-  const [composeMode, setComposeMode] = useState<'sms' | 'email' | null>(null);
-  const [directMsg, setDirectMsg] = useState('');
-  const [directSubject, setDirectSubject] = useState('');
+  const [profileTab, setProfileTab] = useState<"timeline" | "orders" | "profile">("timeline");
+  const [notes, setNotes] = useState(customer.staffNotes || "");
+  const [tableInput, setTableInput] = useState(customer.tableNumber || "");
+  const [composeMode, setComposeMode] = useState<"sms" | "email" | null>(null);
+  const [directMsg, setDirectMsg] = useState("");
+  const [directSubject, setDirectSubject] = useState("");
   const [isSending, setIsSending] = useState(false);
 
   const stage = deriveLifecycleStage(customer);
-  const stages: NonNullable<Customer['lifecycleStage']>[] = ['Lead', 'Ticket Buyer', 'Repeat Fan', 'VIP'];
-  const availableTags = ['VIP', 'Ringside', '4th Rope', 'Westside Gunn', 'Table', 'Repeat', 'Comp'];
+  const stages: NonNullable<Customer["lifecycleStage"]>[] = [
+    "Lead",
+    "Ticket Buyer",
+    "Repeat Fan",
+    "VIP",
+  ];
+  const availableTags = ["VIP", "Ringside", "4th Rope", "Westside Gunn", "Table", "Repeat", "Comp"];
 
   const timelineItems = useMemo(() => {
-    const items: { id: string; kind: 'order' | 'sms' | 'email'; title: string; detail: string; date: string; amount?: number }[] = [];
+    const items: {
+      id: string;
+      kind: "order" | "sms" | "email";
+      title: string;
+      detail: string;
+      date: string;
+      amount?: number;
+    }[] = [];
     customer.history.forEach((h, idx) => {
       items.push({
         id: `ord-${idx}`,
-        kind: 'order',
-        title: `Purchased ${h.tickets} ${h.tickets === 1 ? 'ticket' : 'tickets'} · ${h.eventName}`,
+        kind: "order",
+        title: `Purchased ${h.tickets} ${h.tickets === 1 ? "ticket" : "tickets"} · ${h.eventName}`,
         detail: `$${h.amount.toLocaleString()} order recorded`,
         date: h.date,
-        amount: h.amount
+        amount: h.amount,
       });
     });
     (customer.commsLog || []).forEach((log) => {
       items.push({
         id: log.id,
         kind: log.channel,
-        title: `${log.channel.toUpperCase()} Sent${log.subject ? `: ${log.subject}` : ''}`,
+        title: `${log.channel.toUpperCase()} Sent${log.subject ? `: ${log.subject}` : ""}`,
         detail: log.message,
-        date: log.sentAt
+        date: log.sentAt,
       });
     });
     return items.sort((a, b) => b.date.localeCompare(a.date));
@@ -1794,13 +1878,17 @@ export function CustomerProfileView({
       ? customer.tags.filter((t) => t !== tag)
       : [...customer.tags, tag];
     onUpdateCustomer({ ...customer, tags: nextTags });
-    hapticFeedback('light');
+    hapticFeedback("light");
   };
 
   const handleSaveDetails = () => {
-    onUpdateCustomer({ ...customer, staffNotes: notes, tableNumber: tableInput.trim() || undefined });
-    hapticFeedback('success');
-    showToast('Customer record saved.');
+    onUpdateCustomer({
+      ...customer,
+      staffNotes: notes,
+      tableNumber: tableInput.trim() || undefined,
+    });
+    hapticFeedback("success");
+    showToast("Customer record saved.");
   };
 
   const handleSendDirect = async () => {
@@ -1809,13 +1897,13 @@ export function CustomerProfileView({
     try {
       await onSendDirectMessage(customer.id, {
         channel: composeMode,
-        subject: composeMode === 'email' ? directSubject.trim() || undefined : undefined,
-        message: directMsg.trim()
+        subject: composeMode === "email" ? directSubject.trim() || undefined : undefined,
+        message: directMsg.trim(),
       });
-      hapticFeedback('success');
-      showToast(`${composeMode === 'sms' ? 'SMS' : 'Email'} logged & sent to ${customer.name}.`);
-      setDirectMsg('');
-      setDirectSubject('');
+      hapticFeedback("success");
+      showToast(`${composeMode === "sms" ? "SMS" : "Email"} logged & sent to ${customer.name}.`);
+      setDirectMsg("");
+      setDirectSubject("");
       setComposeMode(null);
     } finally {
       setIsSending(false);
@@ -1827,15 +1915,17 @@ export function CustomerProfileView({
       header={
         <MobileHeader
           title={customer.name}
-          subtitle={`${stage} · ${customer.city || 'Buffalo, NY'}`}
+          subtitle={`${stage} · ${customer.city || "Buffalo, NY"}`}
           onBack={onBack}
           rightAction={
             <span
               className={`text-[11px] font-semibold ${
-                customer.smsOptIn || customer.emailOptIn ? 'text-[#34D399]' : 'text-[#8C92A0]'
+                customer.smsOptIn || customer.emailOptIn ? "text-[#34D399]" : "text-[#8C92A0]"
               }`}
             >
-              {customer.smsOptIn || customer.emailOptIn ? 'Marketing opted in' : 'Transactional only'}
+              {customer.smsOptIn || customer.emailOptIn
+                ? "Marketing opted in"
+                : "Transactional only"}
             </span>
           }
         />
@@ -1870,13 +1960,13 @@ export function CustomerProfileView({
                   type="button"
                   onClick={() => {
                     onUpdateCustomer({ ...customer, lifecycleStage: st });
-                    hapticFeedback('light');
+                    hapticFeedback("light");
                     showToast(`Moved to ${st} stage.`);
                   }}
                   className={`min-h-[34px] px-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap truncate ${
                     stage === st
-                      ? 'bg-[#F5A524]/18 text-[#F5A524] border border-[#F5A524]/40'
-                      : 'text-[#8C92A0] hover:text-[#F0F1F5]'
+                      ? "bg-[#F5A524]/18 text-[#F5A524] border border-[#F5A524]/40"
+                      : "text-[#8C92A0] hover:text-[#F0F1F5]"
                   }`}
                 >
                   {st}
@@ -1887,11 +1977,11 @@ export function CustomerProfileView({
 
           {/* 1-on-1 Direct Outreach */}
           <div className="grid grid-cols-2 gap-2.5">
-            <Button variant="primary" onClick={() => setComposeMode('sms')}>
+            <Button variant="primary" onClick={() => setComposeMode("sms")}>
               <MessageSquare size={16} />
               Direct SMS
             </Button>
-            <Button variant="secondary" onClick={() => setComposeMode('email')}>
+            <Button variant="secondary" onClick={() => setComposeMode("email")}>
               <Mail size={16} />
               Direct Email
             </Button>
@@ -1922,18 +2012,18 @@ export function CustomerProfileView({
           {/* Record Workspace Tabs */}
           <div className="grid grid-cols-3 gap-1 p-1 bg-[#13151B] border border-white/[0.07] rounded-xl md:max-w-[440px]">
             {[
-              { id: 'timeline', label: `Activity (${timelineItems.length})` },
-              { id: 'orders', label: `Orders (${customer.history.length})` },
-              { id: 'profile', label: 'Profile & Tags' }
+              { id: "timeline", label: `Activity (${timelineItems.length})` },
+              { id: "orders", label: `Orders (${customer.history.length})` },
+              { id: "profile", label: "Profile & Tags" },
             ].map((t) => (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setProfileTab(t.id as 'timeline' | 'orders' | 'profile')}
+                onClick={() => setProfileTab(t.id as "timeline" | "orders" | "profile")}
                 className={`min-h-[36px] rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
                   profileTab === t.id
-                    ? 'bg-[#232734] text-[#F0F1F5] border border-white/[0.1]'
-                    : 'text-[#8C92A0] hover:text-[#F0F1F5]'
+                    ? "bg-[#232734] text-[#F0F1F5] border border-white/[0.1]"
+                    : "text-[#8C92A0] hover:text-[#F0F1F5]"
                 }`}
               >
                 {t.label}
@@ -1941,7 +2031,7 @@ export function CustomerProfileView({
             ))}
           </div>
 
-          {profileTab === 'timeline' && (
+          {profileTab === "timeline" && (
             <div className="bg-[#13151B] border border-white/[0.07] rounded-2xl divide-y divide-white/[0.06]">
               {timelineItems.length === 0 ? (
                 <div className="py-10 text-center text-sm text-[#8C92A0]">
@@ -1953,10 +2043,10 @@ export function CustomerProfileView({
                     <div className="flex items-center justify-between gap-2 text-[11px]">
                       <span
                         className={`font-semibold uppercase ${
-                          item.kind === 'order' ? 'text-[#F5A524]' : 'text-[#34D399]'
+                          item.kind === "order" ? "text-[#F5A524]" : "text-[#34D399]"
                         }`}
                       >
-                        {item.kind === 'order' ? 'Order' : item.kind}
+                        {item.kind === "order" ? "Order" : item.kind}
                       </span>
                       <span className="text-[#676C7A] tabular-nums">{item.date}</span>
                     </div>
@@ -1968,7 +2058,7 @@ export function CustomerProfileView({
             </div>
           )}
 
-          {profileTab === 'orders' && (
+          {profileTab === "orders" && (
             <div className="space-y-2.5">
               {customer.history.length === 0 ? (
                 <Card className="py-8 text-center text-sm text-[#8C92A0]">
@@ -1980,7 +2070,7 @@ export function CustomerProfileView({
                     <div className="min-w-0">
                       <p className="font-bold text-[14px] text-[#F0F1F5] truncate">{h.eventName}</p>
                       <p className="text-[12px] text-[#8C92A0] tabular-nums mt-0.5">
-                        {h.date} · {h.tickets} {h.tickets === 1 ? 'Ticket' : 'Tickets'}
+                        {h.date} · {h.tickets} {h.tickets === 1 ? "Ticket" : "Tickets"}
                       </p>
                     </div>
                     <p className="font-bold text-[14px] text-[#F5A524] tabular-nums shrink-0">
@@ -1992,7 +2082,7 @@ export function CustomerProfileView({
             </div>
           )}
 
-          {profileTab === 'profile' && (
+          {profileTab === "profile" && (
             <div className="space-y-4">
               <Card className="space-y-3">
                 <p className="text-[11px] font-semibold text-[#8C92A0] uppercase tracking-wider">
@@ -2001,7 +2091,9 @@ export function CustomerProfileView({
                 <div className="space-y-2 text-[13px]">
                   <div className="flex justify-between gap-3">
                     <span className="text-[#8C92A0]">Mobile</span>
-                    <span className="font-medium tabular-nums text-[#F0F1F5]">{customer.phone}</span>
+                    <span className="font-medium tabular-nums text-[#F0F1F5]">
+                      {customer.phone}
+                    </span>
                   </div>
                   <div className="flex justify-between gap-3">
                     <span className="text-[#8C92A0]">Email</span>
@@ -2012,14 +2104,16 @@ export function CustomerProfileView({
                     <button
                       type="button"
                       aria-label="Toggle SMS opt-in"
-                      onClick={() => onUpdateCustomer({ ...customer, smsOptIn: !customer.smsOptIn })}
+                      onClick={() =>
+                        onUpdateCustomer({ ...customer, smsOptIn: !customer.smsOptIn })
+                      }
                       className={`w-10 h-5 rounded-full p-0.5 transition-colors ${
-                        customer.smsOptIn ? 'bg-[#34D399]' : 'bg-[#2B2F3C]'
+                        customer.smsOptIn ? "bg-[#34D399]" : "bg-[#2B2F3C]"
                       }`}
                     >
                       <div
                         className={`w-4 h-4 rounded-full bg-[#0B0C10] transition-transform ${
-                          customer.smsOptIn ? 'translate-x-5' : 'translate-x-0'
+                          customer.smsOptIn ? "translate-x-5" : "translate-x-0"
                         }`}
                       />
                     </button>
@@ -2029,14 +2123,16 @@ export function CustomerProfileView({
                     <button
                       type="button"
                       aria-label="Toggle Email opt-in"
-                      onClick={() => onUpdateCustomer({ ...customer, emailOptIn: !customer.emailOptIn })}
+                      onClick={() =>
+                        onUpdateCustomer({ ...customer, emailOptIn: !customer.emailOptIn })
+                      }
                       className={`w-10 h-5 rounded-full p-0.5 transition-colors ${
-                        customer.emailOptIn ? 'bg-[#34D399]' : 'bg-[#2B2F3C]'
+                        customer.emailOptIn ? "bg-[#34D399]" : "bg-[#2B2F3C]"
                       }`}
                     >
                       <div
                         className={`w-4 h-4 rounded-full bg-[#0B0C10] transition-transform ${
-                          customer.emailOptIn ? 'translate-x-5' : 'translate-x-0'
+                          customer.emailOptIn ? "translate-x-5" : "translate-x-0"
                         }`}
                       />
                     </button>
@@ -2059,8 +2155,8 @@ export function CustomerProfileView({
                         onClick={() => toggleTag(tag)}
                         className={`min-h-[34px] px-3 rounded-lg text-[12px] font-semibold border flex items-center gap-1.5 transition-colors ${
                           active
-                            ? 'bg-[#F5A524]/18 text-[#F5A524] border-[#F5A524]/50'
-                            : 'bg-[#171921] text-[#8C92A0] border-white/[0.08]'
+                            ? "bg-[#F5A524]/18 text-[#F5A524] border-[#F5A524]/50"
+                            : "bg-[#171921] text-[#8C92A0] border-white/[0.08]"
                         }`}
                       >
                         {active && <Check size={12} />}
@@ -2123,17 +2219,28 @@ export function CustomerProfileView({
                 <div className="w-10 h-1 bg-[#2D3140] rounded-full mx-auto md:hidden" />
                 <div>
                   <h3 className="text-lg font-bold text-[#F0F1F5]">
-                    {composeMode === 'sms' ? `SMS to ${customer.name}` : `Email to ${customer.name}`}
+                    {composeMode === "sms"
+                      ? `SMS to ${customer.name}`
+                      : `Email to ${customer.name}`}
                   </h3>
                   <p className="text-[12px] text-[#8C92A0]">
-                    To: {composeMode === 'sms' ? customer.phone : customer.email}
+                    To: {composeMode === "sms" ? customer.phone : customer.email}
                   </p>
                 </div>
                 <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
                   {[
-                    { label: 'VIP Door', text: `Hey ${customer.name.split(' ')[0]}, use VIP Lane A when you pull up tonight. Your passes are locked in.` },
-                    { label: 'Table Confirm', text: `Confirming your ${customer.tableNumber || 'VIP'} table for tonight’s show. Reply if you need bottle service prep.` },
-                    { label: 'Presale', text: `Private presale link just went live — reply if you want front row ringside seats held.` }
+                    {
+                      label: "VIP Door",
+                      text: `Hey ${customer.name.split(" ")[0]}, use VIP Lane A when you pull up tonight. Your passes are locked in.`,
+                    },
+                    {
+                      label: "Table Confirm",
+                      text: `Confirming your ${customer.tableNumber || "VIP"} table for tonight’s show. Reply if you need bottle service prep.`,
+                    },
+                    {
+                      label: "Presale",
+                      text: `Private presale link just went live — reply if you want front row ringside seats held.`,
+                    },
                   ].map((snip) => (
                     <button
                       key={snip.label}
@@ -2145,7 +2252,7 @@ export function CustomerProfileView({
                     </button>
                   ))}
                 </div>
-                {composeMode === 'email' && (
+                {composeMode === "email" && (
                   <input
                     value={directSubject}
                     onChange={(e) => setDirectSubject(e.target.value)}
@@ -2162,12 +2269,21 @@ export function CustomerProfileView({
                   className="co-input resize-none"
                 />
                 <div className="flex gap-2.5">
-                  <Button variant="secondary" className="flex-1" onClick={() => setComposeMode(null)}>
+                  <Button
+                    variant="secondary"
+                    className="flex-1"
+                    onClick={() => setComposeMode(null)}
+                  >
                     Cancel
                   </Button>
-                  <Button variant="gold" disabled={isSending || !directMsg.trim()} className="flex-1" onClick={handleSendDirect}>
+                  <Button
+                    variant="gold"
+                    disabled={isSending || !directMsg.trim()}
+                    className="flex-1"
+                    onClick={handleSendDirect}
+                  >
                     <Send size={16} />
-                    {isSending ? 'Sending...' : 'Send Now'}
+                    {isSending ? "Sending..." : "Send Now"}
                   </Button>
                 </div>
               </motion.div>

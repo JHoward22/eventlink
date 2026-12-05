@@ -1,7 +1,7 @@
-// @ts-nocheck -- ported prototype code; written for looser compiler settings than this project.
-import React, { useEffect, useState } from 'react';
-import QRCode from 'qrcode';
+import React, { useEffect, useState } from "react";
+import QRCode from "qrcode";
 import {
+  ArrowUpRight,
   Calendar,
   CheckCircle2,
   CreditCard,
@@ -11,23 +11,34 @@ import {
   Share2,
   Smartphone,
   Ticket,
-  User
-} from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
-import { Event, TicketRecord, TicketTier } from '../types';
-import { resolveEventImage } from '../eventAssets';
-import { Button, Card, EventImage, MobileHeader, MobileScreen, hapticFeedback } from './MobileShell';
+  User,
+} from "lucide-react";
+import { motion, AnimatePresence } from "motion/react";
+import { Event, TicketRecord, TicketTier } from "../types";
+import { resolveEventImage } from "../eventAssets";
+import {
+  Button,
+  Card,
+  EventImage,
+  MobileHeader,
+  MobileScreen,
+  hapticFeedback,
+} from "./MobileShell";
+import { hasSupabaseConfig, requireSupabase } from "../integrations/supabase/client";
 
 export function CustomerLayout({
   events,
   tickets,
   initialEventId,
   onPurchaseComplete,
+  onUnlockEvent,
+  onClaimOrder,
+  onRequestCancellation,
   onRequestVipTable,
   userProfile,
   setUserProfile,
   showToast,
-  onSwitchToPromoter
+  onSwitchToPromoter,
 }: {
   events: Event[];
   tickets: TicketRecord[];
@@ -36,11 +47,15 @@ export function CustomerLayout({
     event: Event;
     tier: TicketTier;
     quantity: number;
+    accessCode?: string;
     promoCode?: string;
     customerInfo: { name: string; email: string; phone: string };
     marketingConsent?: { email: boolean; sms: boolean };
-    demoPaymentResult?: 'success' | 'cancelled' | 'failed';
+    demoPaymentResult?: "success" | "cancelled" | "failed";
   }) => Promise<TicketRecord>;
+  onUnlockEvent: (eventId: string, accessCode: string) => Promise<void>;
+  onClaimOrder: (token: string) => Promise<void>;
+  onRequestCancellation: (orderId: string, reason: string) => Promise<string>;
   onRequestVipTable: (payload: {
     eventId: string;
     name: string;
@@ -55,33 +70,26 @@ export function CustomerLayout({
   onSwitchToPromoter?: () => void;
 }) {
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(() =>
-    initialEventId ? events.find((e) => e.id === initialEventId) || null : null
+    initialEventId ? events.find((e) => e.id === initialEventId) || null : null,
   );
   const [selectedTier, setSelectedTier] = useState<TicketTier | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [isCheckout, setIsCheckout] = useState(false);
   const [confirmedTicket, setConfirmedTicket] = useState<TicketRecord | null>(null);
+  const [claimToken, setClaimToken] = useState("");
+  const [claimEmail, setClaimEmail] = useState("");
+  const [claimPassword, setClaimPassword] = useState("");
+  const [claimBusy, setClaimBusy] = useState(false);
+  const [claimError, setClaimError] = useState<string | null>(null);
+  const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelBusy, setCancelBusy] = useState(false);
+  const [cancelError, setCancelError] = useState<string | null>(null);
 
-  const [searchQuery, setSearchQuery] = useState('');
-
-  const [passLookup, setPassLookupState] = useState('');
-
-  useEffect(() => { setPassLookupState(localStorage.getItem('covert-pass-lookup') || ''); }, []);
-
-  const setPassLookup = (v: string) => { setPassLookupState(v); localStorage.setItem('covert-pass-lookup', v); };
-
-  const lookupKey = passLookup.trim().toLowerCase();
-
-  const lookupDigits = lookupKey.replace(/\D/g, '');
-
-  const myTickets = !lookupKey ? tickets : tickets.filter((t) =>
-
-    (t.customerEmail || '').toLowerCase() === lookupKey ||
-
-    (lookupDigits.length >= 7 && (t.customerPhone || '').replace(/\D/g, '').endsWith(lookupDigits.slice(-10))));
+  const [searchQuery, setSearchQuery] = useState("");
   const [showSearch, setShowSearch] = useState(false);
-  const [filter, setFilter] = useState<'upcoming' | 'past' | 'tickets'>('upcoming');
-  const [categoryFilter, setCategoryFilter] = useState<string>('All');
+  const [filter, setFilter] = useState<"upcoming" | "past" | "tickets">("upcoming");
+  const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [showFilters, setShowFilters] = useState(false);
 
   useEffect(() => {
@@ -94,6 +102,46 @@ export function CustomerLayout({
   const activeSelectedEvent = selectedEvent
     ? events.find((e) => e.id === selectedEvent.id) || selectedEvent
     : null;
+
+  const claimGuestOrder = async () => {
+    setClaimBusy(true);
+    setClaimError(null);
+    try {
+      const raw = claimToken.trim();
+      let token = raw;
+      try {
+        const url = new URL(raw);
+        token =
+          url.searchParams.get("token") || url.pathname.split("/").filter(Boolean).at(-1) || "";
+      } catch {
+        // A raw retrieval token is also accepted.
+      }
+      if (token.length < 32)
+        throw new Error("Enter the complete retrieval link or token from your ticket email.");
+
+      const client = requireSupabase();
+      const { data } = await client.auth.getSession();
+      if (!data.session) {
+        if (!claimEmail.includes("@") || claimPassword.length < 8) {
+          throw new Error("Sign in with your fan account to claim this purchase.");
+        }
+        const signedIn = await client.auth.signInWithPassword({
+          email: claimEmail,
+          password: claimPassword,
+        });
+        if (signedIn.error) throw signedIn.error;
+      }
+
+      await onClaimOrder(token);
+      setClaimToken("");
+      setClaimPassword("");
+      showToast("Guest purchase added to My Passes.");
+    } catch (error) {
+      setClaimError(error instanceof Error ? error.message : "Unable to claim this purchase.");
+    } finally {
+      setClaimBusy(false);
+    }
+  };
 
   if (confirmedTicket && activeSelectedEvent) {
     return (
@@ -121,15 +169,22 @@ export function CustomerLayout({
         userProfile={userProfile}
         setUserProfile={setUserProfile}
         onBack={() => setIsCheckout(false)}
-        onConfirm={async (promoCode, customerInfo, marketingConsent, demoPaymentResult) => {
+        onConfirm={async (
+          accessCode,
+          promoCode,
+          customerInfo,
+          marketingConsent,
+          demoPaymentResult,
+        ) => {
           const newTicket = await onPurchaseComplete({
             event: activeSelectedEvent,
             tier: selectedTier,
             quantity,
+            accessCode,
             promoCode,
             customerInfo,
             marketingConsent,
-            demoPaymentResult
+            demoPaymentResult,
           });
           setConfirmedTicket(newTicket);
           setIsCheckout(false);
@@ -145,6 +200,7 @@ export function CustomerLayout({
         showToast={showToast}
         onBack={() => setSelectedEvent(null)}
         onRequestVipTable={onRequestVipTable}
+        onUnlockEvent={onUnlockEvent}
         onSelectTier={(tier, qty) => {
           setSelectedTier(tier);
           setQuantity(qty);
@@ -158,30 +214,30 @@ export function CustomerLayout({
               event: activeSelectedEvent,
               tier: activeSelectedEvent.tiers[0],
               quantity: 1,
-              customerInfo: userProfile
+              customerInfo: userProfile,
             });
             setConfirmedTicket(newTicket);
-            showToast('RSVP confirmed!');
+            showToast("RSVP confirmed!");
           } catch (err) {
-            showToast(err instanceof Error ? err.message : 'Unable to confirm RSVP.');
+            showToast(err instanceof Error ? err.message : "Unable to confirm RSVP.");
           }
         }}
       />
     );
   }
 
-  const categories = ['All', '4th Rope Wrestling', 'Westside Gunn', 'Afterparty'];
+  const categories = ["All", "4th Rope Wrestling", "Westside Gunn", "Afterparty"];
 
   const filteredEvents = events.filter((e) => {
-    if (e.status === 'Draft' || e.isTemplate) return false;
+    if (e.status === "Draft" || e.isTemplate) return false;
     const matchesSearch =
       e.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       e.venue.toLowerCase().includes(searchQuery.toLowerCase()) ||
       e.city.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory = categoryFilter === 'All' || e.category === categoryFilter;
-    const isPast = e.status === 'Ended';
-    if (filter === 'upcoming') return matchesSearch && matchesCategory && !isPast;
-    if (filter === 'past') return matchesSearch && matchesCategory && isPast;
+    const matchesCategory = categoryFilter === "All" || e.category === categoryFilter;
+    const isPast = e.status === "Ended";
+    if (filter === "upcoming") return matchesSearch && matchesCategory && !isPast;
+    if (filter === "past") return matchesSearch && matchesCategory && isPast;
     return matchesSearch && matchesCategory;
   });
 
@@ -189,16 +245,18 @@ export function CustomerLayout({
     <MobileScreen
       header={
         <MobileHeader
-          title="Covert Tickets"
-          subtitle="Official event access"
+          title="COVERT"
+          subtitle="TICKETS · OFFICIAL ACCESS"
           rightAction={
             <div className="flex items-center gap-1">
               <button
                 type="button"
                 aria-label="Search events"
                 onClick={() => setShowSearch(!showSearch)}
-                className={`min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors ${
-                  showSearch ? 'bg-[#232734] text-[#F0F1F5]' : 'text-[#8C92A0] hover:text-[#F0F1F5]'
+                className={`min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center transition-colors ${
+                  showSearch
+                    ? "bg-[#F6F1E7] text-[#080808] border-[#F6F1E7]"
+                    : "text-[#9D9B96] border-white/10 hover:text-[#F6F1E7]"
                 }`}
               >
                 <Search size={19} />
@@ -207,10 +265,10 @@ export function CustomerLayout({
                 type="button"
                 aria-label="Filter events"
                 onClick={() => setShowFilters(true)}
-                className={`min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center transition-colors ${
-                  categoryFilter !== 'All'
-                    ? 'bg-[#F5A524] text-[#0B0C10]'
-                    : 'text-[#8C92A0] hover:text-[#F0F1F5]'
+                className={`min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center transition-colors ${
+                  categoryFilter !== "All"
+                    ? "bg-[#F4B942] text-[#080808] border-[#F4B942]"
+                    : "text-[#9D9B96] border-white/10 hover:text-[#F6F1E7]"
                 }`}
               >
                 <Filter size={19} />
@@ -234,12 +292,42 @@ export function CustomerLayout({
         ) : undefined
       }
     >
-      <div className="space-y-5">
+      <div className="space-y-8">
+        {filter !== "tickets" && filteredEvents[0] && (
+          <button
+            type="button"
+            onClick={() => setSelectedEvent(filteredEvents[0])}
+            className="group relative min-h-[430px] md:min-h-[520px] w-full overflow-hidden rounded-[2rem] border border-white/10 text-left shadow-[0_30px_100px_rgba(0,0,0,0.38)]"
+          >
+            <EventImage
+              src={resolveEventImage(filteredEvents[0].image)}
+              alt={filteredEvents[0].name}
+              className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.025]"
+            />
+            <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/50 to-black/10" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/20" />
+            <div className="absolute inset-x-0 bottom-0 z-10 p-6 md:p-10 lg:p-12">
+              <p className="co-kicker mb-4">Featured experience · {filteredEvents[0].city}</p>
+              <h2 className="co-page-title max-w-[760px]">{filteredEvents[0].name}</h2>
+              <div className="mt-6 flex flex-wrap items-center gap-3 text-[13px] font-semibold text-[#D8D3C9]">
+                <span className="co-pill border-white/20 bg-black/35 text-[#F6F1E7]">
+                  {filteredEvents[0].date}
+                </span>
+                <span className="co-pill border-white/20 bg-black/35 text-[#F6F1E7]">
+                  {filteredEvents[0].venue}
+                </span>
+                <span className="ml-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#F4B942] text-black transition-transform group-hover:rotate-45">
+                  <ArrowUpRight size={20} />
+                </span>
+              </div>
+            </div>
+          </button>
+        )}
         <AnimatePresence>
           {showSearch && (
             <motion.div
               initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
+              animate={{ height: "auto", opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               className="overflow-hidden md:hidden"
             >
@@ -261,24 +349,22 @@ export function CustomerLayout({
         </AnimatePresence>
 
         {/* Segmented Control + Tablet/Desktop Inline Search */}
-        <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-          <div className="grid grid-cols-3 gap-1 p-1 bg-[#13151B] border border-white/[0.07] rounded-xl md:w-[380px] shrink-0">
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="flex gap-2 overflow-x-auto no-scrollbar shrink-0">
             {[
-              { id: 'upcoming', label: 'Upcoming' },
-              { id: 'past', label: 'Past' },
-              { id: 'tickets', label: `My Passes (${tickets.length})` }
+              { id: "upcoming", label: "Upcoming" },
+              { id: "past", label: "Past" },
+              { id: "tickets", label: `My Passes (${tickets.length})` },
             ].map((tab) => (
               <button
                 key={tab.id}
                 type="button"
                 onClick={() => {
-                  hapticFeedback('light');
-                  setFilter(tab.id as 'upcoming' | 'past' | 'tickets');
+                  hapticFeedback("light");
+                  setFilter(tab.id as "upcoming" | "past" | "tickets");
                 }}
-                className={`min-h-[40px] px-2 rounded-lg text-[12px] font-semibold transition-all whitespace-nowrap ${
-                  filter === tab.id
-                    ? 'bg-[#232734] text-[#F0F1F5] border border-white/[0.1]'
-                    : 'text-[#8C92A0] hover:text-[#F0F1F5]'
+                className={`co-pill whitespace-nowrap ${
+                  filter === tab.id ? "bg-[#F6F1E7] text-[#080808] border-[#F6F1E7]" : ""
                 }`}
               >
                 {tab.label}
@@ -286,7 +372,7 @@ export function CustomerLayout({
             ))}
           </div>
 
-          <div className="hidden md:block relative flex-1 max-w-[340px]">
+          <div className="hidden md:block relative flex-1 max-w-[380px]">
             <Search
               className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#676C7A]"
               size={16}
@@ -300,67 +386,181 @@ export function CustomerLayout({
           </div>
         </div>
 
-        {filter === 'tickets' ? (
-          <div className="space-y-3.5">
-            <div className="flex gap-2">
-              <input
-                value={passLookup}
-                onChange={(e) => setPassLookup(e.target.value)}
-                placeholder="Enter your email or phone to find your passes"
-                aria-label="Look up my passes"
-                className="co-input py-2.5 text-[13px] flex-1"
-              />
-              {passLookup && (
-                <Button variant="ghost" onClick={() => setPassLookup('')}>Clear</Button>
-              )}
-            </div>
-            {lookupKey && myTickets.length === 0 && tickets.length > 0 && (
-              <p className="text-[13px] text-[#8C92A0]">No passes found for that email or phone.</p>
+        {filter === "tickets" ? (
+          <div className="space-y-4">
+            {hasSupabaseConfig && (
+              <Card className="space-y-3 border-[#F5A524]/25">
+                <div>
+                  <p className="font-bold text-[14px]">Recover a guest purchase</p>
+                  <p className="mt-1 text-[12px] text-[#8C92A0]">
+                    Sign in and paste the private retrieval link from your ticket email. The order
+                    will be permanently linked to this account.
+                  </p>
+                </div>
+                {claimError && (
+                  <p className="rounded-lg bg-red-500/10 p-2.5 text-[12px] text-red-300">
+                    {claimError}
+                  </p>
+                )}
+                <input
+                  type="email"
+                  autoComplete="email"
+                  value={claimEmail}
+                  onChange={(event) => setClaimEmail(event.target.value)}
+                  placeholder="Fan account email"
+                  className="co-input"
+                />
+                <input
+                  type="password"
+                  autoComplete="current-password"
+                  value={claimPassword}
+                  onChange={(event) => setClaimPassword(event.target.value)}
+                  placeholder="Password (only needed if signed out)"
+                  className="co-input"
+                />
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <input
+                    value={claimToken}
+                    onChange={(event) => setClaimToken(event.target.value)}
+                    placeholder="Paste retrieval link or token"
+                    className="co-input flex-1"
+                  />
+                  <Button
+                    variant="gold"
+                    disabled={claimBusy || claimToken.trim().length < 32}
+                    onClick={() => void claimGuestOrder()}
+                    className="sm:min-w-[150px]"
+                  >
+                    {claimBusy ? "Claiming…" : "Claim Purchase"}
+                  </Button>
+                </div>
+              </Card>
             )}
             {tickets.length === 0 ? (
               <Card className="py-12 text-center space-y-3">
                 <Ticket size={36} className="mx-auto text-zinc-600" />
-                <p className="text-sm text-zinc-400">No active passes yet. Grab tickets to an upcoming show.</p>
-                <Button variant="primary" onClick={() => setFilter('upcoming')} className="mx-auto">
+                <p className="text-sm text-zinc-400">
+                  No active passes yet. Grab tickets to an upcoming show.
+                </p>
+                <Button variant="primary" onClick={() => setFilter("upcoming")} className="mx-auto">
                   Browse Shows
                 </Button>
               </Card>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                {myTickets.map((tk) => {
-                  const evt = events.find((e) => e.id === tk.eventId) || events[0];
-                  return (
-                    <Card
-                      key={tk.id}
-                      onClick={() => {
-                        setSelectedEvent(evt);
-                        setConfirmedTicket(tk);
-                      }}
-                      className="flex items-center gap-3.5 hover:border-white/20 transition-colors"
-                    >
-                      <EventImage
-                        src={resolveEventImage(evt.image)}
-                        alt={evt.name}
-                        className="w-16 h-16 rounded-xl object-cover shrink-0"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="font-bold text-[15px] text-[#F0F1F5] truncate">{tk.eventName}</p>
-                        <p className="text-[12px] text-[#8C92A0] truncate mt-0.5">
-                          {tk.tierName} · {tk.quantity} {tk.quantity === 1 ? 'Pass' : 'Passes'}
-                        </p>
-                        <p className="text-[12px] font-mono text-[#F5A524] mt-1 tabular-nums">
-                          {tk.code} · {tk.checkedIn ? 'Checked In' : 'Valid for Entry'}
-                        </p>
-                      </div>
-                    </Card>
-                  );
-                })}
+              <div className="space-y-3">
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+                  {tickets.map((tk) => {
+                    const evt = events.find((e) => e.id === tk.eventId) || events[0];
+                    return (
+                      <Card
+                        key={tk.id}
+                        onClick={() => {
+                          setSelectedEvent(evt);
+                          setConfirmedTicket(tk);
+                        }}
+                        className="flex items-center gap-3.5 hover:border-white/20 transition-colors"
+                      >
+                        <EventImage
+                          src={resolveEventImage(evt.image)}
+                          alt={evt.name}
+                          className="w-16 h-16 rounded-xl object-cover shrink-0"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <p className="font-bold text-[15px] text-[#F0F1F5] truncate">
+                            {tk.eventName}
+                          </p>
+                          <p className="text-[12px] text-[#8C92A0] truncate mt-0.5">
+                            {tk.tierName} · {tk.quantity} {tk.quantity === 1 ? "Pass" : "Passes"}
+                          </p>
+                          <p className="text-[12px] font-mono text-[#F5A524] mt-1 tabular-nums">
+                            {tk.code} · {tk.checkedIn ? "Checked In" : "Valid for Entry"}
+                          </p>
+                          {tk.orderId && tk.status === "valid" && !tk.checkedIn && (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setCancelOrderId(tk.orderId || null);
+                                setCancelReason("");
+                                setCancelError(null);
+                              }}
+                              className="mt-2 text-[11px] font-bold text-[#F5A524] hover:text-white"
+                            >
+                              Request cancellation
+                            </button>
+                          )}
+                        </div>
+                      </Card>
+                    );
+                  })}
+                </div>
+                {cancelOrderId && (
+                  <Card className="space-y-3 border-[#F5A524]/25">
+                    <div>
+                      <p className="text-sm font-bold">Cancellation request</p>
+                      <p className="mt-1 text-xs text-[#8C92A0]">
+                        Your event policy still applies. Paid orders require staff review and a
+                        completed provider refund.
+                      </p>
+                    </div>
+                    {cancelError && (
+                      <p className="rounded-lg bg-red-500/10 p-2 text-xs text-red-300">
+                        {cancelError}
+                      </p>
+                    )}
+                    <textarea
+                      className="co-input min-h-20"
+                      value={cancelReason}
+                      onChange={(event) => setCancelReason(event.target.value)}
+                      placeholder="Why are you requesting cancellation?"
+                    />
+                    <div className="flex justify-end gap-2">
+                      <Button variant="ghost" onClick={() => setCancelOrderId(null)}>
+                        Keep tickets
+                      </Button>
+                      <Button
+                        variant="gold"
+                        disabled={cancelBusy || cancelReason.trim().length < 3}
+                        onClick={async () => {
+                          setCancelBusy(true);
+                          setCancelError(null);
+                          try {
+                            await onRequestCancellation(cancelOrderId, cancelReason.trim());
+                            setCancelOrderId(null);
+                            showToast("Cancellation request sent for staff review.");
+                          } catch (error) {
+                            setCancelError(
+                              error instanceof Error
+                                ? error.message
+                                : "Unable to request cancellation.",
+                            );
+                          } finally {
+                            setCancelBusy(false);
+                          }
+                        }}
+                      >
+                        {cancelBusy ? "Sending…" : "Send request"}
+                      </Button>
+                    </div>
+                  </Card>
+                )}
               </div>
             )}
           </div>
         ) : (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 md:gap-5">
+          <div className="space-y-6">
+            <div className="flex items-end justify-between gap-4">
+              <div>
+                <p className="co-kicker">Curated by Covert</p>
+                <h2 className="mt-2 font-display-title text-[38px] font-extrabold uppercase text-[#F6F1E7] md:text-[52px]">
+                  Find your next night
+                </h2>
+              </div>
+              <p className="hidden max-w-[360px] text-right text-[13px] leading-6 text-[#8E8B85] md:block">
+                Independent shows, cultural moments and hard-to-find rooms—one seamless guest list.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
               {filteredEvents.map((event) => {
                 const lowestPrice = Math.min(...event.tiers.map((t) => t.price));
                 const soldOut = event.tiers.every((t) => t.sold >= t.quantity);
@@ -368,33 +568,37 @@ export function CustomerLayout({
                   <Card
                     key={event.id}
                     onClick={() => {
-                      hapticFeedback('light');
+                      hapticFeedback("light");
                       setSelectedEvent(event);
                     }}
-                    className="p-0 overflow-hidden hover:border-white/20 transition-colors flex flex-col"
+                    className="co-poster-card !p-0 text-left"
                   >
-                    <div className="relative h-44 md:h-48">
+                    <div className="absolute inset-0 h-full">
                       <EventImage
                         src={resolveEventImage(event.image)}
                         alt={event.name}
                         className="w-full h-full object-cover"
                       />
                       <div className="absolute inset-0 bg-gradient-to-t from-[#13151B] via-black/30 to-transparent" />
-                      <div className="absolute bottom-3 left-4 right-4">
-                        <p className="text-[11px] font-medium text-[#F5A524]">
+                      <div className="absolute bottom-16 left-5 right-5 z-10 md:left-6 md:right-6">
+                        <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#F4B942]">
                           {event.category} · {event.date}
                         </p>
-                        <h3 className="font-display-title text-2xl font-extrabold text-[#F0F1F5] tracking-tight leading-tight">
+                        <h3 className="mt-2 font-display-title text-[34px] font-extrabold uppercase text-[#F6F1E7] md:text-[40px]">
                           {event.name}
                         </h3>
                       </div>
                     </div>
-                    <div className="px-4 py-3 flex items-center justify-between gap-3 border-t border-white/[0.06] mt-auto">
-                      <p className="text-[13px] text-[#8C92A0] truncate">
+                    <div className="absolute inset-x-5 bottom-0 z-10 flex items-center justify-between gap-3 border-t border-white/15 py-4 md:inset-x-6">
+                      <p className="text-[12px] font-semibold text-[#C4C0B9] truncate">
                         {event.venue} · {event.city}
                       </p>
-                      <span className="text-[13px] font-bold text-[#F0F1F5] tabular-nums whitespace-nowrap">
-                        {soldOut ? 'Sold Out' : event.isRSVPOnly ? 'Free RSVP' : `From $${lowestPrice}`}
+                      <span className="text-[12px] font-extrabold text-[#F6F1E7] tabular-nums whitespace-nowrap">
+                        {soldOut
+                          ? "Sold Out"
+                          : event.isRSVPOnly
+                            ? "Free RSVP"
+                            : `From $${lowestPrice}`}
                       </span>
                     </div>
                   </Card>
@@ -409,8 +613,8 @@ export function CustomerLayout({
                 <Button
                   variant="outline"
                   onClick={() => {
-                    setSearchQuery('');
-                    setCategoryFilter('All');
+                    setSearchQuery("");
+                    setCategoryFilter("All");
                     setShowSearch(false);
                   }}
                   className="mx-auto"
@@ -450,8 +654,8 @@ export function CustomerLayout({
                       onClick={() => setCategoryFilter(cat)}
                       className={`min-h-[44px] px-3 rounded-xl text-[13px] font-semibold border transition-colors ${
                         categoryFilter === cat
-                          ? 'bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40'
-                          : 'bg-[#0B0C10] text-[#8C92A0] border-white/[0.08]'
+                          ? "bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40"
+                          : "bg-[#0B0C10] text-[#8C92A0] border-white/[0.08]"
                       }`}
                     >
                       {cat}
@@ -475,9 +679,10 @@ function EventDetailView({
   onBack,
   onSelectTier,
   onRequestVipTable,
+  onUnlockEvent,
   userProfile,
   onQuickRSVP,
-  showToast
+  showToast,
 }: {
   event: Event;
   onBack: () => void;
@@ -490,6 +695,7 @@ function EventDetailView({
     guests: number;
     notes?: string;
   }) => Promise<void>;
+  onUnlockEvent: (eventId: string, accessCode: string) => Promise<void>;
   userProfile: { name: string; email: string; phone: string } | null;
   onQuickRSVP: () => void;
   showToast: (m: string) => void;
@@ -498,16 +704,23 @@ function EventDetailView({
   const [showVipForm, setShowVipForm] = useState(false);
   const [tableInquirySent, setTableInquirySent] = useState(false);
   const [vipForm, setVipForm] = useState({
-    name: userProfile?.name || '',
-    phone: userProfile?.phone || '',
-    email: userProfile?.email || '',
+    name: userProfile?.name || "",
+    phone: userProfile?.phone || "",
+    email: userProfile?.email || "",
     guests: 6,
-    notes: ''
+    notes: "",
   });
   const [vipSubmitting, setVipSubmitting] = useState(false);
+  const [accessCode, setAccessCode] = useState("");
+  const [accessBusy, setAccessBusy] = useState(false);
+  const [accessError, setAccessError] = useState<string | null>(null);
 
   const isRSVPOnly = !!event.isRSVPOnly;
-  const hasUserInfo = !!(userProfile && userProfile.name && (userProfile.email || userProfile.phone));
+  const hasUserInfo = !!(
+    userProfile &&
+    userProfile.name &&
+    (userProfile.email || userProfile.phone)
+  );
 
   const updateQty = (id: string, delta: number, remaining: number) => {
     const current = quantities[id] || 0;
@@ -549,9 +762,9 @@ function EventDetailView({
               onClick={() => {
                 const url = `${window.location.origin}/?event=${event.id}`;
                 navigator.clipboard?.writeText(url);
-                showToast('Event ticket link copied!');
+                showToast("Event ticket link copied!");
               }}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#F0F1F5]"
+              className="min-w-[44px] min-h-[44px] rounded-full border border-white/10 flex items-center justify-center text-[#F6F1E7] hover:bg-white/10"
             >
               <Share2 size={18} />
             </button>
@@ -573,49 +786,51 @@ function EventDetailView({
           >
             {isRSVPOnly
               ? hasUserInfo
-                ? 'Confirm RSVP'
-                : 'Continue to RSVP'
+                ? "Confirm RSVP"
+                : "Continue to RSVP"
               : totalSelected > 0 && selectedTier
-              ? `Checkout · $${(selectedTier.price * totalSelected).toLocaleString()}`
-              : 'Select Ticket Quantity'}
+                ? `Checkout · $${(selectedTier.price * totalSelected).toLocaleString()}`
+                : "Select Ticket Quantity"}
           </Button>
         </div>
       }
     >
-      <div className="relative h-56 md:h-72 lg:h-80 md:mx-6 md:mt-6 lg:mx-8 md:rounded-2xl md:overflow-hidden md:border md:border-white/[0.08]">
+      <div className="relative min-h-[430px] md:min-h-[560px] md:mx-7 md:mt-7 lg:mx-10 md:rounded-[2rem] md:overflow-hidden md:border md:border-white/10 shadow-[0_35px_120px_rgba(0,0,0,0.45)]">
         <EventImage
           src={resolveEventImage(event.image)}
           alt={event.name}
           className="w-full h-full object-cover"
         />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C10] via-black/30 to-transparent" />
-        <div className="absolute bottom-4 left-4 right-4 md:bottom-6 md:left-6 md:right-6">
-          <p className="text-[12px] font-semibold text-[#F5A524]">
+        <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/35 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/20" />
+        <div className="absolute bottom-7 left-6 right-6 md:bottom-10 md:left-10 md:right-10 lg:bottom-12 lg:left-12">
+          <p className="co-kicker">
             {event.category} · {event.status}
           </p>
-          <h2 className="font-display-title text-3xl md:text-4xl font-extrabold text-[#F0F1F5] leading-tight mt-0.5">
-            {event.name}
-          </h2>
+          <h2 className="co-page-title mt-3 max-w-[880px]">{event.name}</h2>
         </div>
       </div>
 
-      <div className="px-4 py-5 md:px-6 md:py-7 lg:px-8 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        <div className="lg:col-span-7 space-y-6">
-          <div className="flex flex-wrap gap-x-5 gap-y-2 text-[13px] md:text-[14px] text-[#C8CDD8]">
-            <span className="flex items-center gap-1.5">
-              <Calendar size={15} className="text-[#F5A524]" />
+      <div className="px-4 py-7 md:px-7 md:py-10 lg:px-10 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
+        <div className="lg:col-span-7 space-y-8">
+          <div className="flex flex-wrap gap-3 text-[13px] md:text-[14px] text-[#D5D0C7]">
+            <span className="co-pill text-[#F6F1E7]">
+              <Calendar size={15} className="text-[#F4B942]" />
               {event.date} · {event.time}
             </span>
-            <span className="flex items-center gap-1.5">
-              <MapPin size={15} className="text-[#F5A524]" />
+            <span className="co-pill text-[#F6F1E7]">
+              <MapPin size={15} className="text-[#F4B942]" />
               {event.venue}, {event.city}
             </span>
           </div>
 
-          <section className="space-y-2">
-            <h3 className="text-[13px] font-semibold text-[#8C92A0]">Event Details</h3>
-            <p className="text-[14px] text-[#C8CDD8] leading-relaxed">
-              {event.description || 'Official Covert Operations live event.'}
+          <section className="space-y-3 border-t border-white/10 pt-7">
+            <p className="co-kicker">About this experience</p>
+            <h3 className="font-display-title text-[34px] font-extrabold uppercase text-[#F6F1E7]">
+              The night, in full
+            </h3>
+            <p className="max-w-2xl text-[15px] text-[#B8B4AC] leading-7">
+              {event.description || "Official Covert Operations live event."}
             </p>
           </section>
 
@@ -626,7 +841,9 @@ function EventDetailView({
                 <div className="flex justify-between items-start gap-3">
                   <div>
                     <p className="font-bold text-[15px]">VIP Table Deposit</p>
-                    <p className="text-sm font-bold text-[#F5A524] tabular-nums">${event.tableDeposit}</p>
+                    <p className="text-sm font-bold text-[#F5A524] tabular-nums">
+                      ${event.tableDeposit}
+                    </p>
                   </div>
                   <span className="text-[12px] font-semibold text-[#34D399]">Available</span>
                 </div>
@@ -653,7 +870,12 @@ function EventDetailView({
                         type="number"
                         min={1}
                         value={vipForm.guests}
-                        onChange={(e) => setVipForm({ ...vipForm, guests: Math.max(1, Number(e.target.value)) })}
+                        onChange={(e) =>
+                          setVipForm({
+                            ...vipForm,
+                            guests: Math.max(1, Number(e.target.value)),
+                          })
+                        }
                         placeholder="Party Size"
                         className="co-input py-2.5 text-sm tabular-nums"
                       />
@@ -665,13 +887,21 @@ function EventDetailView({
                       className="co-input py-2.5 text-sm"
                     />
                     <div className="flex gap-2">
-                      <Button variant="secondary" className="flex-1" onClick={() => setShowVipForm(false)}>
+                      <Button
+                        variant="secondary"
+                        className="flex-1"
+                        onClick={() => setShowVipForm(false)}
+                      >
                         Cancel
                       </Button>
                       <Button
                         variant="gold"
                         className="flex-1"
-                        disabled={vipSubmitting || !vipForm.name.trim() || vipForm.phone.replace(/\D/g, '').length < 7}
+                        disabled={
+                          vipSubmitting ||
+                          !vipForm.name.trim() ||
+                          vipForm.phone.replace(/\D/g, "").length < 7
+                        }
                         onClick={async () => {
                           setVipSubmitting(true);
                           try {
@@ -681,28 +911,28 @@ function EventDetailView({
                               phone: vipForm.phone.trim(),
                               email: vipForm.email.trim() || undefined,
                               guests: vipForm.guests,
-                              notes: vipForm.notes.trim() || undefined
+                              notes: vipForm.notes.trim() || undefined,
                             });
                             setTableInquirySent(true);
                             setShowVipForm(false);
-                            showToast('VIP request saved. Host will text you shortly.');
+                            showToast("VIP request saved. Host will text you shortly.");
                           } finally {
                             setVipSubmitting(false);
                           }
                         }}
                       >
-                        {vipSubmitting ? 'Sending...' : 'Submit Inquiry'}
+                        {vipSubmitting ? "Sending..." : "Submit Inquiry"}
                       </Button>
                     </div>
                   </div>
                 ) : (
                   <Button
-                    variant={tableInquirySent ? 'secondary' : 'gold'}
+                    variant={tableInquirySent ? "secondary" : "gold"}
                     disabled={tableInquirySent}
                     className="w-full"
                     onClick={() => setShowVipForm(true)}
                   >
-                    {tableInquirySent ? 'VIP Inquiry Saved' : 'Request VIP Table'}
+                    {tableInquirySent ? "VIP Inquiry Saved" : "Request VIP Table"}
                   </Button>
                 )}
               </Card>
@@ -710,8 +940,42 @@ function EventDetailView({
           )}
         </div>
 
-        <section className="lg:col-span-5 space-y-3 lg:sticky lg:top-6">
-          <h3 className="text-[13px] font-semibold text-[#8C92A0]">Select Tickets</h3>
+        <section className="lg:col-span-5 space-y-4 lg:sticky lg:top-8 rounded-[1.75rem] border border-white/10 bg-[#111]/90 p-5 md:p-6 shadow-[0_30px_90px_rgba(0,0,0,0.3)] backdrop-blur-xl">
+          <div>
+            <p className="co-kicker">Admission</p>
+            <h3 className="mt-2 font-display-title text-[34px] font-extrabold uppercase text-[#F6F1E7]">
+              Choose your access
+            </h3>
+          </div>
+          <div className="flex gap-2">
+            <input
+              aria-label="Presale access code"
+              className="co-input py-2.5 text-sm"
+              value={accessCode}
+              onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+              placeholder="Have a presale code?"
+            />
+            <Button
+              variant="secondary"
+              disabled={accessBusy || accessCode.trim().length < 3}
+              onClick={async () => {
+                setAccessBusy(true);
+                setAccessError(null);
+                try {
+                  await onUnlockEvent(event.id, accessCode);
+                } catch (error) {
+                  setAccessError(
+                    error instanceof Error ? error.message : "Unable to unlock presale.",
+                  );
+                } finally {
+                  setAccessBusy(false);
+                }
+              }}
+            >
+              {accessBusy ? "Checking…" : "Unlock"}
+            </Button>
+          </div>
+          {accessError && <p className="text-xs text-red-300">{accessError}</p>}
           <div className="space-y-2.5">
             {event.tiers.map((tier) => {
               const remaining = Math.max(0, tier.quantity - tier.sold);
@@ -720,16 +984,18 @@ function EventDetailView({
               return (
                 <Card
                   key={tier.id}
-                  className={`flex items-center justify-between gap-3 ${isSoldOut ? 'opacity-50' : ''}`}
+                  className={`flex items-center justify-between gap-3 !rounded-[1.25rem] !bg-white/[0.035] !p-4 ${isSoldOut ? "opacity-50" : ""}`}
                 >
                   <div className="min-w-0">
-                    <p className="font-bold text-[15px] text-[#F0F1F5] truncate">{tier.name}</p>
+                    <p className="font-extrabold text-[15px] text-[#F6F1E7] truncate">
+                      {tier.name}
+                    </p>
                     <p className="text-[13px] text-[#8C92A0] tabular-nums mt-0.5">
-                      ${tier.price} · {isSoldOut ? 'Sold Out' : `${remaining} left`}
+                      ${tier.price} · {isSoldOut ? "Sold Out" : `${remaining} left`}
                     </p>
                   </div>
                   {!isSoldOut && (
-                    <div className="flex items-center gap-2 bg-[#0B0C10] rounded-xl p-1 border border-white/10 shrink-0">
+                    <div className="flex items-center gap-2 bg-[#080808] rounded-full p-1 border border-white/10 shrink-0">
                       <button
                         type="button"
                         aria-label={`Decrease ${tier.name}`}
@@ -767,16 +1033,17 @@ function CheckoutView({
   onConfirm,
   onBack,
   userProfile,
-  setUserProfile
+  setUserProfile,
 }: {
   event: Event;
   tier: TicketTier;
   quantity: number;
   onConfirm: (
+    accessCode: string | undefined,
     promoCode: string | undefined,
     customerInfo: { name: string; email: string; phone: string },
     marketingConsent: { email: boolean; sms: boolean },
-    demoPaymentResult: 'success' | 'cancelled' | 'failed'
+    demoPaymentResult: "success" | "cancelled" | "failed",
   ) => Promise<void>;
   onBack: () => void;
   userProfile: { name: string; email: string; phone: string } | null;
@@ -785,56 +1052,116 @@ function CheckoutView({
   const [agreed, setAgreed] = useState(true);
   const [marketingEmail, setMarketingEmail] = useState(false);
   const [marketingSms, setMarketingSms] = useState(false);
-  const [demoPaymentResult, setDemoPaymentResult] = useState<'success' | 'cancelled' | 'failed'>('success');
-  const [promoCode, setPromoCode] = useState('');
+  const [demoPaymentResult, setDemoPaymentResult] = useState<"success" | "cancelled" | "failed">(
+    "success",
+  );
+  const [promoCode, setPromoCode] = useState("");
+  const [accessCode, setAccessCode] = useState("");
   const [appliedPromoCode, setAppliedPromoCode] = useState<string | undefined>(undefined);
   const [discount, setDiscount] = useState(0);
-  const [promoStatus, setPromoStatus] = useState<{ type: 'error' | 'ok'; text: string } | null>(null);
+  const [promoStatus, setPromoStatus] = useState<{
+    type: "error" | "ok";
+    text: string;
+  } | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [customerInfo, setCustomerInfo] = useState({
-    name: userProfile?.name || '',
-    email: userProfile?.email || '',
-    phone: userProfile?.phone || ''
+    name: userProfile?.name || "",
+    email: userProfile?.email || "",
+    phone: userProfile?.phone || "",
   });
+  const productionCheckout = import.meta.env.VITE_DATA_MODE === "supabase" && hasSupabaseConfig;
+  const [accountChoice, setAccountChoice] = useState<"account" | "guest" | null>(
+    productionCheckout ? null : "guest",
+  );
+  const [accountMode, setAccountMode] = useState<"signin" | "signup">("signin");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [accountBusy, setAccountBusy] = useState(false);
+  const [accountError, setAccountError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!productionCheckout) return;
+    void requireSupabase()
+      .auth.getSession()
+      .then(({ data }) => {
+        if (data.session) setAccountChoice("account");
+      });
+  }, [productionCheckout]);
+
+  const authenticateFan = async () => {
+    setAccountBusy(true);
+    setAccountError(null);
+    const response =
+      accountMode === "signin"
+        ? await requireSupabase().auth.signInWithPassword({
+            email: customerInfo.email,
+            password: accountPassword,
+          })
+        : await requireSupabase().auth.signUp({
+            email: customerInfo.email,
+            password: accountPassword,
+          });
+    if (response.error) setAccountError(response.error.message);
+    else setAccountChoice("account");
+    setAccountBusy(false);
+  };
 
   const subtotal = tier.price * quantity;
   const serviceFee = event.isRSVPOnly ? 0 : Math.round(subtotal * 0.08 * 100) / 100;
   const total = Math.max(0, subtotal - discount + serviceFee);
   const isRSVP = event.isRSVPOnly || tier.price === 0;
+  const paidSalesUnavailable = productionCheckout && !isRSVP;
 
   const applyPromo = () => {
     const clean = promoCode.trim().toUpperCase();
+    if (productionCheckout) {
+      setAppliedPromoCode(clean || undefined);
+      setDiscount(0);
+      setPromoStatus(
+        clean
+          ? {
+              type: "ok",
+              text: "Code will be securely validated when inventory is reserved.",
+            }
+          : null,
+      );
+      return;
+    }
     const matched = event.promoCodes?.find((p) => p.code.toUpperCase() === clean);
     if (!matched) {
       setDiscount(0);
       setAppliedPromoCode(undefined);
-      setPromoStatus({ type: 'error', text: 'Code not valid for this event.' });
+      setPromoStatus({ type: "error", text: "Code not valid for this event." });
       return;
     }
     if (matched.maxUsage && matched.usageCount >= matched.maxUsage) {
       setDiscount(0);
       setAppliedPromoCode(undefined);
-      setPromoStatus({ type: 'error', text: 'Promo code redemption limit reached.' });
+      setPromoStatus({
+        type: "error",
+        text: "Promo code redemption limit reached.",
+      });
       return;
     }
     const amt =
-      matched.discountType === 'percent' ? subtotal * (matched.value / 100) : matched.value;
+      matched.discountType === "percent" ? subtotal * (matched.value / 100) : matched.value;
     setDiscount(Math.min(subtotal, amt));
     setAppliedPromoCode(matched.code);
     setPromoStatus({
-      type: 'ok',
-      text: `${matched.code} applied (-$${Math.min(subtotal, amt).toFixed(2)})`
+      type: "ok",
+      text: `${matched.code} applied (-$${Math.min(subtotal, amt).toFixed(2)})`,
     });
-    hapticFeedback('success');
+    hapticFeedback("success");
   };
 
   const canConfirm =
     !isSubmitting &&
+    !paidSalesUnavailable &&
+    accountChoice !== null &&
     agreed &&
     customerInfo.name.trim().length > 1 &&
-    customerInfo.phone.replace(/\D/g, '').length >= 7 &&
-    customerInfo.email.includes('@');
+    customerInfo.phone.replace(/\D/g, "").length >= 7 &&
+    customerInfo.email.includes("@");
 
   const handleConfirm = async () => {
     if (!canConfirm) return;
@@ -842,11 +1169,17 @@ function CheckoutView({
     setSubmitError(null);
     setUserProfile(customerInfo);
     try {
-      await onConfirm(appliedPromoCode, customerInfo, { email: marketingEmail, sms: marketingSms }, demoPaymentResult);
-      hapticFeedback('success');
+      await onConfirm(
+        accessCode.trim() || undefined,
+        appliedPromoCode,
+        customerInfo,
+        { email: marketingEmail, sms: marketingSms },
+        demoPaymentResult,
+      );
+      hapticFeedback("success");
     } catch (err) {
-      setSubmitError(err instanceof Error ? err.message : 'Unable to complete checkout.');
-      hapticFeedback('error');
+      setSubmitError(err instanceof Error ? err.message : "Unable to complete checkout.");
+      hapticFeedback("error");
     } finally {
       setIsSubmitting(false);
     }
@@ -859,14 +1192,22 @@ function CheckoutView({
       bottomBar={
         <div className="flex items-center justify-between gap-4">
           <div className="hidden md:block text-[13px] text-[#C8CDD8]">
-            {tier.name} × {quantity} · <span className="font-bold text-[#F0F1F5] tabular-nums">${total.toFixed(2)}</span>
+            {tier.name} × {quantity} ·{" "}
+            <span className="font-bold text-[#F0F1F5] tabular-nums">${total.toFixed(2)}</span>
           </div>
-          <Button disabled={!canConfirm} variant="gold" className="w-full md:w-auto md:min-w-[260px]" onClick={handleConfirm}>
+          <Button
+            disabled={!canConfirm}
+            variant="gold"
+            className="w-full md:w-auto md:min-w-[260px]"
+            onClick={handleConfirm}
+          >
             {isSubmitting
-              ? 'Processing...'
-              : isRSVP
-              ? 'Confirm RSVP'
-              : `Complete demo checkout · $${total.toFixed(2)}`}
+              ? "Processing..."
+              : paidSalesUnavailable
+                ? "Paid checkout not connected"
+                : isRSVP
+                  ? "Confirm RSVP"
+                  : `Complete demo checkout · $${total.toFixed(2)}`}
           </Button>
         </div>
       }
@@ -878,6 +1219,72 @@ function CheckoutView({
           </div>
         )}
 
+        {accountChoice === null && (
+          <section className="rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.06] p-4 space-y-3">
+            <div>
+              <h3 className="text-[14px] font-bold">Save your passes or continue as a guest</h3>
+              <p className="mt-1 text-[12px] text-[#A0A5B1]">
+                An account is optional. Guest passes use a scoped retrieval link.
+              </p>
+            </div>
+            {accountError && (
+              <p className="rounded-lg bg-red-500/10 p-2 text-xs text-red-300">{accountError}</p>
+            )}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setAccountMode("signin")}
+                className={`rounded-lg border px-3 py-2 text-xs font-bold ${accountMode === "signin" ? "border-[#F5A524]" : "border-white/10"}`}
+              >
+                Sign in
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccountMode("signup")}
+                className={`rounded-lg border px-3 py-2 text-xs font-bold ${accountMode === "signup" ? "border-[#F5A524]" : "border-white/10"}`}
+              >
+                Create account
+              </button>
+            </div>
+            <input
+              type="email"
+              className="co-input"
+              placeholder="Email"
+              autoComplete="email"
+              value={customerInfo.email}
+              onChange={(e) => setCustomerInfo({ ...customerInfo, email: e.target.value })}
+            />
+            <input
+              type="password"
+              className="co-input"
+              placeholder="Password"
+              autoComplete={accountMode === "signin" ? "current-password" : "new-password"}
+              value={accountPassword}
+              onChange={(e) => setAccountPassword(e.target.value)}
+            />
+            <Button
+              className="w-full"
+              disabled={
+                accountBusy || !customerInfo.email.includes("@") || accountPassword.length < 8
+              }
+              onClick={() => void authenticateFan()}
+            >
+              {accountBusy
+                ? "Please wait…"
+                : accountMode === "signin"
+                  ? "Sign in"
+                  : "Create account"}
+            </Button>
+            <button
+              type="button"
+              className="w-full py-2 text-xs font-bold text-[#C8CDD8] underline underline-offset-4"
+              onClick={() => setAccountChoice("guest")}
+            >
+              Continue as guest
+            </button>
+          </section>
+        )}
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           <div className="lg:col-span-7 space-y-5">
             {!isRSVP && (
@@ -887,25 +1294,59 @@ function CheckoutView({
                     <CreditCard size={19} />
                   </div>
                   <div>
-                    <h3 className="text-[14px] font-bold text-[#F2F3F6]">Demo payment provider</h3>
-                    <p className="text-[12px] leading-relaxed text-[#A0A5B1] mt-1">
-                      No card or wallet details are collected. This checkout only simulates an approved payment response for product testing.
-                    </p>
-                    <label className="block mt-3">
-                      <span className="block text-[11px] font-bold uppercase tracking-wide text-[#8D93A0] mb-1.5">Test response</span>
-                      <select
-                        value={demoPaymentResult}
-                        onChange={(event) => setDemoPaymentResult(event.target.value as typeof demoPaymentResult)}
-                        className="co-input min-h-10 py-2"
-                      >
-                        <option value="success">Approved</option>
-                        <option value="cancelled">Customer cancels</option>
-                        <option value="failed">Payment fails</option>
-                      </select>
-                    </label>
+                    {productionCheckout ? (
+                      <>
+                        <h3 className="text-[14px] font-bold text-[#F2F3F6]">
+                          Paid sales are not enabled yet
+                        </h3>
+                        <p className="text-[12px] leading-relaxed text-[#A0A5B1] mt-1">
+                          This event can be configured now, but paid checkout remains locked until
+                          an approved payment provider is connected.
+                        </p>
+                      </>
+                    ) : (
+                      <>
+                        <h3 className="text-[14px] font-bold text-[#F2F3F6]">
+                          Demo payment provider
+                        </h3>
+                        <p className="text-[12px] leading-relaxed text-[#A0A5B1] mt-1">
+                          No card or wallet details are collected. This checkout only simulates an
+                          approved payment response for product testing.
+                        </p>
+                        <label className="block mt-3">
+                          <span className="block text-[11px] font-bold uppercase tracking-wide text-[#8D93A0] mb-1.5">
+                            Test response
+                          </span>
+                          <select
+                            value={demoPaymentResult}
+                            onChange={(event) =>
+                              setDemoPaymentResult(event.target.value as typeof demoPaymentResult)
+                            }
+                            className="co-input min-h-10 py-2"
+                          >
+                            <option value="success">Approved</option>
+                            <option value="cancelled">Customer cancels</option>
+                            <option value="failed">Payment fails</option>
+                          </select>
+                        </label>
+                      </>
+                    )}
                   </div>
                 </div>
               </section>
+            )}
+            {tier.visibility === "code" && (
+              <div className="pt-3 border-t border-white/[0.07] space-y-2">
+                <label className="text-[12px] font-semibold text-[#A7ACB8]">
+                  Presale / access code
+                </label>
+                <input
+                  value={accessCode}
+                  onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+                  placeholder="Required access code"
+                  className="co-input py-2.5 text-sm"
+                />
+              </div>
             )}
 
             <section className="space-y-2.5">
@@ -923,7 +1364,12 @@ function CheckoutView({
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <input
                     value={customerInfo.phone}
-                    onChange={(e) => setCustomerInfo({ ...customerInfo, phone: e.target.value })}
+                    onChange={(e) =>
+                      setCustomerInfo({
+                        ...customerInfo,
+                        phone: e.target.value,
+                      })
+                    }
                     type="tel"
                     placeholder="Mobile Number (SMS Ticket Delivery)"
                     autoComplete="tel"
@@ -931,7 +1377,12 @@ function CheckoutView({
                   />
                   <input
                     value={customerInfo.email}
-                    onChange={(e) => setCustomerInfo({ ...customerInfo, email: e.target.value })}
+                    onChange={(e) =>
+                      setCustomerInfo({
+                        ...customerInfo,
+                        email: e.target.value,
+                      })
+                    }
                     type="email"
                     placeholder="Email Address"
                     autoComplete="email"
@@ -948,24 +1399,35 @@ function CheckoutView({
             >
               <span
                 className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                  agreed ? 'bg-[#ECEEF2] border-[#ECEEF2] text-[#0B0C10]' : 'border-[#676C7A]'
+                  agreed ? "bg-[#ECEEF2] border-[#ECEEF2] text-[#0B0C10]" : "border-[#676C7A]"
                 }`}
               >
                 {agreed && <CheckCircle2 size={14} />}
               </span>
               <span className="text-[12px] text-[#8C92A0]">
-                I accept the event policies and understand that transactional ticket messages are required for pass delivery.
+                I accept the event policies and understand that transactional ticket messages are
+                required for pass delivery.
               </span>
             </button>
 
             <div className="rounded-xl border border-white/[0.07] bg-[#101217] p-3.5 space-y-3">
               <div>
                 <p className="text-[13px] font-bold">Optional event marketing</p>
-                <p className="text-[11px] text-[#7E8492] mt-0.5">These permissions are separate from order and pass notifications.</p>
+                <p className="text-[11px] text-[#7E8492] mt-0.5">
+                  These permissions are separate from order and pass notifications.
+                </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <ConsentToggle label="Email updates" checked={marketingEmail} onChange={setMarketingEmail} />
-                <ConsentToggle label="SMS updates" checked={marketingSms} onChange={setMarketingSms} />
+                <ConsentToggle
+                  label="Email updates"
+                  checked={marketingEmail}
+                  onChange={setMarketingEmail}
+                />
+                <ConsentToggle
+                  label="SMS updates"
+                  checked={marketingSms}
+                  onChange={setMarketingSms}
+                />
               </div>
             </div>
           </div>
@@ -975,7 +1437,7 @@ function CheckoutView({
               <div>
                 <p className="font-bold text-[15px]">{tier.name}</p>
                 <p className="text-[12px] text-[#8C92A0]">
-                  {quantity} {quantity === 1 ? 'Ticket' : 'Tickets'} · {event.venue}
+                  {quantity} {quantity === 1 ? "Ticket" : "Tickets"} · {event.venue}
                 </p>
               </div>
               <p className="font-bold text-[15px] tabular-nums">${subtotal.toFixed(2)}</p>
@@ -990,15 +1452,17 @@ function CheckoutView({
                     placeholder="Promo code (e.g. 4THROPE10)"
                     className="co-input py-2.5 text-sm flex-1"
                   />
-                  <Button variant="secondary" onClick={applyPromo} className="min-h-[44px] px-4 text-xs">
+                  <Button
+                    variant="secondary"
+                    onClick={applyPromo}
+                    className="min-h-[44px] px-4 text-xs"
+                  >
                     Apply
                   </Button>
                 </div>
                 {promoStatus && (
                   <p
-                    className={`text-[12px] ${
-                      promoStatus.type === 'error' ? 'text-red-400' : 'text-emerald-400'
-                    }`}
+                    className={`text-[12px] ${promoStatus.type === "error" ? "text-red-400" : "text-emerald-400"}`}
                   >
                     {promoStatus.text}
                   </p>
@@ -1029,7 +1493,15 @@ function CheckoutView({
   );
 }
 
-function ConsentToggle({ label, checked, onChange }: { label: string; checked: boolean; onChange: (checked: boolean) => void }) {
+function ConsentToggle({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
   return (
     <button
       type="button"
@@ -1038,11 +1510,12 @@ function ConsentToggle({ label, checked, onChange }: { label: string; checked: b
       onClick={() => onChange(!checked)}
       className={`min-h-10 px-3 rounded-lg border text-[12px] font-semibold transition-colors ${
         checked
-          ? 'bg-[#F5A524]/12 border-[#F5A524]/35 text-[#FFD181]'
-          : 'bg-white/[0.02] border-white/[0.09] text-[#9A9FAB]'
+          ? "bg-[#F5A524]/12 border-[#F5A524]/35 text-[#FFD181]"
+          : "bg-white/[0.02] border-white/[0.09] text-[#9A9FAB]"
       }`}
     >
-      {checked ? '✓ ' : ''}{label}
+      {checked ? "✓ " : ""}
+      {label}
     </button>
   );
 }
@@ -1051,7 +1524,7 @@ function ConfirmationView({
   event,
   ticket,
   onBack,
-  showToast
+  showToast,
 }: {
   event: Event;
   ticket: TicketRecord;
@@ -1059,7 +1532,7 @@ function ConfirmationView({
   showToast: (m: string) => void;
 }) {
   const [addedToWallet, setAddedToWallet] = useState(false);
-  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [qrDataUrl, setQrDataUrl] = useState<string>("");
 
   useEffect(() => {
     let active = true;
@@ -1067,13 +1540,13 @@ function ConfirmationView({
     QRCode.toDataURL(payload, {
       width: 240,
       margin: 1,
-      color: { dark: '#0B0C10', light: '#FFFFFF' }
+      color: { dark: "#0B0C10", light: "#FFFFFF" },
     })
       .then((url) => {
         if (active) setQrDataUrl(url);
       })
       .catch(() => {
-        if (active) setQrDataUrl('');
+        if (active) setQrDataUrl("");
       });
     return () => {
       active = false;
@@ -1081,27 +1554,27 @@ function ConfirmationView({
   }, [ticket.code, ticket.qrPayload]);
 
   const downloadICS = () => {
-    const dt = event.date.replace(/-/g, '');
+    const dt = event.date.replace(/-/g, "");
     const ics = [
-      'BEGIN:VCALENDAR',
-      'VERSION:2.0',
-      'BEGIN:VEVENT',
+      "BEGIN:VCALENDAR",
+      "VERSION:2.0",
+      "BEGIN:VEVENT",
       `SUMMARY:${event.name}`,
       `LOCATION:${event.venue}, ${event.city}`,
       `DTSTART:${dt}T200000Z`,
       `DTEND:${dt}T235900Z`,
       `DESCRIPTION:Ticket Code: ${ticket.code}`,
-      'END:VEVENT',
-      'END:VCALENDAR'
-    ].join('\n');
-    const blob = new Blob([ics], { type: 'text/calendar' });
+      "END:VEVENT",
+      "END:VCALENDAR",
+    ].join("\n");
+    const blob = new Blob([ics], { type: "text/calendar" });
     const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
+    const a = document.createElement("a");
     a.href = url;
-    a.download = `${event.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}.ics`;
+    a.download = `${event.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.ics`;
     a.click();
     URL.revokeObjectURL(url);
-    showToast('Calendar invite downloaded!');
+    showToast("Calendar invite downloaded!");
   };
 
   return (
@@ -1109,7 +1582,11 @@ function ConfirmationView({
       contentWidth="narrow"
       header={<MobileHeader title="Your Pass" subtitle="Covert Tickets" onBack={onBack} />}
       bottomBar={
-        <Button variant="primary" className="w-full md:w-auto md:min-w-[220px] md:ml-auto" onClick={onBack}>
+        <Button
+          variant="primary"
+          className="w-full md:w-auto md:min-w-[220px] md:ml-auto"
+          onClick={onBack}
+        >
           Back to Shows
         </Button>
       }
@@ -1128,39 +1605,18 @@ function ConfirmationView({
 
           <div className="grid grid-cols-2 md:grid-cols-1 gap-2.5">
             <Button
-              variant={addedToWallet ? 'gold' : 'secondary'}
+              variant={addedToWallet ? "gold" : "secondary"}
               onClick={() => {
                 setAddedToWallet(true);
-                showToast('Pass saved to Apple Wallet!');
+                showToast("Pass saved to Apple Wallet!");
               }}
             >
               <Smartphone size={17} />
-              {addedToWallet ? 'Saved to Wallet' : 'Add to Apple Wallet'}
+              {addedToWallet ? "Saved to Wallet" : "Add to Apple Wallet"}
             </Button>
             <Button variant="secondary" onClick={downloadICS}>
               <Calendar size={17} />
               Add to Calendar
-            </Button>
-            <Button
-              variant="secondary"
-              className="col-span-2 md:col-span-1"
-              onClick={async () => {
-                const url = `${window.location.origin}/events/${encodeURIComponent(event.id)}`;
-                const text = `I'm going to ${event.name} at ${event.venue}. Get your tickets:`;
-                try {
-                  if (navigator.share) {
-                    await navigator.share({ title: event.name, text, url });
-                  } else {
-                    await navigator.clipboard.writeText(`${text} ${url}`);
-                    showToast('Event link copied. Send it to your friends!');
-                  }
-                } catch {
-                  // Share sheet dismissed.
-                }
-              }}
-            >
-              <Share2 size={17} />
-              Invite Friends
             </Button>
           </div>
         </div>

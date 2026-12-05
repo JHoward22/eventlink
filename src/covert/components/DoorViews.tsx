@@ -1,6 +1,5 @@
-// @ts-nocheck -- ported prototype code; written for looser compiler settings than this project.
-import React, { useEffect, useRef, useState } from 'react';
-import jsQR from 'jsqr';
+import React, { useEffect, useRef, useState } from "react";
+import jsQR from "jsqr";
 import {
   Camera,
   CheckCircle2,
@@ -15,16 +14,23 @@ import {
   User,
   UserPlus,
   X,
-  XCircle
-} from 'lucide-react';
-import { motion } from 'motion/react';
-import { Conversation, Event, Message, TicketRecord } from '../types';
-import { resolveEventImage } from '../eventAssets';
-import { Button, Card, EventImage, MobileHeader, MobileScreen, hapticFeedback } from './MobileShell';
-import { StaffChat } from './StaffChat';
+  XCircle,
+} from "lucide-react";
+import { motion } from "motion/react";
+import { Conversation, Event, Message, TicketRecord } from "../types";
+import { resolveEventImage } from "../eventAssets";
+import {
+  Button,
+  Card,
+  EventImage,
+  MobileHeader,
+  MobileScreen,
+  hapticFeedback,
+} from "./MobileShell";
+import { StaffChat } from "./StaffChat";
 
 export interface ScanOutcome {
-  status: 'success' | 'error';
+  status: "success" | "error";
   title: string;
   subtitle: string;
   ticket?: TicketRecord;
@@ -40,7 +46,9 @@ export function DoorStaffLayout({
   messages,
   conversations,
   onSendMessage,
-  onExitDoorMode
+  localChatEnabled = true,
+  covertOsBaseUrl,
+  onExitDoorMode,
 }: {
   events: Event[];
   tickets: TicketRecord[];
@@ -49,6 +57,7 @@ export function DoorStaffLayout({
   onUndoTicketCheckIn: (ticketId: string) => Promise<void>;
   onIssueWalkUp: (payload: {
     eventId: string;
+    productId: string;
     customerName: string;
     customerPhone: string;
     tierName: string;
@@ -59,25 +68,28 @@ export function DoorStaffLayout({
   messages: Message[];
   conversations: Conversation[];
   onSendMessage: (text: string, conversationId?: string) => void;
+  localChatEnabled?: boolean;
+  covertOsBaseUrl?: string;
   onExitDoorMode?: () => void;
 }) {
-  const liveEvents = events.filter((e) => e.status !== 'Draft' && !e.isTemplate);
-  const [activeEventId, setActiveEventId] = useState(liveEvents[0]?.id || events[0]?.id || '');
+  const liveEvents = events.filter((e) => e.status !== "Draft" && !e.isTemplate);
+  const [activeEventId, setActiveEventId] = useState(liveEvents[0]?.id || events[0]?.id || "");
   const [doorSubPage, setDoorSubPage] = useState<
-    'search' | 'vip' | 'history' | 'switcher' | 'chat' | 'walkup' | null
+    "search" | "vip" | "history" | "conflicts" | "switcher" | "chat" | "walkup" | null
   >(null);
-  const [manualCode, setManualCode] = useState('');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [manualCode, setManualCode] = useState("");
+  const [searchQuery, setSearchQuery] = useState("");
   const [isScanning, setIsScanning] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [scanResult, setScanResult] = useState<ScanOutcome | null>(null);
   const [walkUpForm, setWalkUpForm] = useState({
-    name: '',
-    phone: '',
+    productId: "",
+    name: "",
+    phone: "",
     quantity: 1,
     pricePaid: 45,
-    isComp: false
+    isComp: false,
   });
   const [walkUpSaving, setWalkUpSaving] = useState(false);
 
@@ -88,13 +100,23 @@ export function DoorStaffLayout({
   const scanningLockRef = useRef(false);
 
   const activeEvent = events.find((e) => e.id === activeEventId) || events[0];
+  const communicationsUrl =
+    covertOsBaseUrl && activeEvent
+      ? `${covertOsBaseUrl}/events/${encodeURIComponent(activeEvent.id)}?tab=communications`
+      : undefined;
+  const selectedWalkUpTier =
+    activeEvent.tiers.find((tier) => tier.id === walkUpForm.productId) || activeEvent.tiers[0];
+  const walkUpAvailable = selectedWalkUpTier
+    ? Math.max(0, selectedWalkUpTier.quantity - selectedWalkUpTier.sold)
+    : 0;
   const eventTickets = tickets.filter((t) => t.eventId === activeEvent.id);
   const scannedTickets = eventTickets.filter((t) => t.checkedIn);
+  const conflictTickets = eventTickets.filter((t) => t.syncStatus === "conflict");
   const vipTickets = eventTickets.filter(
     (t) =>
-      t.tierName.toLowerCase().includes('vip') ||
-      t.tierName.toLowerCase().includes('ringside') ||
-      Boolean(t.seatOrTable)
+      t.tierName.toLowerCase().includes("vip") ||
+      t.tierName.toLowerCase().includes("ringside") ||
+      Boolean(t.seatOrTable),
   );
 
   const stopCamera = () => {
@@ -120,9 +142,9 @@ export function DoorStaffLayout({
     if (!clean) return;
     setIsScanning(true);
     const outcome = await onScanTicket(clean, activeEvent.id);
-    hapticFeedback(outcome.status === 'success' ? 'success' : 'error');
+    hapticFeedback(outcome.status === "success" ? "success" : "error");
     setScanResult(outcome);
-    if (outcome.status === 'success') setManualCode('');
+    if (outcome.status === "success") setManualCode("");
     setIsScanning(false);
   };
 
@@ -132,14 +154,16 @@ export function DoorStaffLayout({
     scanningLockRef.current = false;
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      setCameraError('Camera access unavailable in this browser. Use manual code or Quick Test Scan.');
+      setCameraError(
+        "Camera access unavailable in this browser. Use manual code or Quick Test Scan.",
+      );
       return;
     }
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: { ideal: 'environment' } },
-        audio: false
+        video: { facingMode: { ideal: "environment" } },
+        audio: false,
       });
       streamRef.current = stream;
       setCameraActive(true);
@@ -157,12 +181,12 @@ export function DoorStaffLayout({
         if (video.readyState === video.HAVE_ENOUGH_DATA && !scanningLockRef.current) {
           canvas.width = video.videoWidth;
           canvas.height = video.videoHeight;
-          const ctx = canvas.getContext('2d');
+          const ctx = canvas.getContext("2d");
           if (ctx) {
             ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
             const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
             const decoded = jsQR(imgData.data, imgData.width, imgData.height, {
-              inversionAttempts: 'dontInvert'
+              inversionAttempts: "dontInvert",
             });
             if (decoded?.data) {
               scanningLockRef.current = true;
@@ -178,38 +202,42 @@ export function DoorStaffLayout({
       rafRef.current = requestAnimationFrame(attachAndScan);
     } catch {
       stopCamera();
-      setCameraError('Camera permission denied or no camera detected. Use manual code or Demo Scan.');
+      setCameraError(
+        "Camera permission denied or no camera detected. Use manual code or Demo Scan.",
+      );
     }
   };
 
   const handleDemoQuickScan = async () => {
     setIsScanning(true);
     setScanResult(null);
-    hapticFeedback('light');
+    hapticFeedback("light");
     const nextUnscanned = eventTickets.find((t) => !t.checkedIn);
     if (!nextUnscanned) {
-      hapticFeedback('error');
+      hapticFeedback("error");
       setScanResult({
-        status: 'error',
-        title: 'No Pending Passes',
-        subtitle: 'All issued tickets for this show are checked in. Buy a pass in Tickets mode to test.'
+        status: "error",
+        title: "No Pending Passes",
+        subtitle:
+          "All issued tickets for this show are checked in. Buy a pass in Tickets mode to test.",
       });
       setIsScanning(false);
       return;
     }
-    const outcome = await onScanTicket(nextUnscanned.qrPayload || nextUnscanned.code, activeEvent.id);
-    hapticFeedback(outcome.status === 'success' ? 'success' : 'error');
+    const outcome = await onScanTicket(
+      nextUnscanned.qrPayload || nextUnscanned.code,
+      activeEvent.id,
+    );
+    hapticFeedback(outcome.status === "success" ? "success" : "error");
     setScanResult(outcome);
     setIsScanning(false);
   };
 
-  if (doorSubPage === 'switcher') {
+  if (doorSubPage === "switcher") {
     return (
       <MobileScreen
         contentWidth="narrow"
-        header={
-          <MobileHeader title="Select Active Show" onBack={() => setDoorSubPage(null)} />
-        }
+        header={<MobileHeader title="Select Active Show" onBack={() => setDoorSubPage(null)} />}
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {liveEvents.map((event) => (
@@ -222,7 +250,7 @@ export function DoorStaffLayout({
                 setDoorSubPage(null);
               }}
               className={`flex items-center gap-3.5 ${
-                activeEventId === event.id ? 'border-[#F5A524]' : ''
+                activeEventId === event.id ? "border-[#F5A524]" : ""
               }`}
             >
               <EventImage
@@ -246,7 +274,7 @@ export function DoorStaffLayout({
     );
   }
 
-  if (doorSubPage === 'walkup') {
+  if (doorSubPage === "walkup") {
     return (
       <MobileScreen
         contentWidth="narrow"
@@ -260,28 +288,41 @@ export function DoorStaffLayout({
         bottomBar={
           <Button
             variant="gold"
-            disabled={walkUpSaving || !walkUpForm.name.trim()}
+            disabled={
+              walkUpSaving ||
+              !walkUpForm.name.trim() ||
+              !selectedWalkUpTier ||
+              walkUpForm.quantity > walkUpAvailable
+            }
             className="w-full md:w-auto md:min-w-[260px] md:ml-auto"
             onClick={async () => {
               setWalkUpSaving(true);
               try {
                 const tk = await onIssueWalkUp({
                   eventId: activeEvent.id,
+                  productId: selectedWalkUpTier.id,
                   customerName: walkUpForm.name.trim(),
                   customerPhone: walkUpForm.phone.trim(),
-                  tierName: walkUpForm.isComp ? 'Door Comp' : 'Door Walk-Up',
+                  tierName: selectedWalkUpTier.name,
                   quantity: walkUpForm.quantity,
                   pricePaid: walkUpForm.isComp ? 0 : walkUpForm.pricePaid * walkUpForm.quantity,
-                  isComp: walkUpForm.isComp
+                  isComp: walkUpForm.isComp,
                 });
-                hapticFeedback('success');
+                hapticFeedback("success");
                 setScanResult({
-                  status: 'success',
-                  title: walkUpForm.isComp ? 'Comp Checked In' : 'Walk-Up Paid & Inside',
-                  subtitle: `${tk.tierName} · ${tk.quantity} ${tk.quantity === 1 ? 'Guest' : 'Guests'}`,
-                  ticket: tk
+                  status: "success",
+                  title: walkUpForm.isComp ? "Comp Checked In" : "Walk-Up Paid & Inside",
+                  subtitle: `${tk.tierName} · ${tk.quantity} ${tk.quantity === 1 ? "Guest" : "Guests"}`,
+                  ticket: tk,
                 });
-                setWalkUpForm({ name: '', phone: '', quantity: 1, pricePaid: 45, isComp: false });
+                setWalkUpForm({
+                  productId: selectedWalkUpTier.id,
+                  name: "",
+                  phone: "",
+                  quantity: 1,
+                  pricePaid: selectedWalkUpTier.price,
+                  isComp: false,
+                });
                 setDoorSubPage(null);
               } finally {
                 setWalkUpSaving(false);
@@ -289,18 +330,18 @@ export function DoorStaffLayout({
             }}
           >
             {walkUpSaving
-              ? 'Issuing Pass...'
+              ? "Issuing Pass..."
               : walkUpForm.isComp
-              ? 'Issue Comp & Check In'
-              : `Record $${(walkUpForm.pricePaid * walkUpForm.quantity).toLocaleString()} & Check In`}
+                ? "Issue Comp & Check In"
+                : `Record $${(walkUpForm.pricePaid * walkUpForm.quantity).toLocaleString()} & Check In`}
           </Button>
         }
       >
         <div className="space-y-4 max-w-[640px] mx-auto">
           <div className="grid grid-cols-2 gap-2">
             {[
-              { label: 'Paid Walk-Up', comp: false },
-              { label: 'VIP / Guest Comp', comp: true }
+              { label: "Paid Walk-Up", comp: false },
+              { label: "VIP / Guest Comp", comp: true },
             ].map((opt) => (
               <button
                 key={opt.label}
@@ -308,13 +349,48 @@ export function DoorStaffLayout({
                 onClick={() => setWalkUpForm({ ...walkUpForm, isComp: opt.comp })}
                 className={`min-h-[44px] rounded-xl text-[13px] font-semibold border transition-colors ${
                   walkUpForm.isComp === opt.comp
-                    ? 'bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40'
-                    : 'bg-[#13151B] text-[#8C92A0] border-white/[0.08]'
+                    ? "bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40"
+                    : "bg-[#13151B] text-[#8C92A0] border-white/[0.08]"
                 }`}
               >
                 {opt.label}
               </button>
             ))}
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-[12px] font-semibold text-[#8C92A0]">Admission Product</label>
+            <select
+              value={selectedWalkUpTier?.id || ""}
+              onChange={(e) => {
+                const tier = activeEvent.tiers.find((candidate) => candidate.id === e.target.value);
+                setWalkUpForm({
+                  ...walkUpForm,
+                  productId: e.target.value,
+                  pricePaid: tier?.price ?? walkUpForm.pricePaid,
+                });
+              }}
+              className="co-input"
+              disabled={!activeEvent.tiers.length}
+            >
+              {!activeEvent.tiers.length && (
+                <option value="">No admission products configured</option>
+              )}
+              {activeEvent.tiers.map((tier) => {
+                const available = Math.max(0, tier.quantity - tier.sold);
+                return (
+                  <option key={tier.id} value={tier.id} disabled={available === 0}>
+                    {tier.name} · ${tier.price.toLocaleString()} · {available} available
+                  </option>
+                );
+              })}
+            </select>
+            {selectedWalkUpTier && walkUpForm.quantity > walkUpAvailable && (
+              <p className="text-[12px] text-red-400">
+                Only {walkUpAvailable} admission{walkUpAvailable === 1 ? "" : "s"} remain for this
+                product.
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -376,8 +452,8 @@ export function DoorStaffLayout({
     );
   }
 
-  if (doorSubPage === 'chat') {
-    const crewMsgs = messages.filter((m) => !m.conversationId || m.conversationId === 'c-general');
+  if (doorSubPage === "chat") {
+    const crewMsgs = messages.filter((m) => !m.conversationId || m.conversationId === "c-general");
     return (
       <MobileScreen
         fullHeight
@@ -394,14 +470,14 @@ export function DoorStaffLayout({
           <StaffChat
             conversation={conversations[0] as Conversation}
             messages={crewMsgs}
-            onSendMessage={(text) => onSendMessage(text, 'c-general')}
+            onSendMessage={(text) => onSendMessage(text, "c-general")}
           />
         </div>
       </MobileScreen>
     );
   }
 
-  if (doorSubPage === 'history') {
+  if (doorSubPage === "history") {
     return (
       <MobileScreen
         header={
@@ -412,35 +488,7 @@ export function DoorStaffLayout({
           />
         }
       >
-        <div className="space-y-4">
-          {(() => {
-            const expected = eventTickets.length;
-            const arrived = eventTickets.filter((t) => t.checkedIn).length;
-            const pct = expected ? Math.round((arrived / expected) * 100) : 0;
-            const tiers = Array.from(new Set(eventTickets.map((t) => t.tierName)));
-            return (
-              <Card className="space-y-3">
-                <div className="flex items-baseline justify-between">
-                  <p className="text-[12px] font-bold uppercase tracking-wider text-[#8C92A0]">Gate stats</p>
-                  <p className="text-[13px] font-bold tabular-nums">{arrived} / {expected} arrived · {pct}%</p>
-                </div>
-                <div className="h-2 rounded-full bg-white/[0.08] overflow-hidden">
-                  <div className="h-full bg-[#F5A524]" style={{ width: `${pct}%` }} />
-                </div>
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
-                  {tiers.map((tier) => {
-                    const list = eventTickets.filter((t) => t.tierName === tier);
-                    return (
-                      <div key={tier} className="rounded-lg bg-white/[0.04] px-3 py-2">
-                        <p className="text-[11px] text-[#8C92A0] truncate">{tier}</p>
-                        <p className="text-[14px] font-bold tabular-nums">{list.filter((t) => t.checkedIn).length} / {list.length}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-              </Card>
-            );
-          })()}
+        <div>
           {scannedTickets.length === 0 ? (
             <Card className="py-12 text-center space-y-2">
               <History size={32} className="mx-auto text-zinc-600" />
@@ -453,7 +501,7 @@ export function DoorStaffLayout({
                   <div className="min-w-0">
                     <p className="font-bold text-[15px] truncate">{tk.customerName}</p>
                     <p className="text-[12px] text-[#8C92A0] truncate tabular-nums">
-                      {tk.tierName} · {tk.code} · {tk.checkedInAt || 'Just now'}
+                      {tk.tierName} · {tk.code} · {tk.checkedInAt || "Just now"}
                     </p>
                   </div>
                   <Button
@@ -473,12 +521,59 @@ export function DoorStaffLayout({
     );
   }
 
-  if (doorSubPage === 'search') {
+  if (doorSubPage === "conflicts") {
+    return (
+      <MobileScreen
+        header={
+          <MobileHeader
+            title="Offline Scan Conflicts"
+            subtitle={activeEvent.name}
+            onBack={() => setDoorSubPage(null)}
+          />
+        }
+      >
+        <div className="space-y-3">
+          <Card className="border-amber-400/25 bg-amber-400/[0.05]">
+            <p className="text-[13px] font-bold text-amber-200">First accepted admission wins</p>
+            <p className="mt-1 text-[12px] text-[#A0A5B1]">
+              These provisional offline scans lost reconciliation to another scanner or failed
+              server validation. Review them with the door lead; they were not counted as admitted.
+            </p>
+          </Card>
+          {conflictTickets.length === 0 ? (
+            <Card className="py-12 text-center space-y-2">
+              <CheckCircle2 size={32} className="mx-auto text-emerald-400" />
+              <p className="text-sm text-zinc-400">No unresolved scan conflicts for this event.</p>
+            </Card>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {conflictTickets.map((ticket) => (
+                <Card key={ticket.id} className="border-red-400/25">
+                  <div className="flex items-start gap-3">
+                    <XCircle size={19} className="mt-0.5 shrink-0 text-red-400" />
+                    <div className="min-w-0">
+                      <p className="font-bold text-[15px] truncate">{ticket.customerName}</p>
+                      <p className="text-[12px] text-[#8C92A0] truncate">{ticket.tierName}</p>
+                      <p className="mt-1 text-[11px] font-mono text-red-300 truncate">
+                        {ticket.id}
+                      </p>
+                    </div>
+                  </div>
+                </Card>
+              ))}
+            </div>
+          )}
+        </div>
+      </MobileScreen>
+    );
+  }
+
+  if (doorSubPage === "search") {
     const filtered = eventTickets.filter(
       (t) =>
         t.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         t.customerPhone.includes(searchQuery) ||
-        t.code.toLowerCase().includes(searchQuery.toLowerCase())
+        t.code.toLowerCase().includes(searchQuery.toLowerCase()),
     );
     return (
       <MobileScreen
@@ -523,7 +618,7 @@ export function DoorStaffLayout({
                     className="min-h-[40px] px-4 text-xs shrink-0"
                     onClick={async () => {
                       const out = await onCheckInTicket(tk.id, activeEvent.id);
-                      hapticFeedback(out.status === 'success' ? 'success' : 'error');
+                      hapticFeedback(out.status === "success" ? "success" : "error");
                     }}
                   >
                     Check In
@@ -542,7 +637,7 @@ export function DoorStaffLayout({
     );
   }
 
-  if (doorSubPage === 'vip') {
+  if (doorSubPage === "vip") {
     return (
       <MobileScreen
         header={
@@ -582,7 +677,7 @@ export function DoorStaffLayout({
                       className="min-h-[40px] px-4 text-xs shrink-0"
                       onClick={async () => {
                         const out = await onCheckInTicket(tk.id, activeEvent.id);
-                        hapticFeedback(out.status === 'success' ? 'success' : 'error');
+                        hapticFeedback(out.status === "success" ? "success" : "error");
                       }}
                     >
                       Check In
@@ -613,24 +708,34 @@ export function DoorStaffLayout({
                 type="button"
                 onClick={() => {
                   stopCamera();
-                  setDoorSubPage('switcher');
+                  setDoorSubPage("switcher");
                 }}
                 className="min-h-[40px] px-3 rounded-xl bg-[#1B1E27] border border-white/[0.09] text-[12px] font-semibold flex items-center gap-1.5"
               >
                 Switch
                 <ChevronDown size={14} />
               </button>
-              <button
-                type="button"
-                aria-label="Crew chat"
-                onClick={() => {
-                  stopCamera();
-                  setDoorSubPage('chat');
-                }}
-                className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1B1E27] border border-white/[0.09] flex items-center justify-center text-[#C8CDD8]"
-              >
-                <MessageSquare size={18} />
-              </button>
+              {localChatEnabled ? (
+                <button
+                  type="button"
+                  aria-label="Crew chat"
+                  onClick={() => {
+                    stopCamera();
+                    setDoorSubPage("chat");
+                  }}
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1B1E27] border border-white/[0.09] flex items-center justify-center text-[#C8CDD8]"
+                >
+                  <MessageSquare size={18} />
+                </button>
+              ) : communicationsUrl ? (
+                <a
+                  href={communicationsUrl}
+                  aria-label="Open event chat in Covert OS"
+                  className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1B1E27] border border-white/[0.09] flex items-center justify-center text-[#C8CDD8]"
+                >
+                  <MessageSquare size={18} />
+                </a>
+              ) : null}
             </div>
           }
         />
@@ -645,12 +750,7 @@ export function DoorStaffLayout({
           <div className="relative h-[300px] md:h-[340px] lg:h-[360px] bg-[#13151B] rounded-3xl border border-white/[0.08] overflow-hidden flex items-center justify-center">
             {cameraActive ? (
               <div className="relative w-full h-full">
-                <video
-                  ref={videoRef}
-                  playsInline
-                  muted
-                  className="w-full h-full object-cover"
-                />
+                <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
                 <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
                   <div className="w-48 h-48 border-2 border-[#F5A524] rounded-2xl shadow-[0_0_0_9999px_rgba(7,8,11,0.5)]" />
                 </div>
@@ -674,7 +774,7 @@ export function DoorStaffLayout({
                   <p className="text-sm font-semibold text-[#C8CDD8]">Verifying Pass...</p>
                 </div>
               </div>
-            ) : scanResult?.status === 'success' ? (
+            ) : scanResult?.status === "success" ? (
               <motion.div
                 initial={{ scale: 0.92, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
@@ -697,11 +797,15 @@ export function DoorStaffLayout({
                     </p>
                   )}
                 </div>
-                <Button variant="secondary" className="w-full max-w-xs mx-auto" onClick={() => setScanResult(null)}>
+                <Button
+                  variant="secondary"
+                  className="w-full max-w-xs mx-auto"
+                  onClick={() => setScanResult(null)}
+                >
                   Scan Next Guest
                 </Button>
               </motion.div>
-            ) : scanResult?.status === 'error' ? (
+            ) : scanResult?.status === "error" ? (
               <motion.div
                 initial={{ scale: 0.92, opacity: 0 }}
                 animate={{ scale: 1, opacity: 1 }}
@@ -716,7 +820,11 @@ export function DoorStaffLayout({
                   </p>
                   <p className="text-[13px] text-[#C8CDD8] mt-1">{scanResult.subtitle}</p>
                 </div>
-                <Button variant="secondary" className="w-full max-w-xs mx-auto" onClick={() => setScanResult(null)}>
+                <Button
+                  variant="secondary"
+                  className="w-full max-w-xs mx-auto"
+                  onClick={() => setScanResult(null)}
+                >
                   Try Again
                 </Button>
               </motion.div>
@@ -732,7 +840,7 @@ export function DoorStaffLayout({
                 <div className="text-center space-y-1">
                   <p className="font-bold text-base text-[#F0F1F5]">Open Camera QR Scanner</p>
                   <p className="text-[12px] text-[#8C92A0]">
-                    {cameraError || 'Reads signed Covert Tickets pass codes live'}
+                    {cameraError || "Reads signed Covert Tickets pass codes live"}
                   </p>
                 </div>
                 <button
@@ -757,7 +865,7 @@ export function DoorStaffLayout({
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value.toUpperCase())}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter') validateAndCheckInCode(manualCode);
+                  if (e.key === "Enter") validateAndCheckInCode(manualCode);
                 }}
                 placeholder="e.g. CO-4R-8821"
                 className="co-input font-mono text-sm py-2.5 flex-1"
@@ -780,24 +888,44 @@ export function DoorStaffLayout({
             <Card>
               <p className="text-[12px] text-[#8C92A0]">Checked In</p>
               <p className="text-2xl font-bold text-[#F0F1F5] tabular-nums mt-1">
-                {activeEvent.checkedIn}{' '}
-                <span className="text-sm font-normal text-[#676C7A]">/ {activeEvent.ticketsSold}</span>
+                {activeEvent.checkedIn}{" "}
+                <span className="text-sm font-normal text-[#676C7A]">
+                  / {activeEvent.ticketsSold}
+                </span>
               </p>
             </Card>
             <Card>
               <p className="text-[12px] text-[#8C92A0]">VIP / Ringside</p>
               <p className="text-2xl font-bold text-[#F5A524] tabular-nums mt-1">
-                {vipTickets.filter((t) => t.checkedIn).length}{' '}
+                {vipTickets.filter((t) => t.checkedIn).length}{" "}
                 <span className="text-sm font-normal text-[#676C7A]">/ {vipTickets.length}</span>
               </p>
             </Card>
           </div>
 
           {/* Door Action Grid */}
+          {conflictTickets.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setDoorSubPage("conflicts")}
+              className="w-full rounded-xl border border-red-400/25 bg-red-400/[0.07] p-3 text-left flex items-center gap-3"
+            >
+              <XCircle size={19} className="shrink-0 text-red-400" />
+              <span className="flex-1">
+                <span className="block text-[13px] font-bold text-red-200">
+                  {conflictTickets.length} offline scan conflict
+                  {conflictTickets.length === 1 ? "" : "s"}
+                </span>
+                <span className="block text-[11px] text-[#A0A5B1]">
+                  Review before closing the door session.
+                </span>
+              </span>
+            </button>
+          )}
           <div className="grid grid-cols-4 gap-2">
             <Button
               variant="secondary"
-              onClick={() => setDoorSubPage('search')}
+              onClick={() => setDoorSubPage("search")}
               className="flex-col py-3 h-auto gap-1 text-[11px] px-2"
             >
               <Search size={17} />
@@ -805,7 +933,7 @@ export function DoorStaffLayout({
             </Button>
             <Button
               variant="secondary"
-              onClick={() => setDoorSubPage('vip')}
+              onClick={() => setDoorSubPage("vip")}
               className="flex-col py-3 h-auto gap-1 text-[11px] px-2"
             >
               <Star size={17} className="text-[#F5A524]" />
@@ -813,7 +941,7 @@ export function DoorStaffLayout({
             </Button>
             <Button
               variant="secondary"
-              onClick={() => setDoorSubPage('walkup')}
+              onClick={() => setDoorSubPage("walkup")}
               className="flex-col py-3 h-auto gap-1 text-[11px] px-2"
             >
               <UserPlus size={17} className="text-[#34D399]" />
@@ -821,7 +949,7 @@ export function DoorStaffLayout({
             </Button>
             <Button
               variant="secondary"
-              onClick={() => setDoorSubPage('history')}
+              onClick={() => setDoorSubPage("history")}
               className="flex-col py-3 h-auto gap-1 text-[11px] px-2"
             >
               <User size={17} />
@@ -835,7 +963,7 @@ export function DoorStaffLayout({
               <span className="text-[12px] font-semibold text-[#8C92A0]">Recent Check-Ins</span>
               <button
                 type="button"
-                onClick={() => setDoorSubPage('history')}
+                onClick={() => setDoorSubPage("history")}
                 className="text-[12px] font-semibold text-[#F5A524]"
               >
                 View All ({scannedTickets.length})
@@ -854,7 +982,7 @@ export function DoorStaffLayout({
                         {tk.customerName}
                       </p>
                       <p className="text-[11px] text-[#8C92A0] truncate tabular-nums">
-                        {tk.tierName} × {tk.quantity} · {tk.code} · {tk.checkedInAt || 'Just now'}
+                        {tk.tierName} × {tk.quantity} · {tk.code} · {tk.checkedInAt || "Just now"}
                       </p>
                     </div>
                     <button

@@ -1,10 +1,38 @@
-// @ts-nocheck -- ported prototype code; written for looser compiler settings than this project.
-export type UserRole = 'promoter' | 'customer' | 'door';
+export type UserRole = "promoter" | "customer" | "door";
 
-export type DataMode = 'mock' | 'supabase';
-export type PaymentProviderState = 'not_configured' | 'demo' | 'test' | 'live';
+export type DataMode = "mock" | "supabase";
+export type PaymentProviderState = "not_configured" | "demo" | "test" | "live";
 
-export type EventCategory = '4th Rope Wrestling' | 'Westside Gunn' | 'Afterparty' | 'Pop-Up';
+export type EventCategory = "4th Rope Wrestling" | "Westside Gunn" | "Afterparty" | "Pop-Up";
+
+export type TicketProductKind =
+  "admission" | "rsvp" | "table" | "deposit" | "comp" | "walk_up" | "addon" | "bundle";
+export type TicketProductVisibility = "public" | "code" | "staff" | "hidden";
+export type EntitlementKind =
+  | "admission"
+  | "early_entry"
+  | "skip_line"
+  | "meet_greet"
+  | "vip_area"
+  | "open_bar"
+  | "merchandise"
+  | "chair"
+  | "parking"
+  | "accessibility"
+  | "other";
+
+export interface TicketEntitlement {
+  code: string;
+  name: string;
+  kind: EntitlementKind;
+  quantity: number;
+}
+
+export interface ReservedUnit {
+  label: string;
+  partySize: number;
+  status?: "available" | "held" | "sold" | "blocked";
+}
 
 export interface TicketTier {
   id: string;
@@ -12,15 +40,68 @@ export interface TicketTier {
   price: number;
   quantity: number;
   sold: number;
+  inventoryPoolId?: string;
+  purchaseLimit?: number;
+  admissionCount?: number;
+  releaseName?: string;
+  releaseSequence?: number;
+  releaseStartAt?: string;
+  releaseEndAt?: string;
+  releaseLimit?: number;
+  kind?: TicketProductKind;
+  visibility?: TicketProductVisibility;
+  zone?: string;
+  description?: string;
+  accessibility?: boolean;
+  entitlements?: TicketEntitlement[];
+  accessCode?: string;
+  reservedUnits?: ReservedUnit[];
+}
+
+export interface OperationalStatus {
+  eventId: string;
+  pendingOutbox: number;
+  failedOutbox: number;
+  expiringHolds: number;
+  inventoryViolations: number;
+  scanConflicts: number;
+  webhookFailures: number;
+  providerMismatches: number;
+  unresolvedAlerts: number;
+}
+
+export interface CancellationRequest {
+  id: string;
+  orderId: string;
+  eventId: string;
+  reason: string;
+  status: "requested" | "approved" | "declined" | "cancelled";
+  createdAt: string;
+}
+
+export interface EventPolicy {
+  cancellation: string;
+  reschedule: string;
+  refund: string;
+  transfer: string;
+  reentry: string;
+  age: string;
+  accessibility: string;
+  feeTaxDisplay: string;
+  delivery: string;
 }
 
 export interface PromoCode {
   id: string;
   code: string;
-  discountType: 'percent' | 'fixed';
+  discountType: "percent" | "fixed";
   value: number;
   usageCount: number;
   maxUsage?: number;
+  codeKind?: "discount" | "access";
+  validFrom?: string;
+  validUntil?: string;
+  active?: boolean;
 }
 
 export interface Message {
@@ -42,7 +123,7 @@ export interface Event {
   venue: string;
   city: string;
   image: string;
-  status: 'Draft' | 'Live' | 'Ended';
+  status: "Draft" | "Live" | "Ended";
   ticketsSold: number;
   revenue: number;
   tiers: TicketTier[];
@@ -52,8 +133,13 @@ export interface Event {
   tableNotes?: string;
   promoCodes?: PromoCode[];
   isRSVPOnly?: boolean;
-  requiredFields?: ('email' | 'phone')[];
+  requiredFields?: ("email" | "phone")[];
   isTemplate?: boolean;
+  ticketingVersion?: number;
+  publicSlug?: string;
+  salesStartAt?: string;
+  salesEndAt?: string;
+  ticketingPolicy?: EventPolicy;
 }
 
 export interface TicketRecord {
@@ -76,8 +162,8 @@ export interface TicketRecord {
   orderId?: string;
   admissionNumber?: number;
   admissionCount?: number;
-  status?: 'valid' | 'revoked' | 'refunded';
-  syncStatus?: 'confirmed' | 'offline-pending' | 'conflict';
+  status?: "valid" | "revoked" | "refunded";
+  syncStatus?: "confirmed" | "offline-pending" | "conflict";
 }
 
 export interface OrderLineItem {
@@ -97,9 +183,9 @@ export interface Order {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
-  status: 'confirmed' | 'cancelled' | 'refunded';
-  paymentStatus: 'free' | 'demo-paid' | 'pending' | 'failed' | 'refunded';
-  channel: 'online' | 'door' | 'comp';
+  status: "confirmed" | "cancelled" | "refunded";
+  paymentStatus: "free" | "paid" | "demo-paid" | "pending" | "failed" | "refunded";
+  channel: "online" | "door" | "comp";
   subtotal: number;
   discount: number;
   serviceFee: number;
@@ -122,7 +208,7 @@ export interface ScanEvent {
   id: string;
   eventId: string;
   ticketId: string;
-  action: 'check-in' | 'reversal' | 'conflict';
+  action: "check-in" | "reversal" | "conflict";
   deviceId: string;
   timestamp: string;
   offline: boolean;
@@ -131,14 +217,31 @@ export interface ScanEvent {
 export interface ProviderState {
   dataMode: DataMode;
   payment: PaymentProviderState;
-  email: 'mock' | 'resend';
-  sms: 'mock' | 'twilio';
+  email: "mock" | "resend";
+  sms: "mock" | "twilio";
   offline: boolean;
+}
+
+export interface ScannerDevice {
+  id: string;
+  userId: string;
+  name: string;
+  status: "active" | "revoked";
+  lastSeenAt?: string;
+  revokedAt?: string;
+  createdAt: string;
+}
+
+export interface ScannerAssignment {
+  eventId: string;
+  userId: string;
+  validFrom?: string;
+  validUntil?: string;
 }
 
 export interface CustomerCommsEntry {
   id: string;
-  channel: 'sms' | 'email';
+  channel: "sms" | "email";
   subject?: string;
   message: string;
   sentAt: string;
@@ -161,13 +264,13 @@ export interface Customer {
   commsLog?: CustomerCommsEntry[];
   staffNotes?: string;
   tableNumber?: string;
-  lifecycleStage?: 'Lead' | 'Ticket Buyer' | 'Repeat Fan' | 'VIP';
+  lifecycleStage?: "Lead" | "Ticket Buyer" | "Repeat Fan" | "VIP";
 }
 
 export interface Campaign {
   id: string;
   name: string;
-  channel: 'sms' | 'email' | 'both';
+  channel: "sms" | "email" | "both";
   segment: string;
   subject?: string;
   message: string;
@@ -175,7 +278,7 @@ export interface Campaign {
   sentAt: string;
   deliveryRate: string;
   engagementRate: string;
-  status: 'Sent' | 'Scheduled';
+  status: "Sent" | "Scheduled";
   scheduledFor?: string;
 }
 
@@ -184,7 +287,7 @@ export interface AutomationRule {
   name: string;
   trigger: string;
   delayLabel?: string;
-  channel: 'sms' | 'email' | 'both';
+  channel: "sms" | "email" | "both";
   enabled: boolean;
   sentCount: number;
   template: string;
@@ -195,7 +298,7 @@ export interface Payout {
   date: string;
   amount: number;
   method: string;
-  status: 'Pending' | 'Paid';
+  status: "Pending" | "Paid";
 }
 
 export interface CrewMember {
@@ -226,13 +329,13 @@ export interface Notification {
   message: string;
   timestamp: string;
   isRead: boolean;
-  type: 'alert' | 'info' | 'success';
+  type: "alert" | "info" | "success";
 }
 
 export interface Conversation {
   id: string;
   name: string;
-  type: 'group' | 'dm';
+  type: "group" | "dm";
   lastMessage?: string;
   timestamp?: string;
   unreadCount: number;

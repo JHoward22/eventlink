@@ -1,8 +1,8 @@
-// @ts-nocheck -- ported prototype code; written for looser compiler settings than this project.
 import type {
   AuditEvent,
   AutomationRule,
   Campaign,
+  CancellationRequest,
   Conversation,
   CrewMember,
   Customer,
@@ -11,13 +11,21 @@ import type {
   Message,
   Notification,
   Order,
+  OperationalStatus,
   Payout,
   ProviderState,
   ScanEvent,
+  ScannerDevice,
+  ScannerAssignment,
   SecurityConfig,
-  TicketRecord
-} from '../types';
-import type { CheckoutInput, DirectMessageInput, ScanInput, VipInquiryInput } from '../domain/contracts';
+  TicketRecord,
+} from "../types";
+import type {
+  CheckoutInput,
+  DirectMessageInput,
+  ScanInput,
+  VipInquiryInput,
+} from "../domain/contracts";
 
 export interface TicketingSnapshot {
   version: number;
@@ -34,6 +42,10 @@ export interface TicketingSnapshot {
   notifications: Notification[];
   auditEvents: AuditEvent[];
   scanEvents: ScanEvent[];
+  scannerDevices: ScannerDevice[];
+  scannerAssignments: ScannerAssignment[];
+  operationalStatus: OperationalStatus[];
+  cancellationRequests: CancellationRequest[];
   ghlConfig: GHLConfig;
   securityConfig: SecurityConfig;
   providerState: ProviderState;
@@ -47,7 +59,7 @@ export interface CheckoutResult {
 }
 
 export interface ScanOutcome {
-  status: 'success' | 'error';
+  status: "success" | "error";
   title: string;
   subtitle: string;
   ticket?: TicketRecord;
@@ -55,19 +67,50 @@ export interface ScanOutcome {
 }
 
 export interface TicketingService {
-  readonly mode: 'mock' | 'supabase';
+  readonly mode: "mock" | "supabase";
   bootstrap(): Promise<TicketingSnapshot>;
+  refreshEventData(): Promise<TicketingSnapshot>;
+  subscribeEventSignals(eventIds: string[], onSignal: (eventId: string) => void): () => void;
   resetDemo(): Promise<TicketingSnapshot>;
   createEvent(event: Event): Promise<TicketingSnapshot>;
   updateEvent(event: Event): Promise<TicketingSnapshot>;
   deleteEvent(id: string): Promise<TicketingSnapshot>;
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
+  unlockEvent(eventId: string, accessCode: string): Promise<TicketingSnapshot>;
+  claimOrder(token: string): Promise<TicketingSnapshot>;
+  requestCancellation(input: {
+    orderId: string;
+    reason: string;
+  }): Promise<{ snapshot: TicketingSnapshot; requestId: string }>;
+  resolveCancellation(input: {
+    requestId: string;
+    approve: boolean;
+    note?: string;
+  }): Promise<TicketingSnapshot>;
+  requestRefund(input: {
+    orderId: string;
+    amount: number;
+    reason: string;
+  }): Promise<{ snapshot: TicketingSnapshot; refundId: string }>;
   submitVipInquiry(input: VipInquiryInput): Promise<TicketingSnapshot>;
   scan(input: ScanInput): Promise<{ snapshot: TicketingSnapshot; outcome: ScanOutcome }>;
-  reconcileOfflineScans(): Promise<{ snapshot: TicketingSnapshot; confirmed: number; conflicts: number }>;
+  reconcileOfflineScans(): Promise<{
+    snapshot: TicketingSnapshot;
+    confirmed: number;
+    conflicts: number;
+  }>;
   reverseCheckIn(ticketId: string): Promise<TicketingSnapshot>;
+  revokeScannerDevice(deviceId: string): Promise<TicketingSnapshot>;
+  setScannerAssignment(input: {
+    eventId: string;
+    userId: string;
+    active: boolean;
+    validFrom?: string;
+    validUntil?: string;
+  }): Promise<TicketingSnapshot>;
   issueWalkUp(input: {
     eventId: string;
+    productId: string;
     customerName: string;
     customerPhone: string;
     tierName: string;
@@ -80,18 +123,18 @@ export interface TicketingService {
   messageCustomer(customerId: string, message: DirectMessageInput): Promise<TicketingSnapshot>;
   bulkCustomers(input: {
     customerIds: string[];
-    action: 'add-tag' | 'sync-ghl' | 'set-stage';
+    action: "add-tag" | "sync-ghl" | "set-stage";
     tag?: string;
-    lifecycleStage?: Customer['lifecycleStage'];
+    lifecycleStage?: Customer["lifecycleStage"];
   }): Promise<TicketingSnapshot>;
   createCampaign(campaign: Campaign): Promise<TicketingSnapshot>;
   dispatchCampaign(id: string): Promise<TicketingSnapshot>;
   deleteCampaign(id: string): Promise<TicketingSnapshot>;
   toggleAutomation(id: string): Promise<TicketingSnapshot>;
   updateAutomation(id: string, patch: Partial<AutomationRule>): Promise<TicketingSnapshot>;
-  createAutomation(rule: Omit<AutomationRule, 'id' | 'sentCount'>): Promise<TicketingSnapshot>;
+  createAutomation(rule: Omit<AutomationRule, "id" | "sentCount">): Promise<TicketingSnapshot>;
   deleteAutomation(id: string): Promise<TicketingSnapshot>;
-  initiatePayout(method: 'Standard' | 'Instant'): Promise<TicketingSnapshot>;
+  initiatePayout(method: "Standard" | "Instant"): Promise<TicketingSnapshot>;
   addCrew(member: { name: string; role: string; phone: string }): Promise<TicketingSnapshot>;
   removeCrew(id: string): Promise<TicketingSnapshot>;
   markNotificationsRead(): Promise<TicketingSnapshot>;
@@ -100,4 +143,3 @@ export interface TicketingService {
   updateGhlConfig(config: Partial<GHLConfig>): Promise<TicketingSnapshot>;
   syncContacts(): Promise<TicketingSnapshot>;
 }
-
