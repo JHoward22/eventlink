@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { CheckCircle2, Database, LogOut, ScanLine, Store, Tickets, RotateCcw } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
   AutomationRule,
@@ -89,10 +89,8 @@ export default function App() {
   const [activeTab, setActiveTabState] = useState<string>(initialRoute.tab);
   const [initialEventId, setInitialEventId] = useState<string | null>(initialRoute.eventId);
   const [setupEventId, setSetupEventId] = useState<string | null>(initialRoute.setupEventId);
-  const isDirectPublicEvent = Boolean(initialEventId);
   const isFanPreview =
     role === "customer" && new URLSearchParams(window.location.search).get("preview") === "staff";
-  const showStaffSurfaceBar = !isDirectPublicEvent && (role !== "customer" || isFanPreview);
   const [isHydrated, setIsHydrated] = useState(false);
   const [authReady, setAuthReady] = useState(service.mode === "mock");
   const [authUser, setAuthUser] = useState<User | null>(null);
@@ -538,91 +536,6 @@ export default function App() {
   return (
     <div className="min-h-dvh w-full bg-background text-foreground flex flex-col">
       <div className="w-full h-dvh bg-background flex flex-col overflow-hidden relative">
-        {/* Staff surface preview bar. Public storefront and event links stay consumer-only. */}
-        {showStaffSurfaceBar && (
-          <div className="co-surface-bar min-h-[58px] shrink-0 px-3 md:px-5 lg:px-6 py-2 flex items-center justify-between gap-3 z-40">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-primary/30 bg-primary/10 text-[15px] font-black text-primary">
-                C
-              </div>
-              <div className="min-w-0">
-                <p className="text-[13px] md:text-[14px] font-bold text-foreground whitespace-nowrap">
-                  Covert Tickets
-                </p>
-                <span className="hidden sm:flex items-center gap-1.5 text-[10px] font-semibold text-muted-foreground whitespace-nowrap">
-                  <Database size={12} aria-hidden="true" />
-                  {providerState.dataMode === "mock" ? "Preview workspace" : "Shared Supabase"}
-                </span>
-              </div>
-            </div>
-            <nav
-              className="flex min-w-0 flex-1 items-center justify-center gap-1 overflow-x-auto no-scrollbar"
-              aria-label="Preview product surfaces"
-            >
-              {(
-                [
-                  {
-                    id: "promoter",
-                    label: "Operations",
-                    shortLabel: "Ops",
-                    href: "/app",
-                    icon: Tickets,
-                  },
-                  {
-                    id: "customer",
-                    label: "Fan Store",
-                    shortLabel: "Fans",
-                    href: "/tickets?preview=staff",
-                    icon: Store,
-                  },
-                  {
-                    id: "door",
-                    label: "Door Scanner",
-                    shortLabel: "Scanner",
-                    href: "/scan?preview=staff",
-                    icon: ScanLine,
-                  },
-                ] as const
-              ).map((surface) => {
-                const Icon = surface.icon;
-                return (
-                  <a
-                    key={surface.id}
-                    href={surface.href}
-                    className={`co-surface-link ${role === surface.id ? "is-active" : ""}`}
-                  >
-                    <Icon size={14} aria-hidden="true" />
-                    <span className="sm:hidden">{surface.shortLabel}</span>
-                    <span className="hidden sm:inline">{surface.label}</span>
-                  </a>
-                );
-              })}
-            </nav>
-            <div className="flex shrink-0 items-center gap-1.5">
-              {service.mode === "mock" && (
-                <button
-                  type="button"
-                  aria-label="Reset preview data"
-                  onClick={handleResetDemo}
-                  className="hidden lg:flex min-h-9 items-center gap-1.5 px-3 rounded-lg border border-border text-[12px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
-                >
-                  <RotateCcw size={13} aria-hidden="true" /> Reset
-                </button>
-              )}
-              {service.mode === "supabase" && authUser && (
-                <button
-                  type="button"
-                  aria-label="Sign out"
-                  onClick={() => void requireSupabase().auth.signOut()}
-                  className="grid h-9 w-9 place-items-center rounded-lg border border-border text-muted-foreground hover:text-foreground"
-                >
-                  <LogOut size={14} />
-                </button>
-              )}
-            </div>
-          </div>
-        )}
-
         {/* Active Role Experience */}
         {role === "promoter" &&
         setupEventId &&
@@ -729,8 +642,27 @@ export default function App() {
             onSendMessage={handleSendMessage}
             localChatEnabled={service.mode === "mock"}
             covertOsBaseUrl={covertOsBaseUrl || undefined}
+            loadError={loadError}
             onExitDoorMode={() => requestRoleChange("promoter")}
           />
+        )}
+
+        {loadError && role !== "door" && (
+          <div className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-xl items-start gap-3 rounded-2xl border border-red-400/25 bg-[#24191a] p-4 shadow-2xl md:bottom-6">
+            <div className="min-w-0 flex-1">
+              <p className="text-[15px] font-bold text-red-100">
+                Shared ticketing data is unavailable
+              </p>
+              <p className="mt-1 break-words text-[13px] leading-5 text-red-200/75">{loadError}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="min-h-10 rounded-xl border border-red-300/20 px-3 text-[13px] font-semibold text-red-100"
+            >
+              Retry
+            </button>
+          </div>
         )}
 
         {/* Global Toast */}

@@ -419,6 +419,27 @@ export class SupabaseTicketingService implements TicketingService {
       ),
     });
     const rows = z.array(rowSchema).parse(response.data || []);
+    const ticketIds = rows.flatMap((row) => row.ticketing_tickets.map((ticket) => ticket.id));
+    const scanState = new Map<string, { checkedIn: boolean; occurredAt?: string }>();
+    if (ticketIds.length) {
+      const scans = await requireSupabase()
+        .from("ticketing_scan_events")
+        .select("ticket_id,result,occurred_at")
+        .in("ticket_id", ticketIds)
+        .in("result", ["accepted", "reversed"])
+        .order("occurred_at", { ascending: false });
+      if (scans.error) throw scans.error;
+      z.array(z.object({ ticket_id: z.string(), result: z.string(), occurred_at: z.string() }))
+        .parse(scans.data || [])
+        .forEach((scan) => {
+          if (!scanState.has(scan.ticket_id)) {
+            scanState.set(scan.ticket_id, {
+              checkedIn: scan.result === "accepted",
+              ...(scan.result === "accepted" ? { occurredAt: scan.occurred_at } : {}),
+            });
+          }
+        });
+    }
     const tickets: TicketRecord[] = [];
     const orders = rows.map((row) => {
       const event = events.find((item) => item.id === row.event_id);
@@ -428,6 +449,7 @@ export class SupabaseTicketingService implements TicketingService {
       const itemById = new Map(row.ticketing_order_items.map((item) => [item.id, item]));
       row.ticketing_tickets.forEach((ticket) => {
         const item = itemById.get(ticket.order_item_id);
+        const state = scanState.get(ticket.id);
         tickets.push({
           id: ticket.id,
           code: ticket.id,
@@ -441,7 +463,8 @@ export class SupabaseTicketingService implements TicketingService {
           customerPhone: phone,
           customerEmail: email,
           purchasedAt: ticket.issued_at,
-          checkedIn: false,
+          checkedIn: state?.checkedIn || false,
+          ...(state?.occurredAt ? { checkedInAt: state.occurredAt } : {}),
           orderId: row.id,
           admissionNumber: ticket.admission_number,
           status:
@@ -613,14 +636,76 @@ export class SupabaseTicketingService implements TicketingService {
   async claimOrder(token: string): Promise<TicketingSnapshot> {
     const client = requireSupabase();
     const { data: sessionData } = await client.auth.getSession();
-    if (!sessionData.session) throw new Error("Sign in before claiming a guest purchase.");
     const response = await client.functions.invoke("ticketing-retrieve", {
-      body: { token, claim: true },
+      body: { token, claim: Boolean(sessionData.session) },
     });
     if (response.error) throw response.error;
-    retrievedOrderSchema.parse(response.data);
-    const commerce = await this.queryOrders(this.snapshot.events);
-    this.snapshot = { ...this.snapshot, ...commerce };
+    const payload = retrievedOrderSchema.parse(response.data);
+    if (sessionData.session) {
+      const commerce = await this.queryOrders(this.snapshot.events);
+      this.snapshot = { ...this.snapshot, ...commerce };
+      return this.snapshot;
+    }
+
+    const event = this.snapshot.events.find((item) => item.id === payload.order.eventId);
+    const purchaser = payload.order.purchaser;
+    const guestTickets: TicketRecord[] = payload.tickets.map((ticket) => ({
+      id: ticket.id,
+      code: ticket.credential || ticket.id,
+      ...(ticket.credential ? { qrPayload: ticket.credential } : {}),
+      ...(ticket.appleWalletUrl ? { appleWalletUrl: ticket.appleWalletUrl } : {}),
+      ...(ticket.googleWalletUrl ? { googleWalletUrl: ticket.googleWalletUrl } : {}),
+      eventId: ticket.eventId,
+      eventName: event?.name || "Event",
+      tierName: "Admission",
+      quantity: 1,
+      pricePaid: payload.order.totalMinor / Math.max(payload.tickets.length, 1) / 100,
+      customerId: "",
+      customerName: ticket.attendeeName || String(purchaser["name"] || "Guest"),
+      customerPhone: String(purchaser["phone"] || ""),
+      customerEmail: String(purchaser["email"] || ""),
+      purchasedAt: ticket.issuedAt,
+      checkedIn: false,
+      orderId: payload.order.id,
+      admissionNumber: ticket.admissionNumber,
+      status:
+        ticket.status === "valid" ? "valid" : ticket.status === "refunded" ? "refunded" : "revoked",
+      syncStatus: "confirmed",
+    }));
+    const guestOrder: Order = {
+      id: payload.order.id,
+      eventId: payload.order.eventId,
+      eventName: event?.name || "Event",
+      customerId: "",
+      customerName: String(purchaser["name"] || "Guest"),
+      customerEmail: String(purchaser["email"] || ""),
+      customerPhone: String(purchaser["phone"] || ""),
+      status:
+        payload.order.status === "cancelled"
+          ? "cancelled"
+          : payload.order.status === "refunded"
+            ? "refunded"
+            : "confirmed",
+      paymentStatus: payload.order.totalMinor > 0 ? "paid" : "free",
+      channel: "online",
+      subtotal: payload.order.totalMinor / 100,
+      discount: 0,
+      serviceFee: 0,
+      total: payload.order.totalMinor / 100,
+      createdAt: payload.order.createdAt,
+      lineItems: [],
+      ticketIds: guestTickets.map((ticket) => ticket.id),
+    };
+    this.snapshot = {
+      ...this.snapshot,
+      orders: [guestOrder, ...this.snapshot.orders.filter((order) => order.id !== guestOrder.id)],
+      tickets: [
+        ...guestTickets,
+        ...this.snapshot.tickets.filter(
+          (ticket) => !guestTickets.some((guestTicket) => guestTicket.id === ticket.id),
+        ),
+      ],
+    };
     return this.snapshot;
   }
 
@@ -851,7 +936,9 @@ export class SupabaseTicketingService implements TicketingService {
     const tickets: TicketRecord[] = payload.tickets.map((ticket) => ({
       id: ticket.id,
       code: ticket.credential || ticket.id,
-      qrPayload: ticket.credential,
+      ...(ticket.credential ? { qrPayload: ticket.credential } : {}),
+      ...(ticket.appleWalletUrl ? { appleWalletUrl: ticket.appleWalletUrl } : {}),
+      ...(ticket.googleWalletUrl ? { googleWalletUrl: ticket.googleWalletUrl } : {}),
       eventId: ticket.eventId,
       eventName: event.name,
       tierName: tier.name,

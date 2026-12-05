@@ -3,6 +3,8 @@ import {
   Activity,
   CircleDollarSign,
   Database,
+  Download,
+  FileText,
   Inbox,
   Mail,
   RefreshCcw,
@@ -497,6 +499,380 @@ export function InboxView({
 }
 
 export function ReportsView({
+  events,
+  orders,
+  tickets,
+  auditEvents,
+  bottomNav,
+}: {
+  events: Event[];
+  orders: Order[];
+  tickets: TicketRecord[];
+  auditEvents: AuditEvent[];
+  bottomNav: React.ReactNode;
+}) {
+  const [eventFilter, setEventFilter] = useState("all");
+  const [exporting, setExporting] = useState<"csv" | "pdf" | null>(null);
+  const shownEvents = events.filter(
+    (event) => !event.isTemplate && (eventFilter === "all" || event.id === eventFilter),
+  );
+  const shownOrders = orders.filter(
+    (order) => eventFilter === "all" || order.eventId === eventFilter,
+  );
+  const shownTickets = tickets.filter(
+    (ticket) => eventFilter === "all" || ticket.eventId === eventFilter,
+  );
+  const confirmedOrders = shownOrders.filter(
+    (order) => order.status === "confirmed" && order.paymentStatus !== "failed",
+  );
+  const issued = shownTickets.filter(
+    (ticket) => ticket.status !== "revoked" && ticket.status !== "refunded",
+  ).length;
+  const checkedIn = shownTickets.filter((ticket) => ticket.checkedIn).length;
+  const gross = confirmedOrders.reduce((sum, order) => sum + order.total, 0);
+  const refunds = shownOrders
+    .filter((order) => order.status === "refunded" || order.paymentStatus === "refunded")
+    .reduce((sum, order) => sum + order.total, 0);
+  const discounts = confirmedOrders.reduce((sum, order) => sum + order.discount, 0);
+  const fees = confirmedOrders.reduce((sum, order) => sum + order.serviceFee, 0);
+  const averageOrder = confirmedOrders.length ? gross / confirmedOrders.length : 0;
+  const reportEvents = shownEvents.map((event) => {
+    const eventOrders = shownOrders.filter((order) => order.eventId === event.id);
+    const eventTickets = shownTickets.filter((ticket) => ticket.eventId === event.id);
+    const capacity = event.tiers.reduce((sum, tier) => sum + tier.quantity, 0);
+    const eventIssued = eventTickets.filter(
+      (ticket) => ticket.status !== "revoked" && ticket.status !== "refunded",
+    ).length;
+    const eventCheckedIn = eventTickets.filter((ticket) => ticket.checkedIn).length;
+    const eventGross = eventOrders
+      .filter((order) => order.status === "confirmed" && order.paymentStatus !== "failed")
+      .reduce((sum, order) => sum + order.total, 0);
+    return {
+      event,
+      capacity,
+      orders: eventOrders.length,
+      issued: eventIssued,
+      checkedIn: eventCheckedIn,
+      gross: eventGross,
+      fill: capacity ? Math.round((event.ticketsSold / capacity) * 100) : 0,
+      attendance: eventIssued ? Math.round((eventCheckedIn / eventIssued) * 100) : 0,
+    };
+  });
+  const channelRows = (["online", "door", "comp"] as const).map((channel) => {
+    const channelOrders = shownOrders.filter((order) => order.channel === channel);
+    return {
+      channel,
+      orders: channelOrders.length,
+      tickets: channelOrders.reduce((sum, order) => sum + order.ticketIds.length, 0),
+      revenue: channelOrders.reduce((sum, order) => sum + order.total, 0),
+    };
+  });
+  const filename = `covert-ticket-report-${eventFilter === "all" ? "all-events" : eventFilter}-${new Date().toISOString().slice(0, 10)}`;
+
+  const exportCsv = () => {
+    setExporting("csv");
+    const escape = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
+    const rows: unknown[][] = [
+      [
+        "Order ID",
+        "Event ID",
+        "Event",
+        "Created",
+        "Purchaser",
+        "Email",
+        "Phone",
+        "Order status",
+        "Payment status",
+        "Channel",
+        "Products",
+        "Ticket count",
+        "Subtotal",
+        "Discount",
+        "Fees and tax",
+        "Total",
+      ],
+      ...shownOrders.map((order) => [
+        order.id,
+        order.eventId,
+        order.eventName,
+        order.createdAt,
+        order.customerName,
+        order.customerEmail,
+        order.customerPhone,
+        order.status,
+        order.paymentStatus,
+        order.channel,
+        order.lineItems.map((item) => `${item.tierName} x${item.quantity}`).join("; "),
+        order.ticketIds.length,
+        order.subtotal.toFixed(2),
+        order.discount.toFixed(2),
+        order.serviceFee.toFixed(2),
+        order.total.toFixed(2),
+      ]),
+    ];
+    const csv = rows.map((row) => row.map(escape).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${filename}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+    setExporting(null);
+  };
+
+  const exportPdf = async () => {
+    setExporting("pdf");
+    try {
+      const [{ jsPDF }, { autoTable }] = await Promise.all([
+        import("jspdf"),
+        import("jspdf-autotable"),
+      ]);
+      const doc = new jsPDF({ unit: "pt", format: "letter" });
+      const tableDoc = doc as typeof doc & { lastAutoTable: { finalY: number } };
+      doc.setFillColor(25, 25, 27);
+      doc.rect(0, 0, 612, 792, "F");
+      doc.setTextColor(245, 165, 36);
+      doc.setFontSize(11);
+      doc.text("COVERT TICKETS", 44, 48);
+      doc.setTextColor(245, 245, 243);
+      doc.setFontSize(23);
+      doc.text("Sales & Attendance Report", 44, 78);
+      doc.setTextColor(170, 170, 176);
+      doc.setFontSize(9);
+      doc.text(
+        `${new Date().toLocaleString()} · ${eventFilter === "all" ? "All events" : shownEvents[0]?.name || eventFilter}`,
+        44,
+        98,
+      );
+      const darkStyles = {
+        fillColor: [35, 35, 38] as [number, number, number],
+        textColor: [245, 245, 243] as [number, number, number],
+        lineColor: [66, 66, 70] as [number, number, number],
+        fontSize: 8,
+      };
+      autoTable(doc, {
+        startY: 122,
+        head: [["Gross", "Refunded", "Orders", "Average", "Issued", "Checked in"]],
+        body: [
+          [
+            money(gross),
+            money(refunds),
+            confirmedOrders.length,
+            money(averageOrder),
+            issued,
+            checkedIn,
+          ],
+        ],
+        theme: "grid",
+        styles: darkStyles,
+        headStyles: { fillColor: [245, 165, 36], textColor: [22, 15, 2] },
+      });
+      autoTable(doc, {
+        startY: tableDoc.lastAutoTable.finalY + 22,
+        head: [["Event", "Date", "Capacity", "Sold", "Checked", "Fill", "Attendance", "Gross"]],
+        body: reportEvents.map((row) => [
+          row.event.name,
+          row.event.date,
+          row.capacity,
+          row.event.ticketsSold,
+          row.checkedIn,
+          `${row.fill}%`,
+          `${row.attendance}%`,
+          money(row.gross),
+        ]),
+        theme: "grid",
+        styles: darkStyles,
+        headStyles: { fillColor: [54, 54, 58], textColor: [245, 165, 36] },
+      });
+      autoTable(doc, {
+        startY: tableDoc.lastAutoTable.finalY + 22,
+        head: [["Order", "Event", "Purchaser", "Channel", "Status", "Tickets", "Total"]],
+        body: shownOrders.map((order) => [
+          order.id,
+          order.eventName,
+          order.customerName,
+          order.channel,
+          `${order.status} / ${order.paymentStatus}`,
+          order.ticketIds.length,
+          money(order.total),
+        ]),
+        theme: "grid",
+        styles: { fontSize: 7.5 },
+        headStyles: { fillColor: [54, 54, 58], textColor: [245, 165, 36] },
+      });
+      doc.save(`${filename}.pdf`);
+    } finally {
+      setExporting(null);
+    }
+  };
+
+  return (
+    <MobileScreen
+      header={
+        <MobileHeader
+          title="Reports"
+          subtitle="Sales, attendance, channels, and operational activity"
+          rightAction={
+            <div className="flex items-center gap-2">
+              <Button variant="secondary" disabled={Boolean(exporting)} onClick={exportCsv}>
+                <Download size={16} /> CSV
+              </Button>
+              <Button
+                variant="primary"
+                disabled={Boolean(exporting)}
+                onClick={() => void exportPdf()}
+              >
+                <FileText size={16} /> PDF
+              </Button>
+            </div>
+          }
+        />
+      }
+      bottomBar={bottomNav}
+    >
+      <div className="space-y-5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[16px] font-bold">Reporting scope</p>
+            <p className="text-[14px] text-muted-foreground">
+              The on-screen report and both exports use this event filter.
+            </p>
+          </div>
+          <select
+            className="co-input min-h-11 sm:max-w-xs"
+            value={eventFilter}
+            onChange={(event) => setEventFilter(event.target.value)}
+            aria-label="Report event"
+          >
+            <option value="all">All events</option>
+            {events
+              .filter((event) => !event.isTemplate)
+              .map((event) => (
+                <option key={event.id} value={event.id}>
+                  {event.name}
+                </option>
+              ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-8">
+          <Metric label="Gross sales" value={money(gross)} icon={CircleDollarSign} />
+          <Metric label="Refunded" value={money(refunds)} icon={RefreshCcw} />
+          <Metric label="Discounts" value={money(discounts)} icon={ShoppingBag} />
+          <Metric label="Fees & tax" value={money(fees)} icon={CircleDollarSign} />
+          <Metric label="Orders" value={String(confirmedOrders.length)} icon={ShoppingBag} />
+          <Metric label="Avg. order" value={money(averageOrder)} icon={Activity} />
+          <Metric label="Issued" value={String(issued)} icon={TicketCheck} />
+          <Metric
+            label="Attendance"
+            value={`${issued ? Math.round((checkedIn / issued) * 100) : 0}%`}
+            icon={Users}
+          />
+        </div>
+
+        <Card className="overflow-hidden !p-0">
+          <div className="border-b border-white/[0.07] px-5 py-4">
+            <h2 className="text-[17px] font-bold">Event performance</h2>
+            <p className="mt-1 text-[14px] text-muted-foreground">
+              Capacity, conversion, revenue, and door performance.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[860px] text-left">
+              <thead className="bg-white/[0.035] text-[13px] text-muted-foreground">
+                <tr>
+                  {[
+                    "Event",
+                    "Capacity",
+                    "Orders",
+                    "Sold",
+                    "Issued",
+                    "Checked in",
+                    "Fill",
+                    "Attendance",
+                    "Gross",
+                  ].map((label) => (
+                    <th key={label} className="px-4 py-3 font-semibold">
+                      {label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-white/[0.06] text-[14px]">
+                {reportEvents.map((row) => (
+                  <tr key={row.event.id}>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold">{row.event.name}</p>
+                      <p className="text-[12px] text-muted-foreground">
+                        {row.event.date} · {row.event.venue}
+                      </p>
+                    </td>
+                    <td className="px-4 py-3 tabular-nums">{row.capacity}</td>
+                    <td className="px-4 py-3 tabular-nums">{row.orders}</td>
+                    <td className="px-4 py-3 tabular-nums">{row.event.ticketsSold}</td>
+                    <td className="px-4 py-3 tabular-nums">{row.issued}</td>
+                    <td className="px-4 py-3 tabular-nums">{row.checkedIn}</td>
+                    <td className="px-4 py-3 tabular-nums">{row.fill}%</td>
+                    <td className="px-4 py-3 tabular-nums">{row.attendance}%</td>
+                    <td className="px-4 py-3 font-semibold tabular-nums">{money(row.gross)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+          <Card>
+            <h2 className="mb-4 text-[17px] font-bold">Sales channels</h2>
+            <div className="space-y-3">
+              {channelRows.map((row) => (
+                <div
+                  key={row.channel}
+                  className="flex items-center justify-between rounded-xl border border-white/[0.07] p-3"
+                >
+                  <div>
+                    <p className="text-[14px] font-semibold capitalize">{row.channel}</p>
+                    <p className="text-[12px] text-muted-foreground">
+                      {row.orders} orders · {row.tickets} tickets
+                    </p>
+                  </div>
+                  <p className="text-[15px] font-bold tabular-nums">{money(row.revenue)}</p>
+                </div>
+              ))}
+            </div>
+          </Card>
+          <Card>
+            <h2 className="mb-4 text-[17px] font-bold">Audit trail</h2>
+            <div className="max-h-[420px] space-y-3 overflow-y-auto">
+              {auditEvents.slice(0, 50).map((entry) => (
+                <div key={entry.id} className="border-b border-white/[0.06] pb-3 last:border-0">
+                  <div className="flex items-start gap-2">
+                    <ShieldCheck size={16} className="mt-0.5 shrink-0 text-primary" />
+                    <div>
+                      <p className="text-[14px] font-semibold">{entry.action}</p>
+                      <p className="text-[13px] text-muted-foreground">{entry.subject}</p>
+                      <p className="mt-1 text-[12px] text-[#777D8A]">
+                        {entry.actor} · {dateTime(entry.timestamp)}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {!auditEvents.length && (
+                <p className="py-8 text-center text-[14px] text-muted-foreground">
+                  No audit entries match this report yet.
+                </p>
+              )}
+            </div>
+          </Card>
+        </div>
+      </div>
+    </MobileScreen>
+  );
+}
+
+export function BasicReportsView({
   events,
   orders,
   tickets,

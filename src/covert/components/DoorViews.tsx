@@ -49,6 +49,7 @@ export function DoorStaffLayout({
   localChatEnabled = true,
   covertOsBaseUrl,
   onExitDoorMode,
+  loadError,
 }: {
   events: Event[];
   tickets: TicketRecord[];
@@ -71,6 +72,7 @@ export function DoorStaffLayout({
   localChatEnabled?: boolean;
   covertOsBaseUrl?: string;
   onExitDoorMode?: () => void;
+  loadError?: string | null;
 }) {
   const liveEvents = events.filter((e) => e.status !== "Draft" && !e.isTemplate);
   const [activeEventId, setActiveEventId] = useState(liveEvents[0]?.id || events[0]?.id || "");
@@ -105,11 +107,11 @@ export function DoorStaffLayout({
       ? `${covertOsBaseUrl}/events/${encodeURIComponent(activeEvent.id)}?tab=communications`
       : undefined;
   const selectedWalkUpTier =
-    activeEvent.tiers.find((tier) => tier.id === walkUpForm.productId) || activeEvent.tiers[0];
+    activeEvent?.tiers.find((tier) => tier.id === walkUpForm.productId) || activeEvent?.tiers[0];
   const walkUpAvailable = selectedWalkUpTier
     ? Math.max(0, selectedWalkUpTier.quantity - selectedWalkUpTier.sold)
     : 0;
-  const eventTickets = tickets.filter((t) => t.eventId === activeEvent.id);
+  const eventTickets = activeEvent ? tickets.filter((t) => t.eventId === activeEvent.id) : [];
   const scannedTickets = eventTickets.filter((t) => t.checkedIn);
   const conflictTickets = eventTickets.filter((t) => t.syncStatus === "conflict");
   const vipTickets = eventTickets.filter(
@@ -136,6 +138,44 @@ export function DoorStaffLayout({
       stopCamera();
     };
   }, []);
+
+  if (!activeEvent) {
+    return (
+      <MobileScreen
+        contentWidth="narrow"
+        header={
+          <MobileHeader
+            title="Door Scanner"
+            subtitle="Choose an assigned event to begin"
+            {...(onExitDoorMode ? { onBack: onExitDoorMode } : {})}
+          />
+        }
+      >
+        <div className="mx-auto flex min-h-[60vh] max-w-lg flex-col items-center justify-center text-center">
+          <div className="grid size-16 place-items-center rounded-2xl border border-primary/25 bg-primary/10 text-primary">
+            <Scan size={30} />
+          </div>
+          <h1 className="mt-5 text-[22px] font-bold tracking-[-0.02em] text-foreground">
+            No scanner event is available
+          </h1>
+          <p className="mt-2 max-w-md text-[15px] leading-6 text-muted-foreground">
+            {loadError ||
+              "This account has not been assigned to an event, or the shared ticketing catalog has no events yet."}
+          </p>
+          <div className="mt-6 flex flex-col gap-2 sm:flex-row">
+            <Button variant="primary" onClick={() => window.location.reload()}>
+              Retry
+            </Button>
+            {onExitDoorMode && (
+              <Button variant="secondary" onClick={onExitDoorMode}>
+                Back to ticket operations
+              </Button>
+            )}
+          </div>
+        </div>
+      </MobileScreen>
+    );
+  }
 
   const validateAndCheckInCode = async (codeRaw: string) => {
     const clean = codeRaw.trim();
@@ -296,6 +336,7 @@ export function DoorStaffLayout({
             }
             className="w-full md:w-auto md:min-w-[260px] md:ml-auto"
             onClick={async () => {
+              if (!selectedWalkUpTier) return;
               setWalkUpSaving(true);
               try {
                 const tk = await onIssueWalkUp({

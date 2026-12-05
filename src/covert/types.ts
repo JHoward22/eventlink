@@ -146,6 +146,8 @@ export interface TicketRecord {
   id: string;
   code: string;
   qrPayload?: string;
+  appleWalletUrl?: string;
+  googleWalletUrl?: string;
   eventId: string;
   eventName: string;
   tierName: string;

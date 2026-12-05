@@ -150,6 +150,8 @@ export const retrievedOrderSchema = z.object({
       attendeeName: z.string(),
       issuedAt: z.string(),
       credential: z.string().optional(),
+      appleWalletUrl: z.string().url().optional(),
+      googleWalletUrl: z.string().url().optional(),
     }),
   ),
 });

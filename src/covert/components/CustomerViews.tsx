@@ -7,6 +7,8 @@ import {
   CreditCard,
   Filter,
   House,
+  LogIn,
+  LogOut,
   MapPin,
   Search,
   Share2,
@@ -78,10 +80,9 @@ export function CustomerLayout({
   const [isCheckout, setIsCheckout] = useState(false);
   const [confirmedTicket, setConfirmedTicket] = useState<TicketRecord | null>(null);
   const [claimToken, setClaimToken] = useState("");
-  const [claimEmail, setClaimEmail] = useState("");
-  const [claimPassword, setClaimPassword] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
   const [claimError, setClaimError] = useState<string | null>(null);
+  const [retrievalStarted, setRetrievalStarted] = useState(false);
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
   const [cancelReason, setCancelReason] = useState("");
   const [cancelBusy, setCancelBusy] = useState(false);
@@ -92,7 +93,7 @@ export function CustomerLayout({
   const [filter, setFilter] = useState<"upcoming" | "past" | "tickets">("upcoming");
   const [categoryFilter, setCategoryFilter] = useState<string>("All");
   const [showFilters, setShowFilters] = useState(false);
-  const [fanNav, setFanNav] = useState<"home" | "search" | "tickets">("home");
+  const [fanNav, setFanNav] = useState<"home" | "tickets" | "profile">("home");
 
   useEffect(() => {
     if (initialEventId) {
@@ -105,11 +106,11 @@ export function CustomerLayout({
     ? events.find((e) => e.id === selectedEvent.id) || selectedEvent
     : null;
 
-  const claimGuestOrder = async () => {
+  const claimGuestOrder = async (providedToken?: string) => {
     setClaimBusy(true);
     setClaimError(null);
     try {
-      const raw = claimToken.trim();
+      const raw = (providedToken || claimToken).trim();
       let token = raw;
       try {
         const url = new URL(raw);
@@ -121,29 +122,28 @@ export function CustomerLayout({
       if (token.length < 32)
         throw new Error("Enter the complete retrieval link or token from your ticket email.");
 
-      const client = requireSupabase();
-      const { data } = await client.auth.getSession();
-      if (!data.session) {
-        if (!claimEmail.includes("@") || claimPassword.length < 8) {
-          throw new Error("Sign in with your fan account to claim this purchase.");
-        }
-        const signedIn = await client.auth.signInWithPassword({
-          email: claimEmail,
-          password: claimPassword,
-        });
-        if (signedIn.error) throw signedIn.error;
-      }
-
       await onClaimOrder(token);
       setClaimToken("");
-      setClaimPassword("");
-      showToast("Guest purchase added to My Passes.");
+      setFanNav("tickets");
+      setFilter("tickets");
+      showToast("Private ticket link loaded.");
     } catch (error) {
       setClaimError(error instanceof Error ? error.message : "Unable to claim this purchase.");
     } finally {
       setClaimBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (retrievalStarted || !window.location.pathname.startsWith("/passes")) return;
+    const token = new URLSearchParams(window.location.search).get("token") || "";
+    if (token.length < 32) return;
+    setRetrievalStarted(true);
+    setClaimToken(token);
+    setFanNav("tickets");
+    setFilter("tickets");
+    void claimGuestOrder(token);
+  }, [retrievalStarted]);
 
   if (confirmedTicket && activeSelectedEvent) {
     return (
@@ -249,15 +249,14 @@ export function CustomerLayout({
     setShowSearch(false);
   };
 
-  const openFanSearch = () => {
-    setFanNav("search");
-    setFilter("upcoming");
-    setShowSearch(true);
-  };
-
   const openFanTickets = () => {
     setFanNav("tickets");
     setFilter("tickets");
+    setShowSearch(false);
+  };
+
+  const openFanProfile = () => {
+    setFanNav("profile");
     setShowSearch(false);
   };
 
@@ -265,8 +264,8 @@ export function CustomerLayout({
     <nav className="fan-bottom-nav grid grid-cols-3 gap-1 md:hidden" aria-label="Fan navigation">
       {[
         { id: "home", label: "Home", icon: House, onClick: openFanHome },
-        { id: "search", label: "Search", icon: Search, onClick: openFanSearch },
         { id: "tickets", label: "Tickets", icon: Ticket, onClick: openFanTickets },
+        { id: "profile", label: "Profile", icon: User, onClick: openFanProfile },
       ].map((item) => {
         const Icon = item.icon;
         return (
@@ -274,7 +273,7 @@ export function CustomerLayout({
             key={item.id}
             type="button"
             onClick={item.onClick}
-            className={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-lg text-[11px] font-semibold transition-colors ${fanNav === item.id ? "is-active" : ""}`}
+            className={`flex min-h-[52px] flex-col items-center justify-center gap-1 rounded-lg text-[12px] font-semibold transition-colors ${fanNav === item.id ? "is-active" : ""}`}
           >
             <Icon size={20} />
             {item.label}
@@ -284,73 +283,92 @@ export function CustomerLayout({
     </nav>
   );
 
-  return (
-    <MobileScreen
-      header={
-        <header className="fan-header safe-top flex min-h-[68px] shrink-0 items-center justify-between gap-4 px-4 md:px-7 lg:px-10">
-          <button type="button" onClick={openFanHome} className="min-w-0 text-left">
-            <span className="block text-[17px] font-extrabold tracking-[-0.03em] text-white">
-              COVERT
-            </span>
-            <span className="block truncate text-[11px] font-semibold text-[#8f8f98]">
-              Events in {events[0]?.city || "your city"}
-            </span>
-          </button>
-          <nav
-            className="hidden items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1 md:flex"
-            aria-label="Fan desktop navigation"
+  const fanHeader = (
+    <header className="fan-header safe-top flex min-h-[68px] shrink-0 items-center justify-between gap-4 px-4 md:px-7 lg:px-10">
+      <button type="button" onClick={openFanHome} className="min-w-0 text-left">
+        <span className="block text-[17px] font-extrabold tracking-[-0.03em] text-white">
+          COVERT
+        </span>
+        <span className="block truncate text-[12px] font-medium text-[#9a9aa2]">
+          Events in {events[0]?.city || "your city"}
+        </span>
+      </button>
+      <nav
+        className="hidden items-center gap-1 rounded-xl border border-white/10 bg-white/[0.04] p-1 md:flex"
+        aria-label="Fan navigation"
+      >
+        {[
+          { id: "home", label: "Discover", onClick: openFanHome },
+          { id: "tickets", label: "My tickets", onClick: openFanTickets },
+          { id: "profile", label: "Profile", onClick: openFanProfile },
+        ].map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            onClick={item.onClick}
+            className={`min-h-9 rounded-lg px-3 text-[13px] font-semibold ${fanNav === item.id ? "bg-white/10 text-white" : "text-[#a0a0a7]"}`}
           >
-            <button
-              type="button"
-              onClick={openFanHome}
-              className={`min-h-9 rounded-lg px-3 text-[12px] font-semibold ${fanNav === "home" ? "bg-white/10 text-white" : "text-[#92929a]"}`}
-            >
-              Discover
-            </button>
-            <button
-              type="button"
-              onClick={openFanTickets}
-              className={`min-h-9 rounded-lg px-3 text-[12px] font-semibold ${fanNav === "tickets" ? "bg-white/10 text-white" : "text-[#92929a]"}`}
-            >
-              My tickets
-            </button>
-          </nav>
-          <div className="flex items-center gap-1.5">
-            {onSwitchToPromoter && (
-              <span className="hidden rounded-lg border border-[#F59E0B]/25 bg-[#F59E0B]/10 px-2.5 py-1.5 text-[10px] font-bold text-[#FBBF24] lg:inline-flex">
-                Staff preview
-              </span>
-            )}
-            <button
-              type="button"
-              aria-label="Search events"
-              onClick={openFanSearch}
-              className={`min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center transition-colors ${
-                showSearch
-                  ? "bg-[#F59E0B] text-[#160f02] border-[#F59E0B]"
-                  : "text-[#a0a0a7] border-white/10 hover:text-white"
-              }`}
-            >
-              <Search size={19} />
-            </button>
-            <button
-              type="button"
-              aria-label="Filter events"
-              onClick={() => setShowFilters(true)}
-              className={`min-w-[44px] min-h-[44px] rounded-full border flex items-center justify-center transition-colors ${
-                categoryFilter !== "All"
-                  ? "bg-[#F59E0B] text-[#160f02] border-[#F59E0B]"
-                  : "text-[#a0a0a7] border-white/10 hover:text-white"
-              }`}
-            >
-              <Filter size={19} />
-            </button>
-          </div>
-        </header>
-      }
-      bottomBar={fanBottomBar}
-      className="fan-surface"
-    >
+            {item.label}
+          </button>
+        ))}
+      </nav>
+      <div className="flex items-center gap-1.5">
+        {onSwitchToPromoter && (
+          <button
+            type="button"
+            onClick={onSwitchToPromoter}
+            className="hidden min-h-9 rounded-lg border border-[#F59E0B]/25 bg-[#F59E0B]/10 px-3 text-[12px] font-bold text-[#FBBF24] lg:inline-flex lg:items-center"
+          >
+            Ticket operations
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label="Search events"
+          onClick={() => {
+            setFanNav("home");
+            setFilter("upcoming");
+            setShowSearch((value) => !value);
+          }}
+          className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border transition-colors ${
+            showSearch
+              ? "border-[#F59E0B] bg-[#F59E0B] text-[#160f02]"
+              : "border-white/10 text-[#a0a0a7] hover:text-white"
+          }`}
+        >
+          <Search size={19} />
+        </button>
+        <button
+          type="button"
+          aria-label="Filter events"
+          onClick={() => setShowFilters(true)}
+          className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border transition-colors ${
+            categoryFilter !== "All"
+              ? "border-[#F59E0B] bg-[#F59E0B] text-[#160f02]"
+              : "border-white/10 text-[#a0a0a7] hover:text-white"
+          }`}
+        >
+          <Filter size={19} />
+        </button>
+      </div>
+    </header>
+  );
+
+  if (fanNav === "profile") {
+    return (
+      <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
+        <FanProfileView
+          userProfile={userProfile}
+          setUserProfile={setUserProfile}
+          onOpenTickets={openFanTickets}
+          showToast={showToast}
+        />
+      </MobileScreen>
+    );
+  }
+
+  return (
+    <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
       <div className="space-y-8">
         {filter !== "tickets" && filteredEvents[0] && (
           <button
@@ -451,10 +469,10 @@ export function CustomerLayout({
             {hasSupabaseConfig && (
               <Card className="space-y-3 border-[#F5A524]/25">
                 <div>
-                  <p className="font-bold text-[14px]">Recover a guest purchase</p>
-                  <p className="mt-1 text-[12px] text-[#8C92A0]">
-                    Sign in and paste the private retrieval link from your ticket email. The order
-                    will be permanently linked to this account.
+                  <p className="text-[16px] font-bold">Open tickets from a private link</p>
+                  <p className="mt-1 text-[14px] leading-5 text-[#9A9FAA]">
+                    Paste the secure link from your email or text. No account is required. If you
+                    are signed in, the purchase is also added to your profile.
                   </p>
                 </div>
                 {claimError && (
@@ -462,22 +480,6 @@ export function CustomerLayout({
                     {claimError}
                   </p>
                 )}
-                <input
-                  type="email"
-                  autoComplete="email"
-                  value={claimEmail}
-                  onChange={(event) => setClaimEmail(event.target.value)}
-                  placeholder="Fan account email"
-                  className="co-input"
-                />
-                <input
-                  type="password"
-                  autoComplete="current-password"
-                  value={claimPassword}
-                  onChange={(event) => setClaimPassword(event.target.value)}
-                  placeholder="Password (only needed if signed out)"
-                  className="co-input"
-                />
                 <div className="flex flex-col sm:flex-row gap-2">
                   <input
                     value={claimToken}
@@ -491,7 +493,7 @@ export function CustomerLayout({
                     onClick={() => void claimGuestOrder()}
                     className="sm:min-w-[150px]"
                   >
-                    {claimBusy ? "Claiming…" : "Claim Purchase"}
+                    {claimBusy ? "Opening…" : "Open tickets"}
                   </Button>
                 </div>
               </Card>
@@ -511,6 +513,7 @@ export function CustomerLayout({
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
                   {tickets.map((tk) => {
                     const evt = events.find((e) => e.id === tk.eventId) || events[0];
+                    if (!evt) return null;
                     return (
                       <Card
                         key={tk.id}
@@ -731,6 +734,266 @@ export function CustomerLayout({
         )}
       </AnimatePresence>
     </MobileScreen>
+  );
+}
+
+function FanProfileView({
+  userProfile,
+  setUserProfile,
+  onOpenTickets,
+  showToast,
+}: {
+  userProfile: { name: string; email: string; phone: string } | null;
+  setUserProfile: (profile: { name: string; email: string; phone: string } | null) => void;
+  onOpenTickets: () => void;
+  showToast: (message: string) => void;
+}) {
+  const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [name, setName] = useState(userProfile?.name || "");
+  const [email, setEmail] = useState(userProfile?.email || "");
+  const [phone, setPhone] = useState(userProfile?.phone || "");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!hasSupabaseConfig) return;
+    const client = requireSupabase();
+    void client.auth.getSession().then(({ data }) => {
+      const user = data.session?.user;
+      if (!user) return;
+      const metadata = user.user_metadata || {};
+      const nextProfile = {
+        name: String(metadata["name"] || metadata["full_name"] || userProfile?.name || ""),
+        email: user.email || userProfile?.email || "",
+        phone: String(metadata["phone"] || userProfile?.phone || ""),
+      };
+      setSignedInEmail(nextProfile.email);
+      setName(nextProfile.name);
+      setEmail(nextProfile.email);
+      setPhone(nextProfile.phone);
+      setUserProfile(nextProfile);
+    });
+  }, []);
+
+  const authenticate = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const client = requireSupabase();
+      const response =
+        mode === "signin"
+          ? await client.auth.signInWithPassword({ email: email.trim(), password })
+          : await client.auth.signUp({
+              email: email.trim(),
+              password,
+              options: { data: { name: name.trim(), phone: phone.trim() } },
+            });
+      if (response.error) throw response.error;
+      const profile = { name: name.trim(), email: email.trim(), phone: phone.trim() };
+      setUserProfile(profile);
+      setSignedInEmail(response.data.session?.user.email || null);
+      setPassword("");
+      showToast(
+        response.data.session
+          ? "Fan profile is ready."
+          : "Check your email to finish creating your optional profile.",
+      );
+    } catch (authError) {
+      setError(authError instanceof Error ? authError.message : "Unable to continue.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveProfile = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const profile = { name: name.trim(), email: email.trim(), phone: phone.trim() };
+      const response = await requireSupabase().auth.updateUser({
+        data: { name: profile.name, phone: profile.phone },
+      });
+      if (response.error) throw response.error;
+      setUserProfile(profile);
+      showToast("Profile updated.");
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "Unable to save your profile.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const initials = (name || email || "Fan")
+    .split(/\s+/)
+    .map((part) => part[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  return (
+    <div className="mx-auto w-full max-w-3xl space-y-5 pb-8">
+      <section className="overflow-hidden rounded-[24px] border border-white/10 bg-[#1c1c1e]">
+        <div className="flex items-center gap-4 p-5 md:p-7">
+          <div className="grid size-16 shrink-0 place-items-center rounded-full bg-primary text-[20px] font-extrabold text-primary-foreground">
+            {initials}
+          </div>
+          <div className="min-w-0">
+            <p className="text-[21px] font-bold tracking-[-0.02em] text-foreground">
+              {signedInEmail ? name || "Your profile" : "Fan profile"}
+            </p>
+            <p className="mt-1 text-[15px] leading-5 text-muted-foreground">
+              {signedInEmail
+                ? signedInEmail
+                : "Optional—browse, buy, and retrieve guest tickets without an account."}
+            </p>
+          </div>
+        </div>
+      </section>
+
+      {error && (
+        <p className="rounded-2xl border border-red-400/20 bg-red-400/10 p-4 text-[14px] text-red-200">
+          {error}
+        </p>
+      )}
+
+      {signedInEmail ? (
+        <Card className="space-y-4 !rounded-[22px]">
+          <div>
+            <h1 className="text-[18px] font-bold">Personal details</h1>
+            <p className="mt-1 text-[14px] leading-5 text-muted-foreground">
+              Used to prefill checkout and keep claimed passes together.
+            </p>
+          </div>
+          <label className="block space-y-1.5 text-[14px] font-semibold">
+            Name
+            <input
+              className="co-input"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+            />
+          </label>
+          <label className="block space-y-1.5 text-[14px] font-semibold">
+            Email
+            <input className="co-input opacity-70" value={email} readOnly />
+          </label>
+          <label className="block space-y-1.5 text-[14px] font-semibold">
+            Mobile number
+            <input
+              className="co-input"
+              inputMode="tel"
+              value={phone}
+              onChange={(event) => setPhone(event.target.value)}
+            />
+          </label>
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Button
+              variant="primary"
+              disabled={busy || !name.trim()}
+              onClick={() => void saveProfile()}
+            >
+              Save profile
+            </Button>
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                await requireSupabase().auth.signOut();
+                setSignedInEmail(null);
+                setUserProfile(null);
+                showToast("Signed out. Guest ticket access is still available.");
+              }}
+            >
+              <LogOut size={17} /> Sign out
+            </Button>
+          </div>
+        </Card>
+      ) : (
+        <Card className="space-y-4 !rounded-[22px]">
+          <div className="flex rounded-xl border border-white/10 bg-black/20 p-1">
+            {(["signin", "signup"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setMode(item)}
+                className={`min-h-10 flex-1 rounded-lg px-3 text-[14px] font-semibold ${mode === item ? "bg-white/10 text-white" : "text-muted-foreground"}`}
+              >
+                {item === "signin" ? "Sign in" : "Create profile"}
+              </button>
+            ))}
+          </div>
+          {mode === "signup" && (
+            <label className="block space-y-1.5 text-[14px] font-semibold">
+              Name
+              <input
+                className="co-input"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+              />
+            </label>
+          )}
+          <label className="block space-y-1.5 text-[14px] font-semibold">
+            Email
+            <input
+              className="co-input"
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+            />
+          </label>
+          {mode === "signup" && (
+            <label className="block space-y-1.5 text-[14px] font-semibold">
+              Mobile number
+              <input
+                className="co-input"
+                inputMode="tel"
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+              />
+            </label>
+          )}
+          <label className="block space-y-1.5 text-[14px] font-semibold">
+            Password
+            <input
+              className="co-input"
+              type="password"
+              autoComplete={mode === "signin" ? "current-password" : "new-password"}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+            />
+          </label>
+          <Button
+            variant="primary"
+            className="w-full"
+            disabled={
+              busy ||
+              !email.includes("@") ||
+              password.length < 8 ||
+              (mode === "signup" && !name.trim())
+            }
+            onClick={() => void authenticate()}
+          >
+            <LogIn size={17} />
+            {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create optional profile"}
+          </Button>
+        </Card>
+      )}
+
+      <button
+        type="button"
+        onClick={onOpenTickets}
+        className="flex min-h-[58px] w-full items-center justify-between rounded-[20px] border border-white/10 bg-white/[0.04] px-5 text-left"
+      >
+        <span>
+          <span className="block text-[16px] font-bold">Guest ticket access</span>
+          <span className="mt-0.5 block text-[14px] text-muted-foreground">
+            Open a private email or text link without signing in.
+          </span>
+        </span>
+        <Ticket size={20} className="text-primary" />
+      </button>
+    </div>
   );
 }
 
@@ -1130,7 +1393,7 @@ function CheckoutView({
     email: userProfile?.email || "",
     phone: userProfile?.phone || "",
   });
-  const productionCheckout = import.meta.env.VITE_DATA_MODE === "supabase" && hasSupabaseConfig;
+  const productionCheckout = hasSupabaseConfig;
   const [accountChoice, setAccountChoice] = useState<"account" | "guest" | null>(
     productionCheckout ? null : "guest",
   );
@@ -1593,6 +1856,23 @@ function ConfirmationView({
 }) {
   const [addedToWallet, setAddedToWallet] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string>("");
+  const walletPlatform = /android/i.test(navigator.userAgent)
+    ? "google"
+    : /iPhone|iPad|iPod|Macintosh/i.test(navigator.userAgent)
+      ? "apple"
+      : "generic";
+  const walletUrl =
+    walletPlatform === "google"
+      ? ticket.googleWalletUrl
+      : walletPlatform === "apple"
+        ? ticket.appleWalletUrl
+        : ticket.appleWalletUrl || ticket.googleWalletUrl;
+  const walletLabel =
+    walletPlatform === "google"
+      ? "Save to Google Wallet"
+      : walletPlatform === "apple"
+        ? "Add to Apple Wallet"
+        : "Save to mobile wallet";
 
   useEffect(() => {
     let active = true;
@@ -1667,12 +1947,18 @@ function ConfirmationView({
             <Button
               variant={addedToWallet ? "gold" : "secondary"}
               onClick={() => {
+                if (!walletUrl) {
+                  showToast(
+                    "Wallet pass signing is not connected yet. Your secure QR pass remains available from this private link.",
+                  );
+                  return;
+                }
                 setAddedToWallet(true);
-                showToast("Pass saved to Apple Wallet!");
+                window.location.assign(walletUrl);
               }}
             >
               <Smartphone size={17} />
-              {addedToWallet ? "Saved to Wallet" : "Add to Apple Wallet"}
+              {addedToWallet ? "Opening wallet…" : walletLabel}
             </Button>
             <Button variant="secondary" onClick={downloadICS}>
               <Calendar size={17} />

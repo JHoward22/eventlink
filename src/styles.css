@@ -179,6 +179,7 @@
     @apply font-sans antialiased overflow-hidden;
     background: var(--co-ink);
     color: var(--co-ivory);
+    font-size: 16px;
     -webkit-tap-highlight-color: transparent;
     text-rendering: optimizeLegibility;
   }
@@ -215,6 +216,7 @@
   .co-button-secondary {
     @apply min-h-[44px] px-4 font-semibold transition-all duration-200 active:scale-[0.98] disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-2 whitespace-nowrap;
     border-radius: 0.625rem;
+    font-size: 0.875rem;
   }
 
   .co-button-primary {
@@ -242,6 +244,7 @@
     border: 1px solid var(--co-line);
     background: rgba(255, 255, 255, 0.045);
     color: var(--co-ivory);
+    font-size: 1rem;
   }
 
   .glass-header {
@@ -251,7 +254,7 @@
   }
 
   .co-kicker {
-    @apply text-[11px] font-extrabold uppercase;
+    @apply text-[12px] font-extrabold uppercase;
     color: var(--co-gold);
     letter-spacing: 0.19em;
   }
@@ -267,7 +270,7 @@
   }
 
   .co-pill {
-    @apply inline-flex min-h-9 items-center justify-center gap-2 px-3 text-[12px] font-semibold transition-all;
+    @apply inline-flex min-h-9 items-center justify-center gap-2 px-3 text-[13px] font-semibold transition-all;
     border: 1px solid var(--co-line);
     border-radius: 0.625rem;
     background: rgba(255, 255, 255, 0.04);
