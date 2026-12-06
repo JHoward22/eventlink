@@ -838,26 +838,22 @@ export function PromoterLayout({
                         <p className="text-[17px] font-bold text-white tracking-[-0.02em] leading-tight">
                           {ev.name}
                         </p>
-                        <span className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : "text-white/35"}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : "bg-white/25"}`} />
-                          {ev.isPast ? "Past" : ev.status}
+                        <span className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : ev.isPast ? "text-white/35" : "text-[#C4B5FD]"}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : ev.isPast ? "bg-white/25" : "bg-[#C4B5FD]"}`} />
+                          {ev.isPast ? "Past" : ev.status === "Live" ? "Live" : "Upcoming"}
                         </span>
                       </div>
                       <p className="text-[12px] text-white/40">
                         {date.label}{ev.venue ? ` · ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
                       </p>
-                      <div className="flex items-center gap-4 pt-1 border-t border-white/[0.06]">
+                      <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
                         <div>
-                          <p className="text-[10px] text-white/35 font-medium">Sold</p>
+                          <p className="text-[10px] text-white/35 font-medium">RSVPs</p>
                           <p className="text-[13px] font-bold tabular-nums text-white">{ev.ticketsSold.toLocaleString()}</p>
                         </div>
                         <div>
-                          <p className="text-[10px] text-white/35 font-medium">Gross</p>
-                          <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">{compactMoney.format(ev.revenue)}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] text-white/35 font-medium">Scanned</p>
-                          <p className="text-[13px] font-bold tabular-nums text-white">{ev.checkedIn.toLocaleString()}</p>
+                          <p className="text-[10px] text-white/35 font-medium">Page Visits</p>
+                          <p className="text-[13px] font-bold tabular-nums text-white/50">—</p>
                         </div>
                         <div className="flex-1" />
                         <button
@@ -2401,15 +2397,83 @@ function EventManagementView({
           {/* Analytics */}
           {tab === "analytics" && (
             <div className="space-y-5">
+              {/* Top stat cards */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="posh-metric-tile">
+                  <p className="text-[11px] text-white/40 font-medium">Total orders</p>
+                  <p className="text-[28px] font-bold tabular-nums text-white mt-1">{orders.length}</p>
+                </div>
+                <div className="posh-metric-tile">
+                  <p className="text-[11px] text-white/40 font-medium">Conversion rate</p>
+                  <p className="text-[28px] font-bold tabular-nums text-white mt-1">{convPct}%</p>
+                </div>
+              </div>
+
+              {/* Conversion funnel */}
+              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
+                <p className="text-[13px] font-semibold text-white mb-1">Conversion funnel</p>
+                {[
+                  { label: "Event page visits", value: "—" },
+                  { label: "Conversion rate", value: `${convPct}%` },
+                  { label: "Orders", value: orders.length },
+                  { label: "Tickets sold (net)", value: event.ticketsSold },
+                  { label: "Avg tickets per order", value: orders.length > 0 ? (event.ticketsSold / orders.length).toFixed(1) : "0" },
+                ].map(({ label, value }) => (
+                  <div key={label} className="flex items-center justify-between py-2.5 border-t border-white/[0.05]">
+                    <span className="text-[13px] text-white/60">{label}</span>
+                    <span className="text-[13px] font-semibold text-white tabular-nums">{String(value)}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Key metrics */}
+              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
+                {[
+                  { label: "Tickets sold (net)", value: event.ticketsSold },
+                  { label: "Avg tickets per order", value: orders.length > 0 ? (event.ticketsSold / orders.length).toFixed(1) : "0" },
+                  { label: "Avg tickets sold per day", value: "—" },
+                  { label: "Total orders from marketplace", value: 0 },
+                  { label: "Tickets sold from marketplace", value: 0 },
+                ].map(({ label, value }) => (
+                  <div key={label} className="flex items-center justify-between py-2.5 border-t border-white/[0.05] first:border-t-0">
+                    <span className="text-[13px] text-white/60">{label}</span>
+                    <span className="text-[13px] font-semibold text-white tabular-nums">{String(value)}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Gross tickets sold chart */}
+              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
+                <div className="flex items-center justify-between mb-3">
+                  <p className="text-[13px] font-semibold text-white">
+                    Gross tickets sold <span className="text-white/35 ml-1">{event.ticketsSold}</span>
+                  </p>
+                </div>
+                <div className="h-32">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <AreaChart data={chartData} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
+                      <defs>
+                        <linearGradient id="coGoldArea" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#F5A524" stopOpacity={0.3} />
+                          <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
+                        </linearGradient>
+                      </defs>
+                      <Area type="monotone" dataKey="sales" stroke="#F5A524" strokeWidth={2} fillOpacity={1} fill="url(#coGoldArea)" dot={{ fill: "#F5A524", r: 3 }} />
+                    </AreaChart>
+                  </ResponsiveContainer>
+                </div>
+                <p className="text-[11px] text-white/25 mt-2">Last updated just now.</p>
+              </div>
+
+              {/* Tickets sold by type */}
               <div>
-                <p className="text-[12px] font-semibold text-white/40 mb-2">Tickets by Tier</p>
+                <p className="text-[12px] font-semibold text-white/40 mb-2">Tickets sold by type</p>
                 <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
                   <table className="w-full text-left text-[13px]">
                     <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
                       <tr>
-                        <th className="px-4 py-2.5">Tier</th>
-                        <th className="px-3 py-2.5 text-right">Price</th>
-                        <th className="px-3 py-2.5 text-right">Sold</th>
+                        <th className="px-4 py-2.5">Ticket type</th>
+                        <th className="px-3 py-2.5 text-right">Tickets sold</th>
                         <th className="px-4 py-2.5 text-right">Revenue</th>
                       </tr>
                     </thead>
@@ -2417,7 +2481,6 @@ function EventManagementView({
                       {event.tiers.map((tier) => (
                         <tr key={tier.id}>
                           <td className="px-4 py-3 font-semibold text-white">{tier.name}</td>
-                          <td className="px-3 py-3 text-right tabular-nums text-white/60">${tier.price}</td>
                           <td className="px-3 py-3 text-right tabular-nums text-white">{tier.sold}</td>
                           <td className="px-4 py-3 text-right tabular-nums text-[#F5A524] font-bold">{compactMoney.format(tier.sold * tier.price)}</td>
                         </tr>
@@ -2427,29 +2490,27 @@ function EventManagementView({
                 </div>
               </div>
 
+              {/* Tickets scanned by type */}
               <div>
-                <p className="text-[12px] font-semibold text-white/40 mb-2">Scan Status by Tier</p>
+                <p className="text-[12px] font-semibold text-white/40 mb-2">Tickets scanned by type</p>
                 <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
                   <table className="w-full text-left text-[13px]">
                     <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
                       <tr>
-                        <th className="px-4 py-2.5">Tier</th>
-                        <th className="px-3 py-2.5 text-right">Scanned</th>
-                        <th className="px-3 py-2.5 text-right">Total</th>
-                        <th className="px-4 py-2.5 text-right">Rate</th>
+                        <th className="px-4 py-2.5">Ticket type</th>
+                        <th className="px-3 py-2.5 text-right">Tickets sold</th>
+                        <th className="px-4 py-2.5 text-right">Scanned</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-white/[0.05]">
                       {event.tiers.map((tier) => {
                         const tierTix = tickets.filter((t) => t.tierName === tier.name);
                         const scanned = tierTix.filter((t) => t.checkedIn).length;
-                        const rate = tierTix.length > 0 ? Math.round((scanned / tierTix.length) * 100) : 0;
                         return (
                           <tr key={tier.id}>
                             <td className="px-4 py-3 font-semibold text-white">{tier.name}</td>
-                            <td className="px-3 py-3 text-right tabular-nums text-[#56D99F] font-bold">{scanned}</td>
-                            <td className="px-3 py-3 text-right tabular-nums text-white/60">{tierTix.length}</td>
-                            <td className="px-4 py-3 text-right tabular-nums text-white">{rate}%</td>
+                            <td className="px-3 py-3 text-right tabular-nums text-white">{tier.sold}</td>
+                            <td className="px-4 py-3 text-right tabular-nums text-[#56D99F] font-bold">{scanned}</td>
                           </tr>
                         );
                       })}
@@ -2458,20 +2519,11 @@ function EventManagementView({
                 </div>
               </div>
 
-              <div>
-                <p className="text-[12px] font-semibold text-white/40 mb-2">Revenue by Channel</p>
-                <div className="grid grid-cols-2 gap-3">
-                  {["online", "door"].map((channel) => {
-                    const ch = orders.filter((o) => (o.channel || "online") === channel);
-                    const rev = ch.reduce((s, o) => s + o.total, 0);
-                    return (
-                      <div key={channel} className="posh-metric-tile">
-                        <p className="text-[11px] text-white/40 font-medium capitalize">{channel}</p>
-                        <p className="text-[20px] font-bold tabular-nums text-white mt-1">{compactMoney.format(rev)}</p>
-                        <p className="text-[11px] text-white/35 mt-0.5">{ch.length} orders</p>
-                      </div>
-                    );
-                  })}
+              {/* Attendee location */}
+              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
+                <p className="text-[13px] font-semibold text-white mb-3">Attendee location</p>
+                <div className="py-6 text-center">
+                  <p className="text-[13px] text-white/35">No attendee locations for this range yet</p>
                 </div>
               </div>
             </div>
@@ -2521,42 +2573,23 @@ function EventManagementView({
 
           {/* Tickets */}
           {tab === "tickets" && (
-            <div className="space-y-5">
+            <div className="space-y-6">
+              {/* Promo codes */}
               <div>
-                <p className="text-[12px] font-semibold text-white/40 mb-2">Tier Inventory</p>
-                <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
-                  <table className="w-full text-left text-[13px]">
-                    <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
-                      <tr>
-                        <th className="px-4 py-2.5">Tier</th>
-                        <th className="px-3 py-2.5 text-right">Price</th>
-                        <th className="px-3 py-2.5 text-right">Sold</th>
-                        <th className="px-3 py-2.5 text-right">Left</th>
-                        <th className="px-4 py-2.5 text-right">Revenue</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-white/[0.05]">
-                      {event.tiers.map((tier) => (
-                        <tr key={tier.id}>
-                          <td className="px-4 py-3 font-semibold text-white">{tier.name}</td>
-                          <td className="px-3 py-3 text-right tabular-nums text-white/60">${tier.price}</td>
-                          <td className="px-3 py-3 text-right tabular-nums text-white">{tier.sold}</td>
-                          <td className="px-3 py-3 text-right tabular-nums text-white/50">{Math.max(0, tier.quantity - tier.sold)}</td>
-                          <td className="px-4 py-3 text-right tabular-nums text-[#F5A524] font-bold">{compactMoney.format(tier.sold * tier.price)}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-white/40">Promo Codes</span>
-                  <button type="button" onClick={() => setShowPromoForm(!showPromoForm)} className="text-[12px] font-semibold text-[#F5A524]">+ New Code</button>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[15px] font-bold text-white">
+                    Promo codes <span className="text-white/35">{(event.promoCodes || []).length}</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowPromoForm(!showPromoForm)}
+                    className="flex items-center gap-1.5 min-h-[34px] px-3 rounded-full bg-white/[0.07] border border-white/10 text-[12px] font-semibold text-white"
+                  >
+                    <Plus size={13} /> New promo code
+                  </button>
                 </div>
                 {showPromoForm && (
-                  <Card className="space-y-3">
+                  <Card className="space-y-3 mb-3">
                     <input value={newPromo.code} onChange={(e) => setNewPromo({ ...newPromo, code: e.target.value.toUpperCase() })} placeholder="Code (e.g. COVERT15)" className="co-input py-2.5" />
                     <div className="grid grid-cols-3 gap-2">
                       <input type="number" min={1} value={newPromo.value} onChange={(e) => setNewPromo({ ...newPromo, value: Number(e.target.value) })} placeholder="Amount" className="co-input py-2.5 tabular-nums" />
@@ -2569,26 +2602,101 @@ function EventManagementView({
                     <Button variant="primary" className="w-full" onClick={handleAddPromo}>Save Code</Button>
                   </Card>
                 )}
-                <div className="space-y-2">
+                <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
+                  <table className="w-full text-left text-[13px]">
+                    <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
+                      <tr>
+                        <th className="px-4 py-2.5">Code name</th>
+                        <th className="px-3 py-2.5 text-right">Discount</th>
+                        <th className="px-3 py-2.5 text-right">Usage</th>
+                        <th className="px-4 py-2.5" />
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {(event.promoCodes || []).map((pc) => (
+                        <tr key={pc.id}>
+                          <td className="px-4 py-3 font-mono font-bold text-white">{pc.code}</td>
+                          <td className="px-3 py-3 text-right tabular-nums text-white/60">
+                            {pc.discountType === "percent" ? `${pc.value}%` : `$${pc.value}`}
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums text-white">
+                            {pc.usageCount}{pc.maxUsage ? `/${pc.maxUsage}` : ""}
+                          </td>
+                          <td className="px-4 py-3 text-right">
+                            <button
+                              type="button"
+                              aria-label={`Delete ${pc.code}`}
+                              onClick={() => { onUpdateEvent({ ...event, promoCodes: (event.promoCodes || []).filter((x) => x.id !== pc.id) }); showToast(`Promo ${pc.code} deleted.`); }}
+                              className="text-[#F87171] opacity-60 hover:opacity-100"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                   {(event.promoCodes || []).length === 0 && !showPromoForm && (
-                    <Card className="py-6 text-center"><p className="text-[13px] text-white/35">No promo codes yet.</p></Card>
+                    <div className="py-8 text-center">
+                      <p className="text-[13px] text-white/35">No promo codes yet.</p>
+                    </div>
                   )}
-                  {(event.promoCodes || []).map((pc) => (
-                    <Card key={pc.id} className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="font-mono font-bold text-[15px]">{pc.code}</p>
-                        <p className="text-[12px] text-white/40 tabular-nums">
-                          {pc.discountType === "percent" ? `${pc.value}% off` : `$${pc.value} off`} · {pc.usageCount}{pc.maxUsage ? ` / ${pc.maxUsage}` : ""} uses
-                        </p>
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-[12px] font-semibold text-[#34D399]">Active</span>
-                        <button type="button" aria-label={`Delete promo ${pc.code}`} onClick={() => { onUpdateEvent({ ...event, promoCodes: (event.promoCodes || []).filter((x) => x.id !== pc.id) }); showToast(`Promo ${pc.code} deleted.`); }} className="min-w-[36px] min-h-[36px] rounded-lg bg-white/[0.05] flex items-center justify-center text-[#F87171]">
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </Card>
-                  ))}
+                </div>
+              </div>
+
+              {/* Complimentary tickets */}
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[15px] font-bold text-white">
+                    Complimentary tickets <span className="text-white/35">0</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1.5 min-h-[34px] px-3 rounded-full bg-white/[0.07] border border-white/10 text-[12px] font-semibold text-white"
+                  >
+                    <Plus size={13} /> New recipient
+                  </button>
+                </div>
+                <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
+                  <table className="w-full text-left text-[13px]">
+                    <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
+                      <tr>
+                        <th className="px-4 py-2.5">Recipient</th>
+                        <th className="px-4 py-2.5">Ticket type</th>
+                      </tr>
+                    </thead>
+                  </table>
+                  <div className="py-8 text-center">
+                    <p className="text-[13px] text-white/35">No complimentary tickets issued.</p>
+                  </div>
+                </div>
+              </div>
+
+              {/* Private guestlist */}
+              <div>
+                <div className="flex items-center justify-between mb-3">
+                  <span className="text-[15px] font-bold text-white">
+                    Private guestlist <span className="text-white/35">0</span>
+                  </span>
+                  <button
+                    type="button"
+                    className="flex items-center gap-1.5 min-h-[34px] px-3 rounded-full bg-white/[0.07] border border-white/10 text-[12px] font-semibold text-white"
+                  >
+                    <Plus size={13} /> Add guest
+                  </button>
+                </div>
+                <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
+                  <table className="w-full text-left text-[13px]">
+                    <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
+                      <tr>
+                        <th className="px-4 py-2.5">Name</th>
+                        <th className="px-4 py-2.5">Additional guests</th>
+                      </tr>
+                    </thead>
+                  </table>
+                  <div className="py-8 text-center">
+                    <p className="text-[13px] text-white/35">No guests added.</p>
+                  </div>
                 </div>
               </div>
             </div>

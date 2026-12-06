@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import {
+  ArrowLeft,
   ArrowUpRight,
   Calendar,
   CheckCircle2,
+  ChevronRight,
   CreditCard,
   Filter,
   House,
@@ -1061,292 +1063,251 @@ function EventDetailView({
   return (
     <MobileScreen
       noPadding
-      header={
-        <MobileHeader
-          title={event.name}
-          subtitle={`${event.venue} · ${event.date}`}
-          onBack={onBack}
-          rightAction={
-            <button
-              type="button"
-              aria-label="Share event link"
-              onClick={() => {
-                const url = `${window.location.origin}/?event=${event.id}`;
-                navigator.clipboard?.writeText(url);
-                showToast("Event ticket link copied!");
-              }}
-              className="min-w-[44px] min-h-[44px] rounded-full border border-white/10 flex items-center justify-center text-[#F6F1E7] hover:bg-white/10"
-            >
-              <Share2 size={18} />
-            </button>
-          }
-        />
-      }
       bottomBar={
-        <div className="flex items-center gap-3">
-          <div className="hidden md:flex flex-col min-w-0 flex-1">
-            <span className="text-[13px] font-semibold text-white truncate">
-              {totalSelected > 0 && selectedTier
-                ? `${totalSelected} × ${selectedTier.name}`
-                : event.name}
-            </span>
-            <span className="text-[11px] text-white/40">
-              {event.venue} · {event.date}
-            </span>
-          </div>
-          <Button
-            disabled={!isRSVPOnly && totalSelected === 0}
-            onClick={handleAction}
-            variant="primary"
-            className="w-full md:w-auto md:min-w-[220px] min-h-[52px] text-[16px] font-bold"
-          >
-            {isRSVPOnly
-              ? hasUserInfo
-                ? "Confirm RSVP"
-                : "RSVP Now"
-              : totalSelected > 0 && selectedTier
-                ? `Get Tickets · $${(selectedTier.price * totalSelected).toLocaleString()}`
-                : "Select Tickets"}
-          </Button>
-        </div>
+        <Button
+          disabled={!isRSVPOnly && totalSelected === 0}
+          onClick={handleAction}
+          variant="primary"
+          className="w-full min-h-[52px] text-[16px] font-bold"
+        >
+          {isRSVPOnly
+            ? hasUserInfo
+              ? "Confirm RSVP"
+              : "RSVP"
+            : totalSelected > 0 && selectedTier
+              ? `Get Tickets · $${(selectedTier.price * totalSelected).toLocaleString()}`
+              : "RSVP"}
+        </Button>
       }
     >
-      <div className="relative min-h-[460px] md:min-h-[580px] md:mx-7 md:mt-7 lg:mx-10 md:rounded-2xl md:overflow-hidden md:border md:border-white/[0.07] shadow-[0_40px_120px_rgba(0,0,0,0.6)]">
-        <EventImage
-          src={resolveEventImage(event.image)}
-          alt={event.name}
-          className="absolute inset-0 w-full h-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/50 to-black/10" />
-        <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/15" />
-        <div className="absolute inset-x-0 bottom-0 z-10 p-6 md:p-10 lg:p-12">
-          <p className="co-kicker mb-3">
-            {event.category} · {event.city}
-          </p>
-          <h2 className="co-page-title max-w-[820px]">{event.name}</h2>
-          <div className="mt-5 flex flex-wrap items-center gap-2.5">
-            <span className="co-pill border-white/15 bg-black/40 text-white/80">
-              <Calendar size={13} className="text-[#F4B942]" />
-              {event.date}
-            </span>
-            <span className="co-pill border-white/15 bg-black/40 text-white/80">
-              <MapPin size={13} className="text-[#F4B942]" />
-              {event.venue}
-            </span>
-          </div>
+      {/* Hero image with floating back + share */}
+      <div className="relative">
+        <div className="w-full" style={{ aspectRatio: "1 / 1" }}>
+          <EventImage
+            src={resolveEventImage(event.image)}
+            alt={event.name}
+            className="w-full h-full object-cover"
+          />
+        </div>
+        <div className="absolute inset-x-0 top-0 safe-top flex items-start justify-between px-4 pt-4">
+          <button
+            type="button"
+            aria-label="Back"
+            onClick={onBack}
+            className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-white"
+          >
+            <ArrowLeft size={20} />
+          </button>
+          <button
+            type="button"
+            aria-label="Share event"
+            onClick={() => {
+              const url = `${window.location.origin}/?event=${event.id}`;
+              navigator.clipboard?.writeText(url);
+              showToast("Event link copied!");
+            }}
+            className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-white"
+          >
+            <Share2 size={18} />
+          </button>
         </div>
       </div>
 
-      <div className="px-4 py-7 md:px-7 md:py-10 lg:px-10 lg:py-12 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
-        <div className="lg:col-span-7 space-y-8">
-          <div className="flex flex-wrap gap-3 text-[13px] md:text-[14px] text-[#D5D0C7]">
-            <span className="co-pill text-[#F6F1E7]">
-              <Calendar size={15} className="text-[#F4B942]" />
-              {event.date} · {event.time}
-            </span>
-            <span className="co-pill text-[#F6F1E7]">
-              <MapPin size={15} className="text-[#F4B942]" />
-              {event.venue}, {event.city}
-            </span>
+      <div className="px-4 py-5 space-y-5">
+        {/* Event name + date + location */}
+        <div className="space-y-1.5">
+          <h2 className="text-[26px] font-bold text-white tracking-[-0.02em] leading-tight">
+            {event.name}
+          </h2>
+          <p className="text-[13px] text-white/50">
+            {event.date}{event.time ? ` at ${event.time}` : ""}
+          </p>
+          <div className="flex items-center gap-1.5 text-[13px] text-white/50">
+            <span>{event.venue || "Home"}</span>
+            <span>•</span>
+            <button
+              type="button"
+              className="text-[#F5A524] font-medium"
+              onClick={() => showToast("Map view coming soon.")}
+            >
+              View Location
+            </button>
           </div>
-
-          <section className="space-y-3 border-t border-white/10 pt-7">
-            <p className="co-kicker">About this experience</p>
-            <h3 className="font-display-title text-[34px] font-extrabold uppercase text-[#F6F1E7]">
-              The night, in full
-            </h3>
-            <p className="max-w-2xl text-[15px] text-[#B8B4AC] leading-7">
-              {event.description || "Official Covert Operations live event."}
-            </p>
-          </section>
-
-          {event.tableDeposit && event.tableDeposit > 0 && (
-            <section className="space-y-2.5">
-              <h3 className="text-[13px] font-semibold text-[#8C92A0]">VIP Tables & Suites</h3>
-              <Card className="space-y-3 border-[#F5A524]/30">
-                <div className="flex justify-between items-start gap-3">
-                  <div>
-                    <p className="font-bold text-[15px]">VIP Table Deposit</p>
-                    <p className="text-sm font-bold text-[#F5A524] tabular-nums">
-                      ${event.tableDeposit}
-                    </p>
-                  </div>
-                  <span className="text-[12px] font-semibold text-[#34D399]">Available</span>
-                </div>
-                {event.tableNotes && (
-                  <p className="text-[13px] text-[#8C92A0] leading-relaxed">{event.tableNotes}</p>
-                )}
-
-                {showVipForm && !tableInquirySent ? (
-                  <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
-                    <input
-                      value={vipForm.name}
-                      onChange={(e) => setVipForm({ ...vipForm, name: e.target.value })}
-                      placeholder="Full Name"
-                      className="co-input py-2.5 text-sm"
-                    />
-                    <div className="grid grid-cols-2 gap-2">
-                      <input
-                        value={vipForm.phone}
-                        onChange={(e) => setVipForm({ ...vipForm, phone: e.target.value })}
-                        placeholder="Mobile Number"
-                        className="co-input py-2.5 text-sm"
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        value={vipForm.guests}
-                        onChange={(e) =>
-                          setVipForm({
-                            ...vipForm,
-                            guests: Math.max(1, Number(e.target.value)),
-                          })
-                        }
-                        placeholder="Party Size"
-                        className="co-input py-2.5 text-sm tabular-nums"
-                      />
-                    </div>
-                    <input
-                      value={vipForm.notes}
-                      onChange={(e) => setVipForm({ ...vipForm, notes: e.target.value })}
-                      placeholder="Bottle / seating preferences (optional)"
-                      className="co-input py-2.5 text-sm"
-                    />
-                    <div className="flex gap-2">
-                      <Button
-                        variant="secondary"
-                        className="flex-1"
-                        onClick={() => setShowVipForm(false)}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        variant="gold"
-                        className="flex-1"
-                        disabled={
-                          vipSubmitting ||
-                          !vipForm.name.trim() ||
-                          vipForm.phone.replace(/\D/g, "").length < 7
-                        }
-                        onClick={async () => {
-                          setVipSubmitting(true);
-                          try {
-                            await onRequestVipTable({
-                              eventId: event.id,
-                              name: vipForm.name.trim(),
-                              phone: vipForm.phone.trim(),
-                              email: vipForm.email.trim() || undefined,
-                              guests: vipForm.guests,
-                              notes: vipForm.notes.trim() || undefined,
-                            });
-                            setTableInquirySent(true);
-                            setShowVipForm(false);
-                            showToast("VIP request saved. Host will text you shortly.");
-                          } finally {
-                            setVipSubmitting(false);
-                          }
-                        }}
-                      >
-                        {vipSubmitting ? "Sending..." : "Submit Inquiry"}
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <Button
-                    variant={tableInquirySent ? "secondary" : "gold"}
-                    disabled={tableInquirySent}
-                    className="w-full"
-                    onClick={() => setShowVipForm(true)}
-                  >
-                    {tableInquirySent ? "VIP Inquiry Saved" : "Request VIP Table"}
-                  </Button>
-                )}
-              </Card>
-            </section>
-          )}
         </div>
 
-        <section className="lg:col-span-5 space-y-4 lg:sticky lg:top-8 rounded-2xl border border-white/[0.07] bg-[#111111] p-5 md:p-6 shadow-[0_30px_90px_rgba(0,0,0,0.5)]">
-          <div>
-            <p className="co-kicker">Admission</p>
-            <h3 className="mt-2 text-[28px] font-bold text-white tracking-[-0.02em]">
-              Choose your tickets
-            </h3>
+        {/* Organizer section */}
+        <div className="flex items-center gap-3 py-4 border-t border-b border-white/[0.07]">
+          <div className="h-11 w-11 shrink-0 rounded-full bg-[#F5A524]/15 flex items-center justify-center">
+            <span className="text-[14px] font-bold text-[#F5A524]">C</span>
           </div>
-          <div className="flex gap-2">
-            <input
-              aria-label="Presale access code"
-              className="co-input py-2.5 text-sm"
-              value={accessCode}
-              onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-              placeholder="Have a presale code?"
-            />
-            <Button
-              variant="secondary"
-              disabled={accessBusy || accessCode.trim().length < 3}
-              onClick={async () => {
-                setAccessBusy(true);
-                setAccessError(null);
-                try {
-                  await onUnlockEvent(event.id, accessCode);
-                } catch (error) {
-                  setAccessError(
-                    error instanceof Error ? error.message : "Unable to unlock presale.",
-                  );
-                } finally {
-                  setAccessBusy(false);
-                }
-              }}
+          <div className="flex-1 min-w-0">
+            <p className="text-[13px] font-semibold text-white">Covert Tickets</p>
+            <p className="text-[11px] text-white/40">Organizer</p>
+          </div>
+          <button
+            type="button"
+            className="shrink-0 min-h-[32px] px-4 rounded-full border border-white/20 text-[12px] font-semibold text-white/80"
+          >
+            Follow
+          </button>
+        </div>
+
+        {/* Action rows */}
+        <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
+          {[
+            { label: "Add to calendar", action: () => showToast("Added to calendar!") },
+            { label: "Contact organizer", action: () => showToast("Contact feature coming soon.") },
+            { label: "Report event", action: () => showToast("Report submitted.") },
+          ].map(({ label, action }) => (
+            <button
+              key={label}
+              type="button"
+              onClick={action}
+              className="w-full flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05] last:border-b-0 text-left"
             >
-              {accessBusy ? "Checking…" : "Unlock"}
-            </Button>
+              <span className="text-[14px] text-white">{label}</span>
+              <ChevronRight size={16} className="text-white/30 shrink-0" />
+            </button>
+          ))}
+        </div>
+
+        {/* About */}
+        {event.description && (
+          <div className="space-y-1.5">
+            <p className="text-[12px] font-semibold text-white/40 uppercase tracking-[0.08em]">About</p>
+            <p className="text-[14px] text-white/70 leading-6">{event.description}</p>
           </div>
-          {accessError && <p className="text-xs text-red-300">{accessError}</p>}
-          <div className="space-y-2.5">
-            {event.tiers.map((tier) => {
-              const remaining = Math.max(0, tier.quantity - tier.sold);
-              const isSoldOut = remaining === 0;
-              const qty = quantities[tier.id] || 0;
-              return (
-                <Card
-                  key={tier.id}
-                  className={`flex items-center justify-between gap-3 !rounded-[1.25rem] !bg-white/[0.035] !p-4 ${isSoldOut ? "opacity-50" : ""}`}
-                >
-                  <div className="min-w-0">
-                    <p className="font-extrabold text-[15px] text-[#F6F1E7] truncate">
-                      {tier.name}
-                    </p>
-                    <p className="text-[13px] text-[#8C92A0] tabular-nums mt-0.5">
-                      ${tier.price} · {isSoldOut ? "Sold Out" : `${remaining} left`}
-                    </p>
+        )}
+
+        {/* Presale code */}
+        <div className="flex gap-2">
+          <input
+            aria-label="Presale access code"
+            className="co-input py-2.5 text-sm flex-1"
+            value={accessCode}
+            onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+            placeholder="Have a presale code?"
+          />
+          <Button
+            variant="secondary"
+            disabled={accessBusy || accessCode.trim().length < 3}
+            onClick={async () => {
+              setAccessBusy(true);
+              setAccessError(null);
+              try {
+                await onUnlockEvent(event.id, accessCode);
+              } catch (error) {
+                setAccessError(
+                  error instanceof Error ? error.message : "Unable to unlock presale.",
+                );
+              } finally {
+                setAccessBusy(false);
+              }
+            }}
+          >
+            {accessBusy ? "Checking…" : "Unlock"}
+          </Button>
+        </div>
+        {accessError && <p className="text-xs text-red-300">{accessError}</p>}
+
+        {/* Ticket tiers */}
+        <div className="space-y-2.5">
+          {event.tiers.map((tier) => {
+            const remaining = Math.max(0, tier.quantity - tier.sold);
+            const isSoldOut = remaining === 0;
+            const qty = quantities[tier.id] || 0;
+            return (
+              <Card
+                key={tier.id}
+                className={`flex items-center justify-between gap-3 !rounded-[1.25rem] !bg-white/[0.035] !p-4 ${isSoldOut ? "opacity-50" : ""}`}
+              >
+                <div className="min-w-0">
+                  <p className="font-extrabold text-[15px] text-[#F6F1E7] truncate">
+                    {tier.name}
+                  </p>
+                  <p className="text-[13px] text-[#8C92A0] tabular-nums mt-0.5">
+                    ${tier.price} · {isSoldOut ? "Sold Out" : `${remaining} left`}
+                  </p>
+                </div>
+                {!isSoldOut && (
+                  <div className="flex items-center gap-2 bg-[#080808] rounded-full p-1 border border-white/10 shrink-0">
+                    <button
+                      type="button"
+                      aria-label={`Decrease ${tier.name}`}
+                      onClick={() => updateQty(tier.id, -1, remaining)}
+                      className="min-w-[38px] min-h-[38px] flex items-center justify-center text-[#8C92A0] hover:text-[#F0F1F5] font-bold text-lg"
+                    >
+                      -
+                    </button>
+                    <span className="w-6 text-center font-bold text-sm tabular-nums">{qty}</span>
+                    <button
+                      type="button"
+                      aria-label={`Increase ${tier.name}`}
+                      disabled={qty >= Math.min(8, remaining)}
+                      onClick={() => updateQty(tier.id, 1, remaining)}
+                      className="min-w-[38px] min-h-[38px] flex items-center justify-center text-[#8C92A0] hover:text-[#F0F1F5] font-bold text-lg disabled:opacity-30"
+                    >
+                      +
+                    </button>
                   </div>
-                  {!isSoldOut && (
-                    <div className="flex items-center gap-2 bg-[#080808] rounded-full p-1 border border-white/10 shrink-0">
-                      <button
-                        type="button"
-                        aria-label={`Decrease ${tier.name}`}
-                        onClick={() => updateQty(tier.id, -1, remaining)}
-                        className="min-w-[38px] min-h-[38px] flex items-center justify-center text-[#8C92A0] hover:text-[#F0F1F5] font-bold text-lg"
-                      >
-                        -
-                      </button>
-                      <span className="w-6 text-center font-bold text-sm tabular-nums">{qty}</span>
-                      <button
-                        type="button"
-                        aria-label={`Increase ${tier.name}`}
-                        disabled={qty >= Math.min(8, remaining)}
-                        onClick={() => updateQty(tier.id, 1, remaining)}
-                        className="min-w-[38px] min-h-[38px] flex items-center justify-center text-[#8C92A0] hover:text-[#F0F1F5] font-bold text-lg disabled:opacity-30"
-                      >
-                        +
-                      </button>
-                    </div>
-                  )}
-                </Card>
-              );
-            })}
-          </div>
-        </section>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+
+        {/* VIP Table */}
+        {event.tableDeposit && event.tableDeposit > 0 && (
+          <section className="space-y-2.5">
+            <Card className="space-y-3 border-[#F5A524]/30">
+              <div className="flex justify-between items-start gap-3">
+                <div>
+                  <p className="font-bold text-[15px]">VIP Table Deposit</p>
+                  <p className="text-sm font-bold text-[#F5A524] tabular-nums">${event.tableDeposit}</p>
+                </div>
+                <span className="text-[12px] font-semibold text-[#34D399]">Available</span>
+              </div>
+              {event.tableNotes && (
+                <p className="text-[13px] text-[#8C92A0] leading-relaxed">{event.tableNotes}</p>
+              )}
+              {showVipForm && !tableInquirySent ? (
+                <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
+                  <input value={vipForm.name} onChange={(e) => setVipForm({ ...vipForm, name: e.target.value })} placeholder="Full Name" className="co-input py-2.5 text-sm" />
+                  <div className="grid grid-cols-2 gap-2">
+                    <input value={vipForm.phone} onChange={(e) => setVipForm({ ...vipForm, phone: e.target.value })} placeholder="Mobile Number" className="co-input py-2.5 text-sm" />
+                    <input type="number" min={1} value={vipForm.guests} onChange={(e) => setVipForm({ ...vipForm, guests: Math.max(1, Number(e.target.value)) })} placeholder="Party Size" className="co-input py-2.5 text-sm tabular-nums" />
+                  </div>
+                  <input value={vipForm.notes} onChange={(e) => setVipForm({ ...vipForm, notes: e.target.value })} placeholder="Bottle / seating preferences (optional)" className="co-input py-2.5 text-sm" />
+                  <div className="flex gap-2">
+                    <Button variant="secondary" className="flex-1" onClick={() => setShowVipForm(false)}>Cancel</Button>
+                    <Button
+                      variant="gold"
+                      className="flex-1"
+                      disabled={vipSubmitting || !vipForm.name.trim() || vipForm.phone.replace(/\D/g, "").length < 7}
+                      onClick={async () => {
+                        setVipSubmitting(true);
+                        try {
+                          await onRequestVipTable({ eventId: event.id, name: vipForm.name.trim(), phone: vipForm.phone.trim(), email: vipForm.email.trim() || undefined, guests: vipForm.guests, notes: vipForm.notes.trim() || undefined });
+                          setTableInquirySent(true);
+                          setShowVipForm(false);
+                          showToast("VIP request saved. Host will text you shortly.");
+                        } finally {
+                          setVipSubmitting(false);
+                        }
+                      }}
+                    >
+                      {vipSubmitting ? "Sending..." : "Submit Inquiry"}
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                <Button variant={tableInquirySent ? "secondary" : "gold"} disabled={tableInquirySent} className="w-full" onClick={() => setShowVipForm(true)}>
+                  {tableInquirySent ? "VIP Inquiry Saved" : "Request VIP Table"}
+                </Button>
+              )}
+            </Card>
+          </section>
+        )}
       </div>
     </MobileScreen>
   );
