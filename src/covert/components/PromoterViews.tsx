@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import {
   ArrowLeft,
   BarChart3,
@@ -233,7 +233,7 @@ export function PromoterLayout({
   const [viewingEventId, setViewingEventId] = useState<string | null>(null);
   const [viewingCustomerId, setViewingCustomerId] = useState<string | null>(null);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
-  const [eventFilter, setEventFilter] = useState<"All" | "Live" | "Draft" | "Ended">("All");
+  const [eventFilter, setEventFilter] = useState<"Upcoming" | "Past">("Upcoming");
   const [eventQuery, setEventQuery] = useState("");
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
 
@@ -610,6 +610,18 @@ export function PromoterLayout({
         <EventManagementView
           event={viewingEvent}
           tickets={tickets.filter((t) => t.eventId === viewingEvent.id)}
+          orders={orders.filter((o) => o.eventId === viewingEvent.id)}
+          customers={customers}
+          campaigns={campaigns}
+          onSendCampaign={onSendCampaign}
+          onDispatchCampaign={onDispatchCampaign}
+          onDeleteCampaign={onDeleteCampaign}
+          automations={automations}
+          onToggleAutomation={onToggleAutomation}
+          onUpdateAutomation={onUpdateAutomation}
+          onCreateAutomation={onCreateAutomation}
+          onDeleteAutomation={onDeleteAutomation}
+          crew={crew}
           onUpdateEvent={onUpdateEvent}
           onEditEvent={() => {
             if (productionMode) onOpenTicketSetup(viewingEvent.id);
@@ -623,6 +635,7 @@ export function PromoterLayout({
             setViewingEventId(null);
           }}
           showToast={showToast}
+          productionMode={productionMode}
         />
       );
     }
@@ -748,33 +761,27 @@ export function PromoterLayout({
     }
 
     if (activeTab === "events") {
-      const shownEvents = liveEvents.filter((event) => {
+      const shownEvents = liveEvents.filter((ev) => {
         const query = eventQuery.trim().toLowerCase();
         const matchesQuery =
           !query ||
-          `${event.name} ${event.venue} ${event.city} ${event.category}`
-            .toLowerCase()
-            .includes(query);
+          `${ev.name} ${ev.venue} ${ev.city} ${ev.category}`.toLowerCase().includes(query);
         if (!matchesQuery) return false;
-        if (eventFilter === "All") return true;
-        const lifecycleStatus = event.isPast ? "Ended" : event.status;
-        return lifecycleStatus === eventFilter;
+        if (eventFilter === "Upcoming") return !ev.isPast && ev.status !== "Ended";
+        return ev.isPast || ev.status === "Ended";
       });
+
       return (
         <MobileScreen
           header={
             <MobileHeader
               title="Events"
-              subtitle="Westside Gunn · 4th Rope"
               rightAction={
                 !productionMode ? (
                   <button
                     type="button"
                     aria-label="New Event"
-                    onClick={() => {
-                      setEditingEvent(null);
-                      setSubPage("create-event");
-                    }}
+                    onClick={() => { setEditingEvent(null); setSubPage("create-event"); }}
                     className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-full bg-[#F5A524] px-4 text-[13px] font-bold text-black"
                   >
                     <Plus size={16} />
@@ -787,219 +794,98 @@ export function PromoterLayout({
           bottomBar={bottomNav}
         >
           <div className="space-y-4">
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="relative w-full lg:max-w-sm">
-                <Search
-                  size={16}
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
-                />
+            {/* Upcoming / Past segment + search */}
+            <div className="flex flex-col items-center gap-3">
+              <div className="posh-segment">
+                {(["Upcoming", "Past"] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    onClick={() => setEventFilter(f)}
+                    className={eventFilter === f ? "is-active" : ""}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+              <div className="relative w-full">
+                <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/35" />
                 <input
                   value={eventQuery}
-                  onChange={(event) => setEventQuery(event.target.value)}
-                  placeholder="Search events or venues"
-                  aria-label="Search events"
-                  className="co-input min-h-10 py-2 pl-9 text-[14px]"
+                  onChange={(e) => setEventQuery(e.target.value)}
+                  placeholder="Search by name, description, or venue"
+                  className="co-input pl-10 text-[14px] rounded-full"
                 />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <div className="posh-tab-bar -mx-0.5 px-0.5">
-                  {(["All", "Live", "Draft", "Ended"] as const).map((status) => (
-                    <button
-                      key={status}
-                      type="button"
-                      onClick={() => setEventFilter(status)}
-                      className={eventFilter === status ? "is-active" : ""}
-                    >
-                      {status === "Ended" ? "Past" : status}
-                    </button>
-                  ))}
-                </div>
-                <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
-                  {shownEvents.length} {shownEvents.length === 1 ? "event" : "events"}
-                </span>
               </div>
             </div>
 
-            <div className="space-y-2.5 md:hidden">
-              {shownEvents.map((event) => {
-                const date = eventDateParts(event.date);
+            {/* Hero event cards */}
+            <div className="space-y-3">
+              {shownEvents.map((ev) => {
+                const date = eventDateParts(ev.date);
+                const isLive = ev.status === "Live" && !ev.isPast;
                 return (
                   <div
-                    key={event.id}
-                    onClick={() => {
-                      setViewingEventId(event.id);
-                      setSubPage("event-stats");
-                    }}
+                    key={ev.id}
+                    onClick={() => { setViewingEventId(ev.id); setSubPage("event-stats"); }}
                     className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform"
                   >
-                    <div className="flex items-start gap-3.5 p-4">
-                      <div className="flex w-11 shrink-0 flex-col items-center rounded-xl border border-white/10 bg-white/[0.05] py-2">
-                        <span className="text-[8px] font-extrabold tracking-[0.15em] text-[#F5A524] uppercase">
-                          {date.month}
-                        </span>
-                        <span className="text-[22px] font-bold leading-tight text-white tabular-nums">
-                          {date.day}
-                        </span>
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="truncate text-[15px] font-bold text-white tracking-[-0.01em]">
-                              {event.name}
-                            </p>
-                            <p className="mt-0.5 truncate text-[12px] text-white/40">
-                              {[event.venue, event.city].filter(Boolean).join(" · ") || "Venue TBC"}
-                            </p>
-                          </div>
-                          <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                            event.status === "Live" && !event.isPast
-                              ? "bg-[#56D99F]/15 text-[#56D99F]"
-                              : "bg-white/[0.06] text-white/40"
-                          }`}>
-                            {event.isPast ? "Past" : event.status}
-                          </span>
-                        </div>
-                        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-3">
-                          <div>
-                            <p className="text-[10px] text-white/35 font-medium">Sold</p>
-                            <p className="text-[14px] font-bold tabular-nums text-white">
-                              {event.ticketsSold.toLocaleString()}
-                            </p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-white/35 font-medium">Gross</p>
-                            <p className="text-[14px] font-bold tabular-nums text-[#F5A524]">
-                              {compactMoney.format(event.revenue)}
-                            </p>
-                          </div>
-                          <div>
-                            <p className="text-[10px] text-white/35 font-medium">Scanned</p>
-                            <p className="text-[14px] font-bold tabular-nums text-white">
-                              {event.checkedIn.toLocaleString()}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
+                    <div className="aspect-video w-full overflow-hidden bg-[#1A1A1A]">
+                      <EventImage src={resolveEventImage(ev.image)} alt={ev.name} className="w-full h-full object-cover" />
                     </div>
-                    <div
-                      className="flex items-center justify-between border-t border-white/[0.06] bg-white/[0.02] px-4 py-2.5"
-                      onClick={(clickEvent) => clickEvent.stopPropagation()}
-                    >
-                      <span className="text-[11px] text-white/35 tabular-nums">{date.label}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (productionMode) onOpenTicketSetup(event.id);
-                          else {
-                            setEditingEvent(event);
-                            setSubPage("create-event");
-                          }
-                        }}
-                        className="min-h-8 rounded-full border border-white/10 bg-white/[0.05] px-3 text-[12px] font-semibold text-white/70 hover:bg-white/[0.09] transition-colors"
-                      >
-                        {productionMode ? "Setup" : "Edit"}
-                      </button>
+                    <div className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-[17px] font-bold text-white tracking-[-0.02em] leading-tight">
+                          {ev.name}
+                        </p>
+                        <span className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : "text-white/35"}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : "bg-white/25"}`} />
+                          {ev.isPast ? "Past" : ev.status}
+                        </span>
+                      </div>
+                      <p className="text-[12px] text-white/40">
+                        {date.label}{ev.venue ? ` · ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
+                      </p>
+                      <div className="flex items-center gap-4 pt-1 border-t border-white/[0.06]">
+                        <div>
+                          <p className="text-[10px] text-white/35 font-medium">Sold</p>
+                          <p className="text-[13px] font-bold tabular-nums text-white">{ev.ticketsSold.toLocaleString()}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-white/35 font-medium">Gross</p>
+                          <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">{compactMoney.format(ev.revenue)}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-white/35 font-medium">Scanned</p>
+                          <p className="text-[13px] font-bold tabular-nums text-white">{ev.checkedIn.toLocaleString()}</p>
+                        </div>
+                        <div className="flex-1" />
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setViewingEventId(ev.id); setSubPage("event-stats"); }}
+                          className="text-[13px] font-semibold text-[#F5A524]"
+                        >
+                          Manage ›
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
               })}
             </div>
 
-            {shownEvents.length > 0 && (
-              <div className="hidden overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] md:block">
-                <table className="w-full table-fixed text-left text-[13px]">
-                  <thead className="border-b border-white/[0.07] bg-white/[0.03] text-[11px] font-bold uppercase tracking-[0.1em] text-white/35">
-                    <tr>
-                      <th className="w-32 px-4 py-3">Date</th>
-                      <th className="px-3 py-3">Event</th>
-                      <th className="w-28 px-3 py-3">Status</th>
-                      <th className="w-24 px-3 py-3 text-right">Sold</th>
-                      <th className="w-28 px-3 py-3 text-right">Gross</th>
-                      <th className="w-28 px-3 py-3 text-right">Scanned</th>
-                      <th className="w-32 px-4 py-3" aria-label="Actions" />
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-white/[0.05]">
-                    {shownEvents.map((event) => {
-                      const date = eventDateParts(event.date);
-                      return (
-                        <tr
-                          key={event.id}
-                          onClick={() => {
-                            setViewingEventId(event.id);
-                            setSubPage("event-stats");
-                          }}
-                          className="cursor-pointer transition-colors hover:bg-white/[0.03]"
-                        >
-                          <td className="px-4 py-3.5 font-semibold text-white/60 text-[12px]">{date.label}</td>
-                          <td className="px-3 py-3.5">
-                            <p className="truncate font-bold text-white">{event.name}</p>
-                            <p className="truncate text-[12px] text-white/35">
-                              {[event.venue, event.city].filter(Boolean).join(" · ") || "Venue TBC"}
-                            </p>
-                          </td>
-                          <td className="px-3 py-3.5">
-                            <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${
-                              event.status === "Live" && !event.isPast
-                                ? "bg-[#56D99F]/12 text-[#56D99F]"
-                                : "bg-white/[0.06] text-white/35"
-                            }`}>
-                              {event.isPast ? "Past" : event.status}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3.5 text-right font-semibold tabular-nums text-white">
-                            {event.ticketsSold.toLocaleString()}
-                          </td>
-                          <td className="px-3 py-3.5 text-right font-bold tabular-nums text-[#F5A524]">
-                            {compactMoney.format(event.revenue)}
-                          </td>
-                          <td className="px-3 py-3.5 text-right tabular-nums text-white/60">
-                            {event.checkedIn.toLocaleString()}
-                          </td>
-                          <td className="px-4 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (productionMode) onOpenTicketSetup(event.id);
-                                else {
-                                  setEditingEvent(event);
-                                  setSubPage("create-event");
-                                }
-                              }}
-                              className="min-h-8 rounded-full border border-white/10 bg-white/[0.05] px-3 text-[12px] font-semibold text-white/70 hover:bg-white/[0.09] transition-colors"
-                            >
-                              {productionMode ? "Setup" : "Edit"}
-                            </button>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
-
             {shownEvents.length === 0 && (
               <Card className="py-12 text-center space-y-3">
                 <Calendar size={36} className="mx-auto text-muted-foreground" />
                 <p className="text-sm text-muted-foreground">
-                  No {eventFilter === "Ended" ? "past" : eventFilter.toLowerCase()} events match.
+                  No {eventFilter === "Past" ? "past" : "upcoming"} events.
                 </p>
                 {!productionMode ? (
-                  <Button
-                    variant="primary"
-                    onClick={() => {
-                      setEditingEvent(null);
-                      setSubPage("create-event");
-                    }}
-                    className="mx-auto"
-                  >
+                  <Button variant="primary" onClick={() => { setEditingEvent(null); setSubPage("create-event"); }} className="mx-auto">
                     Create Event
                   </Button>
                 ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Create the canonical event in Covert OS.
-                  </p>
+                  <p className="text-xs text-muted-foreground">Create the canonical event in Covert OS.</p>
                 )}
               </Card>
             )}
@@ -2200,11 +2086,23 @@ function CreateEventFlow({
   );
 }
 
-// --- Event Management (Stats, Issued Tickets, Promo Codes) ---
+// --- Event Management — 8-tab Posh-identical layout ---
 
 function EventManagementView({
   event,
   tickets,
+  orders,
+  customers: _customers,
+  campaigns,
+  onSendCampaign,
+  onDispatchCampaign: _onDispatchCampaign,
+  onDeleteCampaign: _onDeleteCampaign,
+  automations: _automations,
+  onToggleAutomation: _onToggleAutomation,
+  onUpdateAutomation: _onUpdateAutomation,
+  onCreateAutomation: _onCreateAutomation,
+  onDeleteAutomation: _onDeleteAutomation,
+  crew,
   onUpdateEvent,
   onEditEvent,
   onBack,
@@ -2212,22 +2110,58 @@ function EventManagementView({
 }: {
   event: Event;
   tickets: TicketRecord[];
+  orders: Order[];
+  customers: Customer[];
+  campaigns: Campaign[];
+  onSendCampaign: (c: Campaign) => void;
+  onDispatchCampaign?: (id: string) => Promise<void>;
+  onDeleteCampaign?: (id: string) => Promise<void>;
+  automations: AutomationRule[];
+  onToggleAutomation: (id: string) => void;
+  onUpdateAutomation?: (id: string, patch: Partial<AutomationRule>) => Promise<void>;
+  onCreateAutomation?: (rule: Omit<AutomationRule, "id" | "sentCount">) => Promise<void>;
+  onDeleteAutomation?: (id: string) => Promise<void>;
+  crew: CrewMember[];
   onUpdateEvent: (e: Event) => void;
   onEditEvent: () => void;
   onBack: () => void;
   showToast: (m: string) => void;
+  productionMode?: boolean;
 }) {
-  const [tab, setTab] = useState<"stats" | "tickets" | "promos">("stats");
-  const [newPromo, setNewPromo] = useState({
-    code: "",
-    value: 10,
-    type: "percent" as "percent" | "fixed",
-    maxUsage: "",
-  });
+  type MgmtTab = "overview" | "analytics" | "attendees" | "tickets" | "orders" | "marketing" | "team" | "settings";
+  const [tab, setTab] = useState<MgmtTab>("overview");
+
+  const [newPromo, setNewPromo] = useState({ code: "", value: 10, type: "percent" as "percent" | "fixed", maxUsage: "" });
   const [showPromoForm, setShowPromoForm] = useState(false);
+
+  const [attendeeFilter, setAttendeeFilter] = useState<"all" | "checked-in" | "not-checked-in">("all");
+  const [attendeeQuery, setAttendeeQuery] = useState("");
+
+  const [smsDrawerOpen, setSmsDrawerOpen] = useState(false);
+  const [smsBlastTab, setSmsBlastTab] = useState<"new" | "past">("new");
+  const [smsAudience, setSmsAudience] = useState<"all" | "vip" | "not-scanned">("all");
+  const [smsMessage, setSmsMessage] = useState("");
+  const [smsSending, setSmsSending] = useState(false);
+
+  const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+
+  const sentinelRef = useRef<HTMLDivElement>(null);
+  const [heroCollapsed, setHeroCollapsed] = useState(false);
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(
+      ([entry]) => { if (entry) setHeroCollapsed(!entry.isIntersecting); },
+      { threshold: 0 },
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, []);
 
   const totalCapacity = event.tiers.reduce((acc, t) => acc + t.quantity, 0);
   const capPct = totalCapacity > 0 ? Math.round((event.ticketsSold / totalCapacity) * 100) : 0;
+  const convPct = event.ticketsSold > 0 ? Math.round((event.checkedIn / event.ticketsSold) * 100) : 0;
 
   const chartData = [
     { name: "Wk 1", sales: Math.round(event.revenue * 0.14) },
@@ -2235,6 +2169,28 @@ function EventManagementView({
     { name: "Wk 3", sales: Math.round(event.revenue * 0.28) },
     { name: "Wk 4", sales: Math.round(event.revenue * 0.37) },
   ];
+
+  const recentOrders = [...orders]
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+    .slice(0, 5);
+
+  const eventCampaigns = campaigns.filter((c) => c.eventId === event.id);
+
+  const audienceCount =
+    smsAudience === "all"
+      ? tickets.length
+      : smsAudience === "vip"
+        ? tickets.filter((t) => t.tierName.toLowerCase().includes("vip")).length
+        : tickets.filter((t) => !t.checkedIn).length;
+
+  const filteredAttendees = tickets.filter((t) => {
+    const q = attendeeQuery.trim().toLowerCase();
+    const matchesQ = !q || t.customerName.toLowerCase().includes(q) || t.tierName.toLowerCase().includes(q) || t.code.toLowerCase().includes(q);
+    if (!matchesQ) return false;
+    if (attendeeFilter === "checked-in") return t.checkedIn;
+    if (attendeeFilter === "not-checked-in") return !t.checkedIn;
+    return true;
+  });
 
   const handleAddPromo = () => {
     if (!newPromo.code.trim()) return;
@@ -2247,296 +2203,620 @@ function EventManagementView({
       usageCount: 0,
       maxUsage: Number.isFinite(maxNum) && maxNum > 0 ? maxNum : undefined,
     };
-    onUpdateEvent({
-      ...event,
-      promoCodes: [created, ...(event.promoCodes || [])],
-    });
+    onUpdateEvent({ ...event, promoCodes: [created, ...(event.promoCodes || [])] });
     setNewPromo({ code: "", value: 10, type: "percent", maxUsage: "" });
     setShowPromoForm(false);
     showToast(`Promo code ${created.code} created.`);
   };
 
+  const handleSendSms = async () => {
+    if (!smsMessage.trim() || audienceCount === 0) return;
+    setSmsSending(true);
+    try {
+      const campaign: Campaign = {
+        id: `cmp-${Date.now()}`,
+        name: `${event.name} SMS`,
+        channel: "sms",
+        segment: smsAudience === "all" ? "All Contacts" : smsAudience === "vip" ? "VIP" : "Not Checked In",
+        eventId: event.id,
+        message: smsMessage,
+        status: "sent",
+        sentAt: new Date().toISOString(),
+        recipientCount: audienceCount,
+        deliveryRate: "0.97",
+        engagementRate: "0.22",
+      };
+      onSendCampaign(campaign);
+      showToast(`SMS sent to ${audienceCount} attendees.`);
+      setSmsMessage("");
+      setSmsDrawerOpen(false);
+    } finally {
+      setSmsSending(false);
+    }
+  };
+
+  const handleExportCsv = () => {
+    const rows = [
+      ["Name", "Tier", "Code", "Price Paid", "Checked In", "Admission #"],
+      ...tickets.map((t) => [
+        `"${t.customerName}"`, `"${t.tierName}"`, t.code,
+        `$${t.pricePaid ?? 0}`, t.checkedIn ? "Yes" : "No", String(t.admissionNumber ?? ""),
+      ]),
+    ];
+    const csv = rows.map((r) => r.join(",")).join("\n");
+    const blob = new Blob([csv], { type: "text/csv" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${event.name.replace(/[^a-z0-9]/gi, "-")}-attendees.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showToast("Attendee list exported.");
+  };
+
+  const mgmtTabs: { id: MgmtTab; label: string }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "analytics", label: "Analytics" },
+    { id: "attendees", label: `Attendees (${tickets.length})` },
+    { id: "tickets", label: "Tickets" },
+    { id: "orders", label: `Orders (${orders.length})` },
+    { id: "marketing", label: "Marketing" },
+    { id: "team", label: "Team" },
+    { id: "settings", label: "Settings" },
+  ];
+
   return (
-    <MobileScreen
-      header={
-        <MobileHeader
-          title="Manage Show"
-          subtitle={event.name}
-          onBack={onBack}
-          rightAction={
-            <button
-              type="button"
-              onClick={onEditEvent}
-              className="min-h-[38px] px-3 rounded-lg bg-[#1B1E27] border border-white/10 text-[12px] font-semibold"
-            >
-              Edit
-            </button>
-          }
-        />
-      }
-    >
-      <div className="space-y-5">
-        <Card className="p-0 overflow-hidden">
-          <div className="relative h-36 md:h-48">
-            <EventImage
-              src={resolveEventImage(event.image)}
-              alt={event.name}
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#13151B] via-black/30 to-transparent" />
-            <div className="bottom-3 left-4 right-4 md:bottom-4 md:left-6 md:right-6 absolute">
-              <p className="text-[11px] md:text-[12px] font-semibold text-[#F5A524]">
-                {event.status} · {event.date} · {event.venue}
-              </p>
-              <h2 className="font-display-title text-2xl md:text-3xl font-extrabold text-[#F0F1F5]">
-                {event.name}
-              </h2>
+    <>
+      <MobileScreen
+        header={
+          <MobileHeader
+            title={event.name}
+            onBack={onBack}
+            rightAction={
+              <button
+                type="button"
+                onClick={onEditEvent}
+                className="min-h-[36px] px-3 rounded-full bg-white/[0.07] border border-white/10 text-[12px] font-semibold text-white/80"
+              >
+                Edit
+              </button>
+            }
+          />
+        }
+      >
+        {/* Collapsing hero */}
+        <div className={`posh-mgmt-hero -mx-4${heroCollapsed ? " is-collapsed" : ""}`}>
+          <div className="relative h-[200px] overflow-hidden">
+            <EventImage src={resolveEventImage(event.image)} alt={event.name} className="w-full h-full object-cover" />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+            <div className="absolute bottom-3 left-4 right-4">
+              <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold mb-1 ${
+                event.status === "Live" && !event.isPast ? "text-[#56D99F]" : "text-white/50"
+              }`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${event.status === "Live" && !event.isPast ? "bg-[#56D99F]" : "bg-white/30"}`} />
+                {event.isPast ? "Past" : event.status}
+              </span>
+              <h2 className="font-display-title text-2xl font-extrabold text-white leading-tight">{event.name}</h2>
+              {(event.date || event.venue) && (
+                <p className="text-[12px] text-white/50 mt-0.5">
+                  {event.date}{event.venue ? ` · ${event.venue}` : ""}
+                </p>
+              )}
             </div>
           </div>
-        </Card>
-
-        <div className="grid grid-cols-3 gap-1 p-1 bg-[#13151B] border border-white/[0.07] rounded-xl md:w-[360px]">
-          {[
-            { id: "stats", label: "Stats" },
-            { id: "tickets", label: `Passes (${tickets.length})` },
-            { id: "promos", label: "Promos" },
-          ].map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setTab(t.id as "stats" | "tickets" | "promos")}
-              className={`min-h-[38px] rounded-lg text-[11px] md:text-[12px] font-semibold whitespace-nowrap ${
-                tab === t.id
-                  ? "bg-[#232734] text-[#F0F1F5] border border-white/[0.1]"
-                  : "text-[#8C92A0]"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
         </div>
 
-        {tab === "stats" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-            <div className="lg:col-span-7 space-y-4">
+        {/* IntersectionObserver sentinel */}
+        <div ref={sentinelRef} style={{ height: 1 }} />
+
+        {/* Sticky horizontal tab bar */}
+        <div className="sticky top-0 z-10 bg-black -mx-4 px-4 border-b border-white/[0.07]">
+          <div className="posh-tab-bar">
+            {mgmtTabs.map((t) => (
+              <button key={t.id} type="button" onClick={() => setTab(t.id)} className={tab === t.id ? "is-active" : ""}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Tab content */}
+        <div className="pt-4 space-y-5">
+
+          {/* Overview */}
+          {tab === "overview" && (
+            <div className="space-y-5">
               <div className="grid grid-cols-2 gap-3">
-                <Card>
-                  <p className="text-[11px] text-[#8C92A0]">Gross Revenue</p>
-                  <p className="text-2xl font-bold text-[#F5A524] tabular-nums mt-1">
-                    ${event.revenue.toLocaleString()}
+                <div className="posh-metric-tile">
+                  <p className="text-[11px] text-white/40 font-medium">Gross Revenue</p>
+                  <p className="text-[22px] font-bold tabular-nums text-[#F5A524] mt-1">{compactMoney.format(event.revenue)}</p>
+                </div>
+                <div className="posh-metric-tile">
+                  <p className="text-[11px] text-white/40 font-medium">Tickets Sold</p>
+                  <p className="text-[22px] font-bold tabular-nums text-white mt-1">
+                    {event.ticketsSold} <span className="text-[12px] text-white/35 font-normal">({capPct}%)</span>
                   </p>
-                </Card>
-                <Card>
-                  <p className="text-[11px] text-[#8C92A0]">Tickets Sold</p>
-                  <p className="text-2xl font-bold text-[#F0F1F5] tabular-nums mt-1">
-                    {event.ticketsSold}{" "}
-                    <span className="text-xs font-normal text-[#676C7A]">({capPct}%)</span>
-                  </p>
-                </Card>
+                </div>
+                <div className="posh-metric-tile">
+                  <p className="text-[11px] text-white/40 font-medium">Checked In</p>
+                  <p className="text-[22px] font-bold tabular-nums text-white mt-1">{event.checkedIn}</p>
+                </div>
+                <div className="posh-metric-tile">
+                  <p className="text-[11px] text-white/40 font-medium">Conversion</p>
+                  <p className="text-[22px] font-bold tabular-nums text-white mt-1">{convPct}%</p>
+                </div>
               </div>
 
               <Card className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-[#8C92A0]">Revenue Pace</span>
-                  <BarChart3 size={16} className="text-[#F5A524]" />
+                  <span className="text-[12px] font-semibold text-white/50">Revenue Pace</span>
+                  <BarChart3 size={15} className="text-[#F5A524]" />
                 </div>
-                <div className="h-44 md:h-56">
+                <div className="h-44">
                   <ResponsiveContainer width="100%" height="100%">
                     <AreaChart data={chartData}>
                       <defs>
-                        <linearGradient id="coGold" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#F5A524" stopOpacity={0.32} />
+                        <linearGradient id="coGoldOv" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="5%" stopColor="#F5A524" stopOpacity={0.3} />
                           <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
                         </linearGradient>
                       </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#222530" vertical={false} />
-                      <XAxis
-                        dataKey="name"
-                        stroke="#8C92A0"
-                        fontSize={11}
-                        tickLine={false}
-                        axisLine={false}
-                      />
+                      <CartesianGrid strokeDasharray="3 3" stroke="#1E1E1E" vertical={false} />
+                      <XAxis dataKey="name" stroke="#555" fontSize={11} tickLine={false} axisLine={false} />
                       <YAxis hide />
-                      <Tooltip
-                        contentStyle={{
-                          backgroundColor: "#13151B",
-                          border: "1px solid rgba(255,255,255,0.1)",
-                          borderRadius: "10px",
-                          fontSize: "12px",
-                        }}
-                      />
-                      <Area
-                        type="monotone"
-                        dataKey="sales"
-                        stroke="#F5A524"
-                        strokeWidth={2.5}
-                        fillOpacity={1}
-                        fill="url(#coGold)"
-                      />
+                      <Tooltip contentStyle={{ backgroundColor: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, fontSize: 12 }} />
+                      <Area type="monotone" dataKey="sales" stroke="#F5A524" strokeWidth={2.5} fillOpacity={1} fill="url(#coGoldOv)" />
                     </AreaChart>
                   </ResponsiveContainer>
                 </div>
               </Card>
+
+              {recentOrders.length > 0 && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[12px] font-semibold text-white/50">Recent Orders</span>
+                    <button type="button" onClick={() => setTab("orders")} className="text-[12px] font-semibold text-[#F5A524]">View all</button>
+                  </div>
+                  <div className="space-y-2">
+                    {recentOrders.map((o) => (
+                      <div key={o.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3">
+                        <div className="min-w-0">
+                          <p className="text-[13px] font-semibold text-white truncate">{o.customerName}</p>
+                          <p className="text-[11px] text-white/35 mt-0.5">{new Date(o.createdAt).toLocaleDateString()}</p>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span className="text-[13px] font-bold tabular-nums text-[#F5A524]">${o.total}</span>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            o.status === "confirmed" ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-white/[0.06] text-white/35"
+                          }`}>{o.status}</span>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
+          )}
 
-            <section className="lg:col-span-5 space-y-2.5">
-              <span className="text-[12px] font-semibold text-[#8C92A0] block">Tier Inventory</span>
-              {event.tiers.map((tier) => {
-                const pct =
-                  tier.quantity > 0 ? Math.min(100, (tier.sold / tier.quantity) * 100) : 0;
-                return (
-                  <Card key={tier.id} className="space-y-2">
-                    <div className="flex justify-between items-center text-[14px]">
-                      <span className="font-bold text-[#F0F1F5]">{tier.name}</span>
-                      <span className="font-mono text-xs tabular-nums text-[#C8CDD8]">
-                        ${tier.price} · {tier.sold}/{tier.quantity}
-                      </span>
-                    </div>
-                    <div className="w-full h-1.5 bg-[#0B0C10] rounded-full overflow-hidden">
-                      <div className="h-full bg-[#F5A524]" style={{ width: `${pct}%` }} />
-                    </div>
-                  </Card>
-                );
-              })}
-            </section>
-          </div>
-        )}
+          {/* Analytics */}
+          {tab === "analytics" && (
+            <div className="space-y-5">
+              <div>
+                <p className="text-[12px] font-semibold text-white/40 mb-2">Tickets by Tier</p>
+                <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
+                  <table className="w-full text-left text-[13px]">
+                    <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
+                      <tr>
+                        <th className="px-4 py-2.5">Tier</th>
+                        <th className="px-3 py-2.5 text-right">Price</th>
+                        <th className="px-3 py-2.5 text-right">Sold</th>
+                        <th className="px-4 py-2.5 text-right">Revenue</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {event.tiers.map((tier) => (
+                        <tr key={tier.id}>
+                          <td className="px-4 py-3 font-semibold text-white">{tier.name}</td>
+                          <td className="px-3 py-3 text-right tabular-nums text-white/60">${tier.price}</td>
+                          <td className="px-3 py-3 text-right tabular-nums text-white">{tier.sold}</td>
+                          <td className="px-4 py-3 text-right tabular-nums text-[#F5A524] font-bold">{compactMoney.format(tier.sold * tier.price)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
 
-        {tab === "tickets" && (
-          <div>
-            {tickets.length === 0 ? (
-              <Card className="py-10 text-center space-y-2">
-                <QrCode size={32} className="mx-auto text-zinc-600" />
-                <p className="text-sm text-zinc-400">
-                  No individual passes issued in current queue.
-                </p>
-              </Card>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                {tickets.map((tk) => (
-                  <Card key={tk.id} className="flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="font-bold text-[14px] truncate">{tk.customerName}</p>
-                      <p className="text-[12px] text-zinc-400 truncate">
-                        {tk.tierName} × {tk.quantity} · <span className="font-mono">{tk.code}</span>
-                      </p>
-                    </div>
-                    <span
-                      className={`text-[12px] font-semibold shrink-0 ${
-                        tk.checkedIn ? "text-emerald-400" : "text-zinc-400"
-                      }`}
-                    >
-                      {tk.checkedIn ? "Scanned" : "Valid"}
-                    </span>
-                  </Card>
+              <div>
+                <p className="text-[12px] font-semibold text-white/40 mb-2">Scan Status by Tier</p>
+                <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
+                  <table className="w-full text-left text-[13px]">
+                    <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
+                      <tr>
+                        <th className="px-4 py-2.5">Tier</th>
+                        <th className="px-3 py-2.5 text-right">Scanned</th>
+                        <th className="px-3 py-2.5 text-right">Total</th>
+                        <th className="px-4 py-2.5 text-right">Rate</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {event.tiers.map((tier) => {
+                        const tierTix = tickets.filter((t) => t.tierName === tier.name);
+                        const scanned = tierTix.filter((t) => t.checkedIn).length;
+                        const rate = tierTix.length > 0 ? Math.round((scanned / tierTix.length) * 100) : 0;
+                        return (
+                          <tr key={tier.id}>
+                            <td className="px-4 py-3 font-semibold text-white">{tier.name}</td>
+                            <td className="px-3 py-3 text-right tabular-nums text-[#56D99F] font-bold">{scanned}</td>
+                            <td className="px-3 py-3 text-right tabular-nums text-white/60">{tierTix.length}</td>
+                            <td className="px-4 py-3 text-right tabular-nums text-white">{rate}%</td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div>
+                <p className="text-[12px] font-semibold text-white/40 mb-2">Revenue by Channel</p>
+                <div className="grid grid-cols-2 gap-3">
+                  {["online", "door"].map((channel) => {
+                    const ch = orders.filter((o) => (o.channel || "online") === channel);
+                    const rev = ch.reduce((s, o) => s + o.total, 0);
+                    return (
+                      <div key={channel} className="posh-metric-tile">
+                        <p className="text-[11px] text-white/40 font-medium capitalize">{channel}</p>
+                        <p className="text-[20px] font-bold tabular-nums text-white mt-1">{compactMoney.format(rev)}</p>
+                        <p className="text-[11px] text-white/35 mt-0.5">{ch.length} orders</p>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Attendees */}
+          {tab === "attendees" && (
+            <div className="space-y-3">
+              <div className="posh-segment">
+                {([
+                  { id: "all" as const, label: "All" },
+                  { id: "checked-in" as const, label: "Checked In" },
+                  { id: "not-checked-in" as const, label: "Not Checked In" },
+                ]).map((f) => (
+                  <button key={f.id} type="button" onClick={() => setAttendeeFilter(f.id)} className={attendeeFilter === f.id ? "is-active" : ""}>{f.label}</button>
                 ))}
               </div>
-            )}
-          </div>
-        )}
-
-        {tab === "promos" && (
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-zinc-400">Active Promo Codes</span>
-              <button
-                type="button"
-                onClick={() => setShowPromoForm(!showPromoForm)}
-                className="text-[12px] font-semibold text-[#F5A524]"
-              >
-                + New Code
-              </button>
-            </div>
-            {showPromoForm && (
-              <Card className="space-y-3 md:max-w-xl">
-                <input
-                  value={newPromo.code}
-                  onChange={(e) =>
-                    setNewPromo({
-                      ...newPromo,
-                      code: e.target.value.toUpperCase(),
-                    })
-                  }
-                  placeholder="Code (e.g. COVERT15)"
-                  className="co-input py-2.5"
-                />
-                <div className="grid grid-cols-3 gap-2">
-                  <input
-                    type="number"
-                    min={1}
-                    value={newPromo.value}
-                    onChange={(e) =>
-                      setNewPromo({
-                        ...newPromo,
-                        value: Number(e.target.value),
-                      })
-                    }
-                    placeholder="Amount"
-                    className="co-input py-2.5 tabular-nums"
-                  />
-                  <select
-                    value={newPromo.type}
-                    onChange={(e) =>
-                      setNewPromo({
-                        ...newPromo,
-                        type: e.target.value as "percent" | "fixed",
-                      })
-                    }
-                    className="co-input py-2.5"
-                  >
-                    <option value="percent">% Off</option>
-                    <option value="fixed">$ Off</option>
-                  </select>
-                  <input
-                    type="number"
-                    min={1}
-                    value={newPromo.maxUsage}
-                    onChange={(e) => setNewPromo({ ...newPromo, maxUsage: e.target.value })}
-                    placeholder="Max uses"
-                    className="co-input py-2.5 tabular-nums"
-                  />
+              <div className="relative">
+                <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/35" />
+                <input value={attendeeQuery} onChange={(e) => setAttendeeQuery(e.target.value)} placeholder="Search attendees..." className="co-input pl-10 text-[14px]" />
+              </div>
+              {filteredAttendees.length === 0 ? (
+                <Card className="py-10 text-center space-y-2">
+                  <Users size={28} className="mx-auto text-white/20" />
+                  <p className="text-[13px] text-white/35">No attendees found.</p>
+                </Card>
+              ) : (
+                <div className="space-y-2">
+                  {filteredAttendees.map((tk, i) => (
+                    <div key={tk.id} className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3">
+                      <div className="h-9 w-9 shrink-0 rounded-full bg-[#F5A524]/15 flex items-center justify-center">
+                        <span className="text-[12px] font-bold text-[#F5A524]">{tk.customerName.charAt(0).toUpperCase()}</span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-semibold text-white truncate">{tk.customerName}</p>
+                        <p className="text-[11px] text-white/35">{tk.tierName} · #{tk.admissionNumber ?? i + 1}</p>
+                      </div>
+                      <span className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                        tk.checkedIn ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-white/[0.06] text-white/40"
+                      }`}>{tk.checkedIn ? "Scanned" : "Valid"}</span>
+                    </div>
+                  ))}
                 </div>
-                <Button variant="primary" className="w-full" onClick={handleAddPromo}>
-                  Save Code
-                </Button>
-              </Card>
-            )}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {(event.promoCodes || []).map((pc) => (
-                <Card key={pc.id} className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="font-mono font-bold text-[15px]">{pc.code}</p>
-                    <p className="text-[12px] text-[#8C92A0] tabular-nums">
-                      {pc.discountType === "percent" ? `${pc.value}% off` : `$${pc.value} off`} ·{" "}
-                      {pc.usageCount}
-                      {pc.maxUsage ? ` / ${pc.maxUsage}` : ""} uses
-                    </p>
+              )}
+            </div>
+          )}
+
+          {/* Tickets */}
+          {tab === "tickets" && (
+            <div className="space-y-5">
+              <div>
+                <p className="text-[12px] font-semibold text-white/40 mb-2">Tier Inventory</p>
+                <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
+                  <table className="w-full text-left text-[13px]">
+                    <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
+                      <tr>
+                        <th className="px-4 py-2.5">Tier</th>
+                        <th className="px-3 py-2.5 text-right">Price</th>
+                        <th className="px-3 py-2.5 text-right">Sold</th>
+                        <th className="px-3 py-2.5 text-right">Left</th>
+                        <th className="px-4 py-2.5 text-right">Revenue</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-white/[0.05]">
+                      {event.tiers.map((tier) => (
+                        <tr key={tier.id}>
+                          <td className="px-4 py-3 font-semibold text-white">{tier.name}</td>
+                          <td className="px-3 py-3 text-right tabular-nums text-white/60">${tier.price}</td>
+                          <td className="px-3 py-3 text-right tabular-nums text-white">{tier.sold}</td>
+                          <td className="px-3 py-3 text-right tabular-nums text-white/50">{Math.max(0, tier.quantity - tier.sold)}</td>
+                          <td className="px-4 py-3 text-right tabular-nums text-[#F5A524] font-bold">{compactMoney.format(tier.sold * tier.price)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-[12px] font-semibold text-white/40">Promo Codes</span>
+                  <button type="button" onClick={() => setShowPromoForm(!showPromoForm)} className="text-[12px] font-semibold text-[#F5A524]">+ New Code</button>
+                </div>
+                {showPromoForm && (
+                  <Card className="space-y-3">
+                    <input value={newPromo.code} onChange={(e) => setNewPromo({ ...newPromo, code: e.target.value.toUpperCase() })} placeholder="Code (e.g. COVERT15)" className="co-input py-2.5" />
+                    <div className="grid grid-cols-3 gap-2">
+                      <input type="number" min={1} value={newPromo.value} onChange={(e) => setNewPromo({ ...newPromo, value: Number(e.target.value) })} placeholder="Amount" className="co-input py-2.5 tabular-nums" />
+                      <select value={newPromo.type} onChange={(e) => setNewPromo({ ...newPromo, type: e.target.value as "percent" | "fixed" })} className="co-input py-2.5">
+                        <option value="percent">% Off</option>
+                        <option value="fixed">$ Off</option>
+                      </select>
+                      <input type="number" min={1} value={newPromo.maxUsage} onChange={(e) => setNewPromo({ ...newPromo, maxUsage: e.target.value })} placeholder="Max uses" className="co-input py-2.5 tabular-nums" />
+                    </div>
+                    <Button variant="primary" className="w-full" onClick={handleAddPromo}>Save Code</Button>
+                  </Card>
+                )}
+                <div className="space-y-2">
+                  {(event.promoCodes || []).length === 0 && !showPromoForm && (
+                    <Card className="py-6 text-center"><p className="text-[13px] text-white/35">No promo codes yet.</p></Card>
+                  )}
+                  {(event.promoCodes || []).map((pc) => (
+                    <Card key={pc.id} className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="font-mono font-bold text-[15px]">{pc.code}</p>
+                        <p className="text-[12px] text-white/40 tabular-nums">
+                          {pc.discountType === "percent" ? `${pc.value}% off` : `$${pc.value} off`} · {pc.usageCount}{pc.maxUsage ? ` / ${pc.maxUsage}` : ""} uses
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="text-[12px] font-semibold text-[#34D399]">Active</span>
+                        <button type="button" aria-label={`Delete promo ${pc.code}`} onClick={() => { onUpdateEvent({ ...event, promoCodes: (event.promoCodes || []).filter((x) => x.id !== pc.id) }); showToast(`Promo ${pc.code} deleted.`); }} className="min-w-[36px] min-h-[36px] rounded-lg bg-white/[0.05] flex items-center justify-center text-[#F87171]">
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    </Card>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Orders */}
+          {tab === "orders" && (
+            <div className="-mx-4">
+              <OrdersView
+                orders={orders}
+                cancellationRequests={[]}
+                onResolveCancellation={async () => {}}
+                onRequestRefund={async () => ""}
+                bottomNav={null}
+              />
+            </div>
+          )}
+
+          {/* Marketing */}
+          {tab === "marketing" && (
+            <div className="space-y-3">
+              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[14px] font-bold text-white">SMS Blast</p>
+                  <p className="text-[12px] text-white/40 mt-0.5">Send a text to your attendees</p>
+                </div>
+                <button type="button" onClick={() => { setSmsDrawerOpen(true); setSmsBlastTab("new"); }} className="shrink-0 min-h-[38px] px-4 rounded-full bg-[#F5A524] text-black text-[13px] font-bold">
+                  Send SMS
+                </button>
+              </div>
+              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3 opacity-50">
+                <div>
+                  <p className="text-[14px] font-bold text-white">Email Blast</p>
+                  <p className="text-[12px] text-white/40 mt-0.5">Coming soon</p>
+                </div>
+                <span className="text-[12px] text-white/35 font-semibold">Soon</span>
+              </div>
+              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3 opacity-50">
+                <div>
+                  <p className="text-[14px] font-bold text-white">Tracking Links</p>
+                  <p className="text-[12px] text-white/40 mt-0.5">UTM & attribution — Coming soon</p>
+                </div>
+                <span className="text-[12px] text-white/35 font-semibold">Soon</span>
+              </div>
+              {eventCampaigns.length > 0 && (
+                <div className="pt-2">
+                  <p className="text-[12px] font-semibold text-white/40 mb-2">Past Blasts</p>
+                  <div className="space-y-2">
+                    {eventCampaigns.map((c) => (
+                      <div key={c.id} className="rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-[13px] font-semibold text-white truncate">{c.name}</p>
+                          <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${c.status === "sent" ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-[#F5A524]/12 text-[#F5A524]"}`}>{c.status}</span>
+                        </div>
+                        <p className="text-[11px] text-white/35 mt-1 line-clamp-1">{c.message}</p>
+                        <p className="text-[11px] text-white/25 mt-0.5">{c.recipientCount} recipients · {c.channel.toUpperCase()}</p>
+                      </div>
+                    ))}
                   </div>
-                  <div className="flex items-center gap-2">
-                    <span className="text-[12px] font-semibold text-[#34D399]">Active</span>
-                    <button
-                      type="button"
-                      aria-label={`Delete promo ${pc.code}`}
-                      onClick={() => {
-                        onUpdateEvent({
-                          ...event,
-                          promoCodes: (event.promoCodes || []).filter((item) => item.id !== pc.id),
-                        });
-                        showToast(`Promo ${pc.code} deleted.`);
-                      }}
-                      className="min-w-[36px] min-h-[36px] rounded-lg bg-[#1B1E27] flex items-center justify-center text-[#F87171]"
-                    >
-                      <Trash2 size={15} />
-                    </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Team */}
+          {tab === "team" && (
+            <div className="space-y-3">
+              <p className="text-[12px] font-semibold text-white/40">Event Crew</p>
+              {crew.length === 0 ? (
+                <Card className="py-10 text-center space-y-2">
+                  <Users size={28} className="mx-auto text-white/20" />
+                  <p className="text-[13px] text-white/40">No crew assigned.</p>
+                  <p className="text-[12px] text-white/25">Add scanner access in Team Management.</p>
+                </Card>
+              ) : (
+                <div className="space-y-2">
+                  {crew.map((member) => (
+                    <div key={member.id} className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3">
+                      <div className="h-9 w-9 shrink-0 rounded-full bg-white/[0.07] flex items-center justify-center">
+                        <span className="text-[12px] font-bold text-white/60">{member.name.charAt(0).toUpperCase()}</span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <p className="text-[13px] font-semibold text-white truncate">{member.name}</p>
+                        <p className="text-[11px] text-white/35">{member.role}</p>
+                      </div>
+                      {member.phone && <p className="text-[12px] text-white/40 shrink-0">{member.phone}</p>}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Settings */}
+          {tab === "settings" && (
+            <div className="space-y-3">
+              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[14px] font-bold text-white">{event.status === "Live" ? "Published" : "Draft"}</p>
+                  <p className="text-[12px] text-white/40 mt-0.5">{event.status === "Live" ? "Visible to ticket buyers" : "Hidden from public"}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => { const s = event.status === "Live" ? "Draft" : "Live"; onUpdateEvent({ ...event, status: s }); showToast(`Event ${s === "Live" ? "published" : "set to draft"}.`); }}
+                  className={`min-h-[38px] px-5 rounded-full text-[13px] font-bold transition-colors ${event.status === "Live" ? "bg-white/[0.08] border border-white/10 text-white" : "bg-[#F5A524] text-black"}`}
+                >
+                  {event.status === "Live" ? "Unpublish" : "Publish"}
+                </button>
+              </div>
+
+              {event.publicSlug && (
+                <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
+                  <p className="text-[12px] font-semibold text-white/40 mb-1">Event Link</p>
+                  <p className="font-mono text-[13px] text-white/70 break-all">{event.publicSlug}</p>
+                </div>
+              )}
+
+              <button type="button" onClick={onEditEvent} className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4">
+                <p className="text-[14px] font-semibold text-white">Edit Event Details</p>
+                <ChevronRight size={16} className="text-white/35" />
+              </button>
+
+              <button type="button" onClick={handleExportCsv} className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4">
+                <p className="text-[14px] font-semibold text-white">Export Attendee List</p>
+                <ChevronRight size={16} className="text-white/35" />
+              </button>
+
+              {!showCancelConfirm ? (
+                <button type="button" onClick={() => setShowCancelConfirm(true)} className="w-full flex items-center justify-between gap-3 rounded-2xl border border-[#F87171]/20 bg-[#F87171]/[0.05] p-4">
+                  <p className="text-[14px] font-semibold text-[#F87171]">Cancel Event</p>
+                  <ChevronRight size={16} className="text-[#F87171]/50" />
+                </button>
+              ) : (
+                <Card className="space-y-3">
+                  <p className="text-[13px] font-semibold text-white">Cancel "{event.name}"?</p>
+                  <p className="text-[12px] text-white/50">This marks the event as ended. Issued tickets are unaffected.</p>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => setShowCancelConfirm(false)} className="flex-1 min-h-[40px] rounded-full bg-white/[0.07] text-[13px] font-semibold text-white">Keep</button>
+                    <button type="button" onClick={() => { onUpdateEvent({ ...event, status: "Ended" }); showToast("Event cancelled."); setShowCancelConfirm(false); }} className="flex-1 min-h-[40px] rounded-full bg-[#F87171]/20 text-[13px] font-semibold text-[#F87171]">Cancel Event</button>
                   </div>
                 </Card>
-              ))}
+              )}
             </div>
-          </div>
-        )}
-      </div>
-    </MobileScreen>
+          )}
+
+        </div>
+      </MobileScreen>
+
+      {/* SMS Blast Drawer */}
+      <Drawer.Root open={smsDrawerOpen} onOpenChange={setSmsDrawerOpen}>
+        <Drawer.Portal>
+          <Drawer.Overlay className="fixed inset-0 bg-black/60 z-40" />
+          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-[#111111] border-t border-white/[0.1] rounded-t-[20px] pb-8 max-h-[85vh] flex flex-col focus:outline-none">
+            <div className="mx-auto mt-3 mb-4 h-1 w-10 rounded-full bg-white/20 shrink-0" />
+            <div className="px-4 overflow-y-auto flex-1">
+              <h3 className="text-[17px] font-bold text-white mb-4">SMS Blast</h3>
+              <div className="posh-segment mb-4">
+                <button type="button" onClick={() => setSmsBlastTab("new")} className={smsBlastTab === "new" ? "is-active" : ""}>New SMS</button>
+                <button type="button" onClick={() => setSmsBlastTab("past")} className={smsBlastTab === "past" ? "is-active" : ""}>
+                  Past ({eventCampaigns.filter((c) => c.channel === "sms").length})
+                </button>
+              </div>
+
+              {smsBlastTab === "new" && (
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-[12px] font-semibold text-white/40 mb-2">Audience</p>
+                    <div className="grid grid-cols-3 gap-2">
+                      {([
+                        { id: "all" as const, label: "All Attendees", count: tickets.length },
+                        { id: "vip" as const, label: "VIP Only", count: tickets.filter((t) => t.tierName.toLowerCase().includes("vip")).length },
+                        { id: "not-scanned" as const, label: "Not Scanned", count: tickets.filter((t) => !t.checkedIn).length },
+                      ]).map((seg) => (
+                        <button
+                          key={seg.id}
+                          type="button"
+                          onClick={() => setSmsAudience(seg.id)}
+                          className={`flex flex-col items-center gap-1 p-3 rounded-xl border text-center transition-colors ${
+                            smsAudience === seg.id
+                              ? "border-[#F5A524] bg-[#F5A524]/[0.08] text-[#F5A524]"
+                              : "border-white/[0.07] bg-white/[0.03] text-white/50"
+                          }`}
+                        >
+                          <span className="text-[16px] font-bold tabular-nums">{seg.count}</span>
+                          <span className="text-[10px] font-semibold leading-tight">{seg.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <p className="text-[12px] font-semibold text-white/40">Message</p>
+                      <span className="text-[11px] text-white/30 tabular-nums">{smsMessage.length}/160</span>
+                    </div>
+                    <textarea value={smsMessage} onChange={(e) => setSmsMessage(e.target.value.slice(0, 320))} placeholder="Write your message here..." rows={4} className="co-input resize-none text-[14px]" />
+                  </div>
+                  <div className="flex gap-2 pb-2">
+                    <button type="button" onClick={() => setSmsDrawerOpen(false)} className="flex-1 min-h-[48px] rounded-full bg-white/[0.07] border border-white/10 text-[14px] font-semibold text-white">Cancel</button>
+                    <button type="button" disabled={!smsMessage.trim() || audienceCount === 0 || smsSending} onClick={handleSendSms} className="flex-1 min-h-[48px] rounded-full bg-[#F5A524] text-black text-[14px] font-bold disabled:opacity-40">
+                      {smsSending ? "Sending…" : `Send to ${audienceCount}`}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {smsBlastTab === "past" && (
+                <div className="space-y-2 pb-4">
+                  {eventCampaigns.filter((c) => c.channel === "sms").length === 0 ? (
+                    <div className="py-10 text-center"><p className="text-[13px] text-white/35">No past SMS blasts.</p></div>
+                  ) : (
+                    eventCampaigns.filter((c) => c.channel === "sms").map((c) => (
+                      <div key={c.id} className="rounded-xl border border-white/[0.07] bg-white/[0.03] px-4 py-3">
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <p className="text-[13px] font-semibold text-white truncate">{c.name}</p>
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${c.status === "sent" ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-[#F5A524]/12 text-[#F5A524]"}`}>{c.status}</span>
+                        </div>
+                        <p className="text-[12px] text-white/40 line-clamp-2">{c.message}</p>
+                        <p className="text-[11px] text-white/25 mt-1">{c.recipientCount} recipients</p>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
+    </>
   );
 }
 
