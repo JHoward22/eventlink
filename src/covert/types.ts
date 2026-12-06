@@ -124,6 +124,8 @@ export interface Event {
   city: string;
   image: string;
   status: "Draft" | "Live" | "Ended";
+  /** Derived from the canonical Covert OS event date; does not change publication state. */
+  isPast?: boolean;
   ticketsSold: number;
   revenue: number;
   tiers: TicketTier[];

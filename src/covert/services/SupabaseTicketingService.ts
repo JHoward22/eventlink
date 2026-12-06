@@ -43,6 +43,7 @@ import {
   schemaVersionSchema,
   staffOrderResultSchema,
 } from "./supabaseSchemas";
+import { isPastEventDate } from "../eventLifecycle";
 import {
   acceptOffline,
   ensureScannerDevice,
@@ -349,6 +350,7 @@ export class SupabaseTicketingService implements TicketingService {
             : row.publication_status === "ended"
               ? "Ended"
               : "Draft",
+        isPast: row.publication_status === "ended" || isPastEventDate(row.event_date, row.timezone),
         ticketsSold: summary?.sold ?? 0,
         revenue: (summary?.gross_minor ?? 0) / 100,
         checkedIn: summary?.checked_in ?? 0,

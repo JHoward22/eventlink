@@ -237,7 +237,7 @@ export function CustomerLayout({
       e.venue.toLowerCase().includes(searchQuery.toLowerCase()) ||
       e.city.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesCategory = categoryFilter === "All" || e.category === categoryFilter;
-    const isPast = e.status === "Ended";
+    const isPast = e.isPast || e.status === "Ended";
     if (filter === "upcoming") return matchesSearch && matchesCategory && !isPast;
     if (filter === "past") return matchesSearch && matchesCategory && isPast;
     return matchesSearch && matchesCategory;

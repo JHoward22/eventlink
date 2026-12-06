@@ -206,7 +206,10 @@ export function PromoterLayout({
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   const liveEvents = events.filter((e) => !e.isTemplate);
-  const nextEvent = liveEvents.find((e) => e.status === "Live") || liveEvents[0];
+  const nextEvent =
+    liveEvents.find((e) => e.status === "Live" && !e.isPast) ||
+    liveEvents.find((e) => !e.isPast) ||
+    liveEvents[0];
   const viewingEvent = events.find((e) => e.id === viewingEventId) || null;
   const viewingCustomer = customers.find((c) => c.id === viewingCustomerId) || null;
   const firstPhaseDisabled =
@@ -594,9 +597,11 @@ export function PromoterLayout({
     }
 
     if (activeTab === "events") {
-      const shownEvents = liveEvents.filter(
-        (e) => eventFilter === "All" || e.status === eventFilter,
-      );
+      const shownEvents = liveEvents.filter((event) => {
+        if (eventFilter === "All") return true;
+        const lifecycleStatus = event.isPast ? "Ended" : event.status;
+        return lifecycleStatus === eventFilter;
+      });
       return (
         <MobileScreen
           header={
@@ -677,13 +682,13 @@ export function PromoterLayout({
                     <div className="absolute inset-0 bg-gradient-to-t from-black via-black/15 to-transparent" />
                     <div className="absolute inset-x-0 bottom-0 min-w-0 p-5">
                       <span className="mb-2 inline-flex rounded-full border border-white/20 bg-black/40 px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-[0.15em] text-white backdrop-blur">
-                        {event.status}
+                        {event.isPast ? "Ended" : event.status}
                       </span>
                       <p className="font-display-title text-[32px] font-extrabold uppercase text-[#F6F1E7]">
                         {event.name}
                       </p>
                       <p className="text-[12px] text-[#8C92A0] truncate mt-0.5">
-                        {event.status} · {event.date} · {event.venue}
+                        {event.isPast ? "Ended" : event.status} · {event.date} · {event.venue}
                       </p>
                       <p className="text-[12px] font-semibold text-[#F5A524] tabular-nums mt-1">
                         {event.ticketsSold.toLocaleString()} sold · $
@@ -1198,7 +1203,7 @@ function CreateEventFlow({
     ],
   });
 
-  const templates = events.filter((e) => e.isTemplate || e.status === "Ended");
+  const templates = events.filter((e) => e.isTemplate || e.status === "Ended" || e.isPast);
 
   const addTier = () => {
     const newId = `t-${Date.now()}`;

@@ -74,7 +74,9 @@ export function DoorStaffLayout({
   onExitDoorMode?: () => void;
   loadError?: string | null;
 }) {
-  const liveEvents = events.filter((e) => e.status !== "Draft" && !e.isTemplate);
+  const liveEvents = events.filter(
+    (e) => e.status !== "Draft" && e.status !== "Ended" && !e.isPast && !e.isTemplate,
+  );
   const [activeEventId, setActiveEventId] = useState(liveEvents[0]?.id || events[0]?.id || "");
   const [doorSubPage, setDoorSubPage] = useState<
     "search" | "vip" | "history" | "conflicts" | "switcher" | "chat" | "walkup" | null

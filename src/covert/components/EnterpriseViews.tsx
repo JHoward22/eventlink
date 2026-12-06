@@ -1193,7 +1193,7 @@ export function SettingsView({
                         >
                           <option value="">Assign event…</option>
                           {events
-                            .filter((event) => event.status !== "Ended")
+                            .filter((event) => event.status !== "Ended" && !event.isPast)
                             .map((event) => (
                               <option key={event.id} value={event.id}>
                                 {event.name}
