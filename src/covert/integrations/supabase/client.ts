@@ -4,8 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 // These are public browser credentials (not the service-role secret), so the
 // app can still connect when Lovable does not inject environment variables for
 // a Supabase project already attached to the OS Lovable project.
-const SHARED_SUPABASE_URL = "https://cailxnkbtcbmglptorub.supabase.co";
-const SHARED_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_HTY97yD5EpSM8TB5UFFr3Q_1rLIQHH4";
+const SHARED_SUPABASE_URL = "https://dmutcdvqcmchoqqvaftg.supabase.co";
+const SHARED_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_g1CwOqH6s9wkT6ukjKDURQ_bSohj1Uq";
 
 const url = import.meta.env.VITE_SUPABASE_URL?.trim() || SHARED_SUPABASE_URL;
 const publishableKey =
