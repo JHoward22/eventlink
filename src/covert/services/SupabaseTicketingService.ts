@@ -58,7 +58,7 @@ import {
   signScannerRequest,
 } from "./offlineScanner";
 
-const EXPECTED_SCHEMA_VERSION = 4;
+const EXPECTED_SCHEMA_VERSION = 3;
 
 const emptySnapshot = (): TicketingSnapshot => ({
   version: EXPECTED_SCHEMA_VERSION,
@@ -756,8 +756,8 @@ export class SupabaseTicketingService implements TicketingService {
           ? this.queryCancellationRequests()
           : Promise.resolve([]),
         sessionData.session && staffSurface ? this.queryCustomers().catch(() => []) : Promise.resolve([]),
-        sessionData.session && staffSurface ? this.queryCampaigns() : Promise.resolve([]),
-        sessionData.session && staffSurface ? this.queryAutomations() : Promise.resolve([]),
+        sessionData.session && staffSurface ? this.queryCampaigns().catch(() => []) : Promise.resolve([]),
+        sessionData.session && staffSurface ? this.queryAutomations().catch(() => []) : Promise.resolve([]),
         sessionData.session && staffSurface ? this.queryRefunds().catch(() => []) : Promise.resolve([]),
       ]);
     this.snapshot = {

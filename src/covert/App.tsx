@@ -612,6 +612,7 @@ export default function App() {
               onPreviewCustomerStore={() => requestRoleChange("customer")}
               onResetDemo={handleResetDemo}
               showToast={showToast}
+              covertOsBaseUrl={covertOsBaseUrl || undefined}
             />
           )
         )}

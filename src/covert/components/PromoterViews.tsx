@@ -9,6 +9,7 @@ import {
   Copy,
   Database,
   DollarSign,
+  ExternalLink,
   Home,
   Layout,
   Lock,
@@ -155,6 +156,7 @@ export function PromoterLayout({
   onPreviewCustomerStore,
   onResetDemo,
   showToast,
+  covertOsBaseUrl,
 }: {
   activeTab: string;
   setActiveTab: (t: string) => void;
@@ -224,6 +226,7 @@ export function PromoterLayout({
   onPreviewCustomerStore: () => void;
   onResetDemo: () => Promise<void>;
   showToast: (m: string) => void;
+  covertOsBaseUrl?: string;
 }) {
   const [subPage, setSubPage] = useState<string | null>(null);
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
@@ -544,6 +547,41 @@ export function PromoterLayout({
 
   const renderContent = () => {
     if (subPage === "create-event") {
+      if (productionMode && !editingEvent) {
+        return (
+          <MobileScreen header={<MobileHeader title="New Event" onBack={() => setSubPage(null)} />}>
+            <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-6 gap-5">
+              <div className="grid h-14 w-14 place-items-center rounded-2xl bg-[#F5A524]/12">
+                <ExternalLink size={26} className="text-[#F5A524]" />
+              </div>
+              <div className="space-y-2">
+                <h2 className="text-[22px] font-bold text-white tracking-[-0.02em]">Create events in Covert OS</h2>
+                <p className="text-[14px] text-white/50 leading-relaxed max-w-[320px]">
+                  Events are created and managed in Covert OS. Once published there, they sync here automatically for ticketing setup.
+                </p>
+              </div>
+              {covertOsBaseUrl ? (
+                <a
+                  href={`${covertOsBaseUrl}/events`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 min-h-[48px] px-6 rounded-full bg-[#F5A524] text-black font-bold text-[15px]"
+                >
+                  Open Covert OS <ExternalLink size={15} />
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setSubPage(null)}
+                  className="inline-flex items-center gap-2 min-h-[48px] px-6 rounded-full bg-white/[0.08] text-white font-semibold text-[15px] border border-white/10"
+                >
+                  Back to Events
+                </button>
+              )}
+            </div>
+          </MobileScreen>
+        );
+      }
       return (
         <CreateEventFlow
           events={events}
