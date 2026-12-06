@@ -17,6 +17,7 @@ import {
   Plus,
   QrCode,
   Scan,
+  Search,
   Settings,
   ShoppingBag,
   Ticket,
@@ -74,6 +75,31 @@ import { StaffChat } from "./StaffChat";
 import { AlertsHubView, CRMView, CustomerProfileView } from "./AlertsCRMViews";
 import { InboxView, OrdersView, ReportsView, SettingsView } from "./EnterpriseViews";
 
+const compactMoney = new Intl.NumberFormat("en-US", {
+  style: "currency",
+  currency: "USD",
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+
+const eventDateParts = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}/.test(value)) return { month: "TBD", day: "--", label: "Date TBC" };
+  const date = new Date(`${value.slice(0, 10)}T12:00:00Z`);
+  return {
+    month: new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" })
+      .format(date)
+      .toUpperCase(),
+    day: new Intl.DateTimeFormat("en-US", { day: "2-digit", timeZone: "UTC" }).format(date),
+    label: new Intl.DateTimeFormat("en-US", {
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+      timeZone: "UTC",
+    }).format(date),
+  };
+};
+
 export function PromoterLayout({
   activeTab,
   setActiveTab,
@@ -84,7 +110,6 @@ export function PromoterLayout({
   onResolveCancellation,
   onCreateEvent,
   onUpdateEvent,
-  onDeleteEvent,
   onOpenTicketSetup,
   customers,
   onAddCustomer,
@@ -203,7 +228,8 @@ export function PromoterLayout({
   const [viewingCustomerId, setViewingCustomerId] = useState<string | null>(null);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [eventFilter, setEventFilter] = useState<"All" | "Live" | "Draft" | "Ended">("All");
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [eventQuery, setEventQuery] = useState("");
+  const [quickActionsOpen, setQuickActionsOpen] = useState(false);
 
   const liveEvents = events.filter((e) => !e.isTemplate);
   const nextEvent =
@@ -238,28 +264,165 @@ export function PromoterLayout({
     setActiveTab(tabId);
   };
 
+  const mobileNavItems = navItems.filter((item) =>
+    ["home", "events", "orders", "ops"].includes(item.id),
+  );
+  const quickActions = [
+    {
+      label: productionMode ? "Event setup" : "New event",
+      hint: productionMode ? "Configure the next event's products" : "Create a demo event",
+      icon: Calendar,
+      run: () => {
+        if (productionMode && nextEvent) onOpenTicketSetup(nextEvent.id);
+        else if (productionMode) setActiveTab("events");
+        else {
+          setEditingEvent(null);
+          setSubPage("create-event");
+        }
+      },
+    },
+    {
+      label: "Door scanner",
+      hint: "Open assigned-event check-in",
+      icon: Scan,
+      run: onEnterDoorMode,
+    },
+    {
+      label: "Reports",
+      hint: "Sales, attendance and exports",
+      icon: BarChart3,
+      run: () => setActiveTab("reports"),
+    },
+    {
+      label: "Fan preview",
+      hint: "Review the public ticket experience",
+      icon: Ticket,
+      run: onPreviewCustomerStore,
+    },
+  ];
+
   const bottomNav = (
-    <nav className="flex gap-1 overflow-x-auto no-scrollbar">
-      {navItems.map((item) => {
-        const Icon = item.icon;
-        const active = activeTab === item.id && !subPage;
-        return (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => navigatePrimary(item.id)}
-            className={`min-h-[48px] min-w-[68px] flex-1 flex flex-col items-center justify-center gap-1 rounded-xl transition-colors whitespace-nowrap ${
-              active ? "text-[#F0F1F5]" : "text-[#676C7A] hover:text-[#C8CDD8]"
-            }`}
+    <>
+      <nav className="grid grid-cols-5 items-end" aria-label="Ticket operations">
+        {mobileNavItems.slice(0, 2).map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id && !subPage;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigatePrimary(item.id)}
+              className={`min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
+                active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <span className={active ? "text-primary" : ""}>
+                <Icon size={20} />
+              </span>
+              <span className="text-[10px] font-semibold leading-none">{item.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          aria-label="Open quick actions"
+          aria-expanded={quickActionsOpen}
+          onClick={() => {
+            hapticFeedback("medium");
+            setQuickActionsOpen(true);
+          }}
+          className="group flex min-h-[52px] flex-col items-center justify-end gap-1 text-[10px] font-semibold text-foreground"
+        >
+          <span className="grid size-12 -translate-y-1 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_8px_24px_rgba(0,0,0,0.28)] transition-transform group-active:scale-95">
+            <Plus size={22} strokeWidth={2.5} />
+          </span>
+          <span className="-mt-1">Quick</span>
+        </button>
+        {mobileNavItems.slice(2).map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id && !subPage;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => navigatePrimary(item.id)}
+              className={`min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
+                active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Icon size={20} className={active ? "text-primary" : ""} />
+              <span className="text-[10px] font-semibold leading-none">{item.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+      <AnimatePresence>
+        {quickActionsOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-end bg-black/60 md:hidden"
+            onClick={() => setQuickActionsOpen(false)}
           >
-            <span className={active ? "text-[#F5A524]" : ""}>
-              <Icon size={20} />
-            </span>
-            <span className="text-[11px] font-semibold leading-none">{item.label}</span>
-          </button>
-        );
-      })}
-    </nav>
+            <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Quick actions"
+              initial={{ y: "100%" }}
+              animate={{ y: 0 }}
+              exit={{ y: "100%" }}
+              transition={{ type: "spring", damping: 30, stiffness: 320 }}
+              onClick={(event) => event.stopPropagation()}
+              className="w-full rounded-t-2xl border-t border-border bg-popover px-4 pt-4 safe-bottom"
+            >
+              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-muted-foreground/35" />
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <h2 className="text-[18px] font-bold text-foreground">Quick actions</h2>
+                  <p className="mt-0.5 text-[12px] text-muted-foreground">
+                    Common ticket operations
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Close quick actions"
+                  onClick={() => setQuickActionsOpen(false)}
+                  className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+              <div className="mt-4 grid grid-cols-2 gap-2.5 pb-3">
+                {quickActions.map((action) => {
+                  const Icon = action.icon;
+                  return (
+                    <button
+                      key={action.label}
+                      type="button"
+                      onClick={() => {
+                        setQuickActionsOpen(false);
+                        action.run();
+                      }}
+                      className="flex min-h-[108px] flex-col justify-between rounded-xl border border-border bg-muted/35 p-3 text-left active:bg-muted"
+                    >
+                      <span className="grid size-9 place-items-center rounded-lg bg-primary/15 text-primary">
+                        <Icon size={18} />
+                      </span>
+                      <span>
+                        <span className="block text-[14px] font-bold text-foreground">
+                          {action.label}
+                        </span>
+                        <span className="mt-0.5 line-clamp-2 block text-[11px] leading-snug text-muted-foreground">
+                          {action.hint}
+                        </span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </motion.div>
+          </div>
+        )}
+      </AnimatePresence>
+    </>
   );
 
   if (firstPhaseDisabled) {
@@ -598,6 +761,13 @@ export function PromoterLayout({
 
     if (activeTab === "events") {
       const shownEvents = liveEvents.filter((event) => {
+        const query = eventQuery.trim().toLowerCase();
+        const matchesQuery =
+          !query ||
+          `${event.name} ${event.venue} ${event.city} ${event.category}`
+            .toLowerCase()
+            .includes(query);
+        if (!matchesQuery) return false;
         if (eventFilter === "All") return true;
         const lifecycleStatus = event.isPast ? "Ended" : event.status;
         return lifecycleStatus === eventFilter;
@@ -628,150 +798,219 @@ export function PromoterLayout({
           }
           bottomBar={bottomNav}
         >
-          <div className="space-y-7">
-            <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-              <div>
-                <p className="co-kicker">Event portfolio</p>
-                <h1 className="mt-2 font-display-title text-[38px] font-bold text-foreground md:text-[48px]">
-                  Events
-                </h1>
+          <div className="space-y-4">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="relative w-full lg:max-w-sm">
+                <Search
+                  size={16}
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
+                />
+                <input
+                  value={eventQuery}
+                  onChange={(event) => setEventQuery(event.target.value)}
+                  placeholder="Search events or venues"
+                  aria-label="Search events"
+                  className="co-input min-h-10 py-2 pl-9 text-[14px]"
+                />
               </div>
-              <p className="max-w-sm text-[13px] leading-6 text-[#8E8B85]">
-                Configure products, watch pace and move from planning to doors without losing the
-                event context.
-              </p>
-            </div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex gap-2 overflow-x-auto no-scrollbar">
-                {(["All", "Live", "Draft", "Ended"] as const).map((status) => (
-                  <button
-                    key={status}
-                    type="button"
-                    onClick={() => setEventFilter(status)}
-                    className={`co-pill ${
-                      eventFilter === status
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : ""
-                    }`}
-                  >
-                    {status}
-                  </button>
-                ))}
-              </div>
-              <span className="hidden sm:inline text-[12px] text-[#8C92A0] tabular-nums">
-                Showing {shownEvents.length} {shownEvents.length === 1 ? "show" : "shows"}
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-5 md:gap-6">
-              {shownEvents.map((event) => (
-                <Card
-                  key={event.id}
-                  onClick={() => {
-                    setViewingEventId(event.id);
-                    setSubPage("event-stats");
-                  }}
-                  className="!p-0 overflow-hidden flex flex-col justify-between group"
-                >
-                  <div className="relative h-64 overflow-hidden">
-                    <EventImage
-                      src={resolveEventImage(event.image)}
-                      alt={event.name}
-                      className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.035]"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/15 to-transparent" />
-                    <div className="absolute inset-x-0 bottom-0 min-w-0 p-5">
-                      <span className="mb-2 inline-flex rounded-full border border-white/20 bg-black/40 px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-[0.15em] text-white backdrop-blur">
-                        {event.isPast ? "Ended" : event.status}
-                      </span>
-                      <p className="font-display-title text-[32px] font-extrabold uppercase text-[#F6F1E7]">
-                        {event.name}
-                      </p>
-                      <p className="text-[12px] text-[#8C92A0] truncate mt-0.5">
-                        {event.isPast ? "Ended" : event.status} · {event.date} · {event.venue}
-                      </p>
-                      <p className="text-[12px] font-semibold text-[#F5A524] tabular-nums mt-1">
-                        {event.ticketsSold.toLocaleString()} sold · $
-                        {event.revenue.toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div
-                    className="flex items-center justify-end gap-2 p-4 border-t border-white/[0.08]"
-                    onClick={(e) => e.stopPropagation()}
-                  >
+              <div className="flex items-center justify-between gap-3">
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                  {(["All", "Live", "Draft", "Ended"] as const).map((status) => (
                     <button
+                      key={status}
                       type="button"
-                      onClick={() => {
-                        if (productionMode) onOpenTicketSetup(event.id);
-                        else {
-                          setEditingEvent(event);
-                          setSubPage("create-event");
-                        }
-                      }}
-                      className="px-3 min-h-[36px] rounded-lg bg-[#1B1E27] text-[12px] font-semibold text-[#C8CDD8] hover:text-[#F0F1F5]"
+                      onClick={() => setEventFilter(status)}
+                      className={`co-pill ${
+                        eventFilter === status
+                          ? "bg-primary text-primary-foreground border-primary"
+                          : ""
+                      }`}
                     >
-                      {productionMode ? "Ticket setup" : "Edit"}
+                      {status === "Ended" ? "Past" : status}
                     </button>
-                    {!productionMode &&
-                      (pendingDeleteId === event.id ? (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await onDeleteEvent(event.id);
-                              setPendingDeleteId(null);
-                              showToast("Event deleted.");
-                            }}
-                            className="px-3 min-h-[36px] rounded-lg bg-[#EF4444] text-white text-[12px] font-semibold"
-                          >
-                            Confirm
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setPendingDeleteId(null)}
-                            className="px-2.5 min-h-[36px] rounded-lg bg-[#1B1E27] text-[#8C92A0] text-[12px]"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => setPendingDeleteId(event.id)}
-                          className="px-3 min-h-[36px] rounded-lg bg-[#1B1E27] text-[12px] font-semibold text-[#F87171] hover:text-red-300"
-                        >
-                          Delete
-                        </button>
-                      ))}
-                  </div>
-                </Card>
-              ))}
-
-              {shownEvents.length === 0 && (
-                <Card className="py-12 text-center space-y-3 md:col-span-2 lg:col-span-3">
-                  <Calendar size={36} className="mx-auto text-[#676C7A]" />
-                  <p className="text-sm text-[#8C92A0]">No {eventFilter.toLowerCase()} events.</p>
-                  {!productionMode ? (
-                    <Button
-                      variant="primary"
-                      onClick={() => {
-                        setEditingEvent(null);
-                        setSubPage("create-event");
-                      }}
-                      className="mx-auto"
-                    >
-                      Create Event
-                    </Button>
-                  ) : (
-                    <p className="text-xs text-[#676C7A]">
-                      Create the canonical event in Covert OS.
-                    </p>
-                  )}
-                </Card>
-              )}
+                  ))}
+                </div>
+                <span className="shrink-0 text-[12px] text-muted-foreground tabular-nums">
+                  {shownEvents.length} {shownEvents.length === 1 ? "event" : "events"}
+                </span>
+              </div>
             </div>
+
+            <div className="space-y-3 md:hidden">
+              {shownEvents.map((event) => {
+                const date = eventDateParts(event.date);
+                return (
+                  <Card
+                    key={event.id}
+                    onClick={() => {
+                      setViewingEventId(event.id);
+                      setSubPage("event-stats");
+                    }}
+                    className="!p-0 overflow-hidden"
+                  >
+                    <div className="flex items-start gap-3 p-4">
+                      <div className="flex w-12 shrink-0 flex-col items-center rounded-lg border border-border bg-muted/45 py-1.5">
+                        <span className="text-[9px] font-extrabold tracking-[0.12em] text-primary">
+                          {date.month}
+                        </span>
+                        <span className="text-[20px] font-bold leading-tight text-foreground">
+                          {date.day}
+                        </span>
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-[15px] font-bold text-foreground">
+                              {event.name}
+                            </p>
+                            <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                              {[event.venue, event.city].filter(Boolean).join(" · ") || "Venue TBC"}
+                            </p>
+                          </div>
+                          <span className="shrink-0 rounded-full border border-border bg-muted/45 px-2 py-1 text-[10px] font-bold text-muted-foreground">
+                            {event.isPast ? "Past" : event.status}
+                          </span>
+                        </div>
+                        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border/70 pt-3">
+                          <div>
+                            <p className="text-[10px] text-muted-foreground">Sold</p>
+                            <p className="text-[13px] font-bold tabular-nums">
+                              {event.ticketsSold.toLocaleString()}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-muted-foreground">Gross</p>
+                            <p className="text-[13px] font-bold tabular-nums">
+                              {compactMoney.format(event.revenue)}
+                            </p>
+                          </div>
+                          <div>
+                            <p className="text-[10px] text-muted-foreground">Checked in</p>
+                            <p className="text-[13px] font-bold tabular-nums">
+                              {event.checkedIn.toLocaleString()}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      className="flex items-center justify-between border-t border-border bg-muted/20 px-4 py-2.5"
+                      onClick={(clickEvent) => clickEvent.stopPropagation()}
+                    >
+                      <span className="text-[11px] text-muted-foreground">{date.label}</span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (productionMode) onOpenTicketSetup(event.id);
+                          else {
+                            setEditingEvent(event);
+                            setSubPage("create-event");
+                          }
+                        }}
+                        className="min-h-8 rounded-lg px-3 text-[12px] font-semibold text-primary hover:bg-primary/10"
+                      >
+                        {productionMode ? "Ticket setup" : "Edit"}
+                      </button>
+                    </div>
+                  </Card>
+                );
+              })}
+            </div>
+
+            {shownEvents.length > 0 && (
+              <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
+                <table className="w-full table-fixed text-left text-[13px]">
+                  <thead className="border-b border-border bg-muted/25 text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+                    <tr>
+                      <th className="w-32 px-4 py-3">Date</th>
+                      <th className="px-3 py-3">Event</th>
+                      <th className="w-28 px-3 py-3">State</th>
+                      <th className="w-24 px-3 py-3 text-right">Sold</th>
+                      <th className="w-28 px-3 py-3 text-right">Gross</th>
+                      <th className="w-28 px-3 py-3 text-right">Checked in</th>
+                      <th className="w-32 px-4 py-3" aria-label="Actions" />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/70">
+                    {shownEvents.map((event) => {
+                      const date = eventDateParts(event.date);
+                      return (
+                        <tr
+                          key={event.id}
+                          onClick={() => {
+                            setViewingEventId(event.id);
+                            setSubPage("event-stats");
+                          }}
+                          className="cursor-pointer transition-colors hover:bg-muted/35"
+                        >
+                          <td className="px-4 py-3 font-semibold text-foreground">{date.label}</td>
+                          <td className="px-3 py-3">
+                            <p className="truncate font-bold text-foreground">{event.name}</p>
+                            <p className="truncate text-[12px] text-muted-foreground">
+                              {[event.venue, event.city].filter(Boolean).join(" · ") || "Venue TBC"}
+                            </p>
+                          </td>
+                          <td className="px-3 py-3">
+                            <span className="inline-flex rounded-full border border-border bg-muted/40 px-2 py-1 text-[10px] font-bold text-muted-foreground">
+                              {event.isPast ? "Past" : event.status}
+                            </span>
+                          </td>
+                          <td className="px-3 py-3 text-right font-semibold tabular-nums">
+                            {event.ticketsSold.toLocaleString()}
+                          </td>
+                          <td className="px-3 py-3 text-right font-semibold tabular-nums">
+                            {compactMoney.format(event.revenue)}
+                          </td>
+                          <td className="px-3 py-3 text-right tabular-nums">
+                            {event.checkedIn.toLocaleString()}
+                          </td>
+                          <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (productionMode) onOpenTicketSetup(event.id);
+                                else {
+                                  setEditingEvent(event);
+                                  setSubPage("create-event");
+                                }
+                              }}
+                              className="min-h-8 rounded-lg border border-border px-3 text-[12px] font-semibold text-foreground hover:bg-muted"
+                            >
+                              {productionMode ? "Setup" : "Edit"}
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {shownEvents.length === 0 && (
+              <Card className="py-12 text-center space-y-3">
+                <Calendar size={36} className="mx-auto text-muted-foreground" />
+                <p className="text-sm text-muted-foreground">
+                  No {eventFilter === "Ended" ? "past" : eventFilter.toLowerCase()} events match.
+                </p>
+                {!productionMode ? (
+                  <Button
+                    variant="primary"
+                    onClick={() => {
+                      setEditingEvent(null);
+                      setSubPage("create-event");
+                    }}
+                    className="mx-auto"
+                  >
+                    Create Event
+                  </Button>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Create the canonical event in Covert OS.
+                  </p>
+                )}
+              </Card>
+            )}
           </div>
         </MobileScreen>
       );
@@ -796,10 +1035,10 @@ export function PromoterLayout({
                     setIsNotificationsOpen(true);
                     if (unreadNotifs > 0) onMarkNotificationsRead();
                   }}
-                  className={`min-w-[40px] min-h-[40px] rounded-xl bg-[#13151B] border flex items-center justify-center gap-1 px-2.5 ${
+                  className={`flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-lg border bg-card px-2.5 transition-colors hover:bg-muted ${
                     unreadNotifs > 0
-                      ? "border-[#F5A524]/40 text-[#F5A524]"
-                      : "border-white/[0.08] text-[#9499A6]"
+                      ? "border-primary/40 text-primary"
+                      : "border-border text-muted-foreground"
                   }`}
                 >
                   <Bell size={17} />
@@ -807,44 +1046,48 @@ export function PromoterLayout({
                     <span className="text-[11px] font-bold tabular-nums">{unreadNotifs}</span>
                   )}
                 </button>
-                <button
-                  type="button"
-                  aria-label="Crew chat"
-                  onClick={() => setSubPage("team-management")}
-                  className="min-w-[40px] min-h-[40px] rounded-xl bg-[#13151B] border border-white/[0.08] flex items-center justify-center text-[#9499A6] hover:text-[#F0F1F5]"
-                >
-                  <MessageSquare size={17} />
-                </button>
+                {!productionMode && (
+                  <button
+                    type="button"
+                    aria-label="Crew chat"
+                    onClick={() => setSubPage("team-management")}
+                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <MessageSquare size={17} />
+                  </button>
+                )}
               </div>
             }
           />
         }
         bottomBar={bottomNav}
       >
-        <div className="mb-8 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="co-kicker">Operations overview</p>
-            <h1 className="mt-2 font-display-title text-[38px] font-bold text-foreground md:text-[48px]">
+            <h1 className="mt-1.5 font-display-title text-[30px] font-bold text-foreground md:text-[38px]">
               Ticketing at a glance
             </h1>
           </div>
           <div className="flex gap-2">
-            <span className="co-pill text-[#F6F1E7]">
+            <span className="co-pill text-foreground">
               <span className="h-2 w-2 rounded-full bg-[#56D99F]" /> Systems live
             </span>
-            <span className="co-pill text-[#F6F1E7]">{liveEvents.length} events</span>
+            <span className="co-pill text-foreground">{liveEvents.length} events</span>
           </div>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 lg:gap-7 items-start">
+        <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-12 lg:gap-5">
           {/* Left Column: Next Event Hero + Copy Ticket Link + Desktop Roster */}
           <div className="md:col-span-7 space-y-5">
             {nextEvent && (
               <section className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-[#8C92A0]">Next Live Event</span>
+                  <span className="text-[12px] font-semibold text-muted-foreground">
+                    Next live event
+                  </span>
                   <span
                     className={`text-[12px] font-semibold ${
-                      nextEvent.status === "Live" ? "text-[#34D399]" : "text-[#8C92A0]"
+                      nextEvent.status === "Live" ? "text-emerald-400" : "text-muted-foreground"
                     }`}
                   >
                     {nextEvent.status === "Live" ? "On Sale" : nextEvent.status}
@@ -857,20 +1100,20 @@ export function PromoterLayout({
                     setViewingEventId(nextEvent.id);
                     setSubPage("event-stats");
                   }}
-                  className="!p-0 overflow-hidden border-white/[0.09] shadow-[0_30px_90px_rgba(0,0,0,0.32)]"
+                  className="overflow-hidden !p-0"
                 >
-                  <div className="relative h-64 md:h-80 lg:h-[370px]">
+                  <div className="relative h-52 sm:h-60 lg:h-64">
                     <EventImage
                       src={resolveEventImage(nextEvent.image)}
                       alt={nextEvent.name}
                       className="w-full h-full object-cover"
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black via-black/25 to-transparent" />
-                    <div className="absolute bottom-6 left-6 right-6 md:bottom-8 md:left-8 md:right-8">
+                    <div className="absolute inset-x-4 bottom-4 sm:inset-x-5 sm:bottom-5">
                       <p className="text-[11px] md:text-[12px] font-semibold text-[#F5A524]">
                         {nextEvent.category} · {nextEvent.date}
                       </p>
-                      <h2 className="font-display-title text-[38px] md:text-[52px] font-extrabold uppercase text-[#F6F1E7] leading-[0.9] mt-2">
+                      <h2 className="mt-1.5 font-display-title text-[28px] font-extrabold leading-[0.95] text-white sm:text-[36px]">
                         {nextEvent.name}
                       </h2>
                       <p className="text-[12px] md:text-[13px] text-[#C4C8D4] mt-0.5">
@@ -878,22 +1121,22 @@ export function PromoterLayout({
                       </p>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 lg:grid-cols-3 divide-x divide-white/[0.07] border-t border-white/[0.07] bg-[#111]">
-                    <div className="px-5 py-4">
-                      <p className="text-[11px] text-[#8C92A0]">Tickets Sold</p>
-                      <p className="text-2xl font-extrabold text-[#F6F1E7] tabular-nums">
+                  <div className="grid grid-cols-2 divide-x divide-border border-t border-border bg-card lg:grid-cols-3">
+                    <div className="px-4 py-3.5">
+                      <p className="text-[11px] text-muted-foreground">Tickets sold</p>
+                      <p className="tabular-nums text-xl font-bold text-foreground">
                         {nextEvent.ticketsSold.toLocaleString()}
                       </p>
                     </div>
-                    <div className="px-5 py-4">
-                      <p className="text-[11px] text-[#8C92A0]">Gross Revenue</p>
-                      <p className="text-2xl font-extrabold text-[#F4B942] tabular-nums">
+                    <div className="px-4 py-3.5">
+                      <p className="text-[11px] text-muted-foreground">Gross revenue</p>
+                      <p className="tabular-nums text-xl font-bold text-primary">
                         ${nextEvent.revenue.toLocaleString()}
                       </p>
                     </div>
-                    <div className="hidden lg:block px-5 py-4">
-                      <p className="text-[11px] text-[#8C92A0]">Checked In</p>
-                      <p className="text-lg font-bold text-[#34D399] tabular-nums">
+                    <div className="hidden px-4 py-3.5 lg:block">
+                      <p className="text-[11px] text-muted-foreground">Checked in</p>
+                      <p className="tabular-nums text-xl font-bold text-emerald-400">
                         {nextEvent.checkedIn.toLocaleString()}
                       </p>
                     </div>
@@ -943,7 +1186,7 @@ export function PromoterLayout({
                   View All Events
                 </button>
               </div>
-              <div className="bg-[#13151B] border border-white/[0.07] rounded-2xl divide-y divide-white/[0.06] overflow-hidden">
+              <div className="overflow-hidden rounded-xl border border-border bg-card divide-y divide-border">
                 {liveEvents.slice(0, 4).map((ev) => (
                   <button
                     key={ev.id}
@@ -952,7 +1195,7 @@ export function PromoterLayout({
                       setViewingEventId(ev.id);
                       setSubPage("event-stats");
                     }}
-                    className="w-full px-4 py-3 flex items-center justify-between gap-3 text-left hover:bg-[#191C24] transition-colors"
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <EventImage
@@ -985,8 +1228,10 @@ export function PromoterLayout({
 
           {/* Right Column: 2x2 Quick Actions (Monochrome B&W) + Totals + Desktop Activity */}
           <div className="md:col-span-5 space-y-5">
-            <section className="space-y-2.5">
-              <span className="text-[12px] font-semibold text-[#8C92A0] block">Quick Actions</span>
+            <section className="hidden space-y-2.5 md:block">
+              <span className="block text-[12px] font-semibold text-muted-foreground">
+                Quick actions
+              </span>
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
@@ -997,7 +1242,7 @@ export function PromoterLayout({
                       setSubPage("create-event");
                     }
                   }}
-                  className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
+                  className="flex min-h-[96px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-4 text-foreground transition-all hover:border-primary/35 hover:bg-muted/30 active:scale-[0.98]"
                 >
                   <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                     {productionMode ? <Calendar size={19} /> : <Plus size={19} />}
@@ -1010,7 +1255,7 @@ export function PromoterLayout({
                 <button
                   type="button"
                   onClick={onEnterDoorMode}
-                  className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
+                  className="flex min-h-[96px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-4 text-foreground transition-all hover:border-primary/35 hover:bg-muted/30 active:scale-[0.98]"
                 >
                   <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                     <Scan size={19} />
@@ -1021,7 +1266,7 @@ export function PromoterLayout({
                 <button
                   type="button"
                   onClick={() => setActiveTab(productionMode ? "orders" : "alerts")}
-                  className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
+                  className="flex min-h-[96px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-4 text-foreground transition-all hover:border-primary/35 hover:bg-muted/30 active:scale-[0.98]"
                 >
                   <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                     {productionMode ? <ShoppingBag size={19} /> : <Megaphone size={19} />}
@@ -1034,7 +1279,7 @@ export function PromoterLayout({
                 <button
                   type="button"
                   onClick={() => setActiveTab("reports")}
-                  className="bg-[#13151B] border border-white/[0.09] hover:border-white/25 text-[#F0F1F5] rounded-2xl p-4 flex flex-col items-center justify-center gap-2.5 active:scale-[0.98] transition-all min-h-[104px]"
+                  className="flex min-h-[96px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-4 text-foreground transition-all hover:border-primary/35 hover:bg-muted/30 active:scale-[0.98]"
                 >
                   <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
                     <BarChart3 size={19} />
@@ -1048,7 +1293,7 @@ export function PromoterLayout({
               <span className="text-[12px] font-semibold text-[#8C92A0] block">
                 {productionMode ? "Workspace totals" : "Demo workspace totals"}
               </span>
-              <div className="grid grid-cols-3 divide-x divide-white/[0.07] bg-[#13151B] border border-white/[0.07] rounded-2xl">
+              <div className="grid grid-cols-3 divide-x divide-border rounded-xl border border-border bg-card">
                 <div className="p-3.5">
                   <p className="text-[11px] text-[#8C92A0]">
                     {productionMode ? "Gross" : "Demo gross"}
@@ -1093,7 +1338,7 @@ export function PromoterLayout({
                   All Logs
                 </button>
               </div>
-              <div className="bg-[#13151B] border border-white/[0.07] rounded-2xl divide-y divide-white/[0.06]">
+              <div className="rounded-xl border border-border bg-card divide-y divide-border">
                 {notifications.slice(0, 3).map((n) => (
                   <div key={n.id} className="p-3.5 space-y-0.5">
                     <div className="flex items-center justify-between gap-2 text-[12px]">

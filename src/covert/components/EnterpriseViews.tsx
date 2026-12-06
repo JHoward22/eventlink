@@ -48,7 +48,7 @@ function StatusPill({
     success: "bg-emerald-400/10 text-emerald-300 border-emerald-400/20",
     warning: "bg-amber-400/10 text-amber-200 border-amber-400/20",
     danger: "bg-red-400/10 text-red-300 border-red-400/20",
-    neutral: "bg-white/[0.04] text-[#B5BAC6] border-white/[0.09]",
+    neutral: "bg-muted/40 text-muted-foreground border-border",
   }[tone];
   return (
     <span
@@ -106,10 +106,10 @@ export function OrdersView({
     >
       <div className="space-y-4">
         {cancellationRequests.some((request) => request.status === "requested") && (
-          <Card className="space-y-3 border-[#F5A524]/25">
+          <Card className="space-y-3 border-primary/25">
             <div>
               <h2 className="font-bold">Cancellation requests</h2>
-              <p className="mt-1 text-xs text-[#8C92A0]">
+              <p className="mt-1 text-xs text-muted-foreground">
                 Free orders can be approved here. Paid orders must complete their provider refund
                 first.
               </p>
@@ -124,7 +124,7 @@ export function OrdersView({
               .map((request) => (
                 <div
                   key={request.id}
-                  className="flex flex-col gap-3 rounded-xl border border-white/[0.07] p-3 md:flex-row md:items-center"
+                  className="flex flex-col gap-3 rounded-xl border border-border bg-muted/15 p-3 md:flex-row md:items-center"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-bold">Order {request.orderId}</p>
@@ -212,7 +212,7 @@ export function OrdersView({
           </select>
         </div>
 
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
           <Metric
             label="Gross demo volume"
             value={money(orders.reduce((sum, order) => sum + order.total, 0))}
@@ -236,7 +236,7 @@ export function OrdersView({
         </div>
 
         <div className="co-card overflow-hidden">
-          <div className="hidden lg:grid grid-cols-[1.1fr_1.4fr_1.2fr_.8fr_.7fr_.8fr] gap-4 px-5 py-3 border-b border-white/[0.07] text-[11px] uppercase tracking-wider font-bold text-[#737987]">
+          <div className="hidden lg:grid grid-cols-[1.1fr_1.4fr_1.2fr_.8fr_.7fr_.8fr] gap-4 px-5 py-3 border-b border-border bg-muted/20 text-[11px] uppercase tracking-wider font-bold text-muted-foreground">
             <span>Order</span>
             <span>Customer</span>
             <span>Event</span>
@@ -249,18 +249,29 @@ export function OrdersView({
           ) : (
             shown.map((order) => (
               <React.Fragment key={order.id}>
-                <div className="grid lg:grid-cols-[1.1fr_1.4fr_1.2fr_.8fr_.7fr_.8fr] gap-2 lg:gap-4 px-4 md:px-5 py-4 border-b border-white/[0.06] items-center">
+                <div className="grid items-center gap-3 border-b border-border px-4 py-4 last:border-b-0 md:px-5 lg:grid-cols-[1.1fr_1.4fr_1.2fr_.8fr_.7fr_.8fr] lg:gap-4">
                   <div>
-                    <p className="font-mono text-[13px] font-bold text-[#F2F3F6]">{order.id}</p>
-                    <p className="text-[12px] text-[#737987]">{dateTime(order.createdAt)}</p>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground lg:hidden">
+                      Order
+                    </p>
+                    <p className="font-mono text-[13px] font-bold text-foreground">{order.id}</p>
+                    <p className="text-[12px] text-muted-foreground">{dateTime(order.createdAt)}</p>
                   </div>
                   <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground lg:hidden">
+                      Customer
+                    </p>
                     <p className="text-[14px] font-semibold">{order.customerName}</p>
-                    <p className="text-[12px] text-[#8C92A0] truncate">{order.customerEmail}</p>
+                    <p className="truncate text-[12px] text-muted-foreground">
+                      {order.customerEmail}
+                    </p>
                   </div>
                   <div>
-                    <p className="text-[14px] font-semibold truncate">{order.eventName}</p>
-                    <p className="text-[12px] text-[#8C92A0]">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground lg:hidden">
+                      Event
+                    </p>
+                    <p className="truncate text-[14px] font-semibold">{order.eventName}</p>
+                    <p className="text-[12px] text-muted-foreground">
                       {order.ticketIds.length} admission{order.ticketIds.length === 1 ? "" : "s"} ·{" "}
                       {order.channel}
                     </p>
@@ -278,7 +289,10 @@ export function OrdersView({
                       {order.status}
                     </StatusPill>
                   </div>
-                  <p className="lg:text-right text-[15px] font-bold tabular-nums">
+                  <p className="tabular-nums text-[15px] font-bold lg:text-right">
+                    <span className="mr-2 text-[10px] uppercase tracking-wider text-muted-foreground lg:hidden">
+                      Total
+                    </span>
                     {money(order.total)}
                   </p>
                   <Button
@@ -714,15 +728,21 @@ export function ReportsView({
           subtitle="Sales, attendance, channels, and operational activity"
           rightAction={
             <div className="flex items-center gap-2">
-              <Button variant="secondary" disabled={Boolean(exporting)} onClick={exportCsv}>
-                <Download size={16} /> CSV
+              <Button
+                variant="secondary"
+                disabled={Boolean(exporting)}
+                onClick={exportCsv}
+                className="min-h-10 px-3"
+              >
+                <Download size={16} /> <span className="hidden sm:inline">CSV</span>
               </Button>
               <Button
                 variant="primary"
                 disabled={Boolean(exporting)}
                 onClick={() => void exportPdf()}
+                className="min-h-10 px-3"
               >
-                <FileText size={16} /> PDF
+                <FileText size={16} /> <span className="hidden sm:inline">PDF</span>
               </Button>
             </div>
           }

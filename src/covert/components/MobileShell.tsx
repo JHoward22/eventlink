@@ -83,7 +83,7 @@ export function MobileHeader({
     <header
       className={`${
         transparent ? "bg-transparent border-transparent" : "glass-header"
-      } safe-top px-4 md:px-7 lg:px-10 h-[64px] md:h-[72px] flex items-center justify-between gap-3 shrink-0`}
+      } safe-top h-[62px] shrink-0 px-3 sm:px-5 md:h-[68px] lg:px-6 flex items-center justify-between gap-3`}
     >
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
         {onBack && (
@@ -94,19 +94,19 @@ export function MobileHeader({
               onBack();
             }}
             aria-label="Go back"
-            className="min-w-[42px] min-h-[42px] -ml-1.5 rounded-full border border-white/10 flex items-center justify-center text-[#F6F1E7] hover:bg-white/[0.08] active:opacity-60 transition-all shrink-0"
+            className="-ml-1 min-h-[40px] min-w-[40px] shrink-0 rounded-lg border border-border text-foreground transition-colors hover:bg-muted active:opacity-60 flex items-center justify-center"
           >
             <ArrowLeft size={19} />
           </button>
         )}
         <div className="min-w-0">
           {title && (
-            <h1 className="text-[17px] md:text-[20px] font-extrabold tracking-[-0.03em] text-[#F6F1E7] truncate leading-tight">
+            <h1 className="truncate text-[17px] font-bold leading-tight tracking-[-0.02em] text-foreground md:text-[19px]">
               {title}
             </h1>
           )}
           {subtitle && (
-            <p className="text-[11px] md:text-[12px] font-semibold text-[#8E8B85] truncate leading-tight mt-0.5">
+            <p className="mt-0.5 truncate text-[11px] font-medium leading-tight text-muted-foreground md:text-[12px]">
               {subtitle}
             </p>
           )}
@@ -143,17 +143,16 @@ export function MobileScreen({
 
   return (
     <div className="w-full flex-1 min-h-0 bg-background flex overflow-hidden relative">
-      <div className="co-ambient-grid pointer-events-none absolute inset-0 opacity-30" />
       {/* Desktop Sidebar (>= 1024px) */}
       {rail?.desktopSidebar && (
-        <aside className="hidden lg:flex w-[252px] shrink-0 bg-sidebar border-r border-sidebar-border flex-col relative z-10">
+        <aside className="relative z-10 hidden w-[224px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:flex">
           {rail.desktopSidebar}
         </aside>
       )}
 
       {/* Tablet Icon Rail (768px - 1023px) */}
       {rail?.tabletRail && (
-        <aside className="hidden md:flex lg:hidden w-[82px] shrink-0 bg-sidebar border-r border-sidebar-border flex-col relative z-10">
+        <aside className="relative z-10 hidden w-[76px] shrink-0 flex-col border-r border-sidebar-border bg-sidebar md:flex lg:hidden">
           {rail.tabletRail}
         </aside>
       )}
@@ -173,7 +172,7 @@ export function MobileScreen({
           ) : (
             <div
               className={`w-full ${maxWidthClass} mx-auto ${
-                noPadding ? "pb-8 md:pb-10" : "px-4 py-5 pb-10 md:px-7 md:py-7 lg:px-10 lg:py-9"
+                noPadding ? "pb-8 md:pb-10" : "px-3 py-4 pb-8 sm:px-5 sm:py-5 lg:px-6 lg:py-6"
               }`}
             >
               {children}
@@ -183,7 +182,7 @@ export function MobileScreen({
 
         {bottomBar && (
           <div
-            className={`mobile-bottom-shell shrink-0 px-4 pt-2.5 pb-3 md:px-7 lg:px-10 bg-background border-t border-border safe-bottom z-30 ${
+            className={`mobile-bottom-shell safe-bottom z-30 shrink-0 border-t border-border bg-background px-2 pb-2 pt-1.5 sm:px-4 ${
               isPromoterNavBottomBar ? "md:hidden" : ""
             }`}
           >
@@ -200,17 +199,16 @@ export function Card({
   className = "",
   onClick,
   ...props
-}: {
+}: React.HTMLAttributes<HTMLDivElement> & {
   children: React.ReactNode;
   className?: string;
   onClick?: (e: React.MouseEvent<HTMLDivElement>) => void;
-  [key: string]: any;
 }) {
   return (
     <div
       onClick={onClick}
-      className={`co-card p-5 md:p-6 ${
-        onClick ? "cursor-pointer hover:border-white/[0.18] active:scale-[0.99] transition-all" : ""
+      className={`co-card p-4 md:p-5 ${
+        onClick ? "cursor-pointer hover:border-primary/35 active:scale-[0.99] transition-all" : ""
       } ${className}`}
       {...props}
     >
