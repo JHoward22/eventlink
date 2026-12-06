@@ -253,6 +253,7 @@ export interface CustomerCommsEntry {
 
 export interface Customer {
   id: string;
+  version?: number;
   name: string;
   phone: string;
   email: string;
@@ -276,25 +277,63 @@ export interface Campaign {
   name: string;
   channel: "sms" | "email" | "both";
   segment: string;
+  eventId?: string;
+  audienceDefinition?: Record<string, unknown>;
   subject?: string;
   message: string;
   recipientCount: number;
   sentAt: string;
   deliveryRate: string;
   engagementRate: string;
-  status: "Sent" | "Scheduled";
+  status: "draft" | "scheduled" | "queued" | "sending" | "sent" | "cancelled" | "failed";
   scheduledFor?: string;
+  deliveredCount?: number;
+  failedCount?: number;
+  version?: number;
+  lastError?: string;
 }
+
+export type AutomationTrigger =
+  | "order_confirmed"
+  | "event_published"
+  | "inventory_threshold"
+  | "before_doors"
+  | "event_changed"
+  | "event_rescheduled"
+  | "event_cancelled"
+  | "refund_updated"
+  | "after_event";
 
 export interface AutomationRule {
   id: string;
   name: string;
   trigger: string;
+  triggerKind: AutomationTrigger;
   delayLabel?: string;
+  delaySeconds: number;
   channel: "sms" | "email" | "both";
   enabled: boolean;
   sentCount: number;
   template: string;
+  subject?: string;
+  eventId?: string;
+  conditions?: Record<string, unknown>;
+  version?: number;
+}
+
+export interface RefundRecord {
+  id: string;
+  orderId: string;
+  eventId: string;
+  amount: number;
+  reason: string;
+  status: "requested" | "processing" | "succeeded" | "failed" | "cancelled";
+  providerReference?: string;
+  purchaserName: string;
+  orderTotal: number;
+  orderRefunded: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Payout {

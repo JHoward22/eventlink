@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState } from "react";
 import { ArrowLeft, Ticket } from "lucide-react";
+import { motion } from "motion/react";
 
 export interface RailNavContextValue {
   tabletRail: React.ReactNode;
@@ -49,9 +50,9 @@ export function Button({
     secondary: "co-button-secondary",
     gold: "co-button-gold",
     outline:
-      "border border-border text-foreground font-semibold min-h-[44px] px-4 rounded-lg hover:bg-accent active:scale-[0.98] transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40",
+      "border border-white/10 text-foreground font-semibold min-h-[48px] px-5 rounded-full hover:bg-white/[0.07] active:scale-[0.97] transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40",
     ghost:
-      "text-muted-foreground hover:text-foreground hover:bg-accent font-semibold min-h-[44px] px-4 rounded-lg active:scale-[0.98] transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40",
+      "text-white/50 hover:text-foreground hover:bg-white/[0.06] font-semibold min-h-[48px] px-5 rounded-full active:scale-[0.97] transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40",
   };
 
   return (
@@ -94,7 +95,7 @@ export function MobileHeader({
               onBack();
             }}
             aria-label="Go back"
-            className="-ml-1 min-h-[40px] min-w-[40px] shrink-0 rounded-lg border border-border text-foreground transition-colors hover:bg-muted active:opacity-60 flex items-center justify-center"
+            className="-ml-1 min-h-[38px] min-w-[38px] shrink-0 rounded-full border border-white/10 bg-white/[0.06] text-white/80 transition-colors hover:bg-white/[0.1] active:opacity-60 flex items-center justify-center"
           >
             <ArrowLeft size={19} />
           </button>
@@ -182,7 +183,7 @@ export function MobileScreen({
 
         {bottomBar && (
           <div
-            className={`mobile-bottom-shell safe-bottom z-30 shrink-0 border-t border-border bg-background px-2 pb-2 pt-1.5 sm:px-4 ${
+            className={`mobile-bottom-shell safe-bottom z-30 shrink-0 px-2 pb-2 pt-1.5 sm:px-4 ${
               isPromoterNavBottomBar ? "md:hidden" : ""
             }`}
           >
@@ -227,6 +228,7 @@ export function EventImage({
   className?: string;
 }) {
   const [failed, setFailed] = useState(false);
+  const [loaded, setLoaded] = useState(false);
 
   if (failed || !src) {
     return (
@@ -242,12 +244,24 @@ export function EventImage({
   }
 
   return (
-    <img
-      src={src}
-      alt={alt}
-      referrerPolicy="no-referrer"
-      onError={() => setFailed(true)}
-      className={className}
-    />
+    <div className={`relative overflow-hidden ${className}`}>
+      {/* Shimmer skeleton shown while loading */}
+      {!loaded && (
+        <div className="absolute inset-0 bg-[#141414]">
+          <div className="absolute inset-0 -translate-x-full animate-[shimmer_1.4s_infinite] bg-gradient-to-r from-transparent via-white/[0.04] to-transparent" />
+        </div>
+      )}
+      <motion.img
+        src={src}
+        alt={alt}
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+        onLoad={() => setLoaded(true)}
+        className="w-full h-full object-cover"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: loaded ? 1 : 0 }}
+        transition={{ duration: 0.35, ease: "easeOut" }}
+      />
+    </div>
   );
 }

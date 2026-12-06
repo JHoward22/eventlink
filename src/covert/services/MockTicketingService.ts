@@ -166,6 +166,7 @@ export function createSeedSnapshot(): TicketingSnapshot {
     scannerAssignments: [],
     operationalStatus: [],
     cancellationRequests: [],
+    refunds: [],
     ghlConfig: {
       ...structuredClone(SEED_GHL_CONFIG),
       connected: false,
@@ -907,7 +908,7 @@ export class MockTicketingService implements TicketingService {
     return this.mutate((draft) => {
       const campaign = draft.campaigns.find((candidate) => candidate.id === id);
       if (!campaign) throw new Error("Campaign not found.");
-      campaign.status = "Sent";
+      campaign.status = "sent";
       campaign.sentAt = "Just now";
       campaign.deliveryRate = "Mock 98.6%";
       campaign.engagementRate = "Mock 21.4%";

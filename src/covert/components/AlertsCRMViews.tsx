@@ -102,6 +102,21 @@ const TRIGGER_OPTIONS = [
 
 const TIMING_PRESETS = ["Instant", "2h before doors", "24h before doors", "12h after show"];
 
+const triggerKindFor = (trigger: string): AutomationRule["triggerKind"] => {
+  if (trigger.includes("ticket purchase")) return "order_confirmed";
+  if (trigger.includes("24 hours") || trigger.includes("2 hours")) return "before_doors";
+  if (trigger.includes("switches to Live")) return "event_published";
+  if (trigger.includes("after")) return "after_event";
+  return "event_changed";
+};
+
+const delaySecondsFor = (label: string) => {
+  if (label.includes("24h before")) return -86400;
+  if (label.includes("2h before")) return -7200;
+  if (label.includes("12h after")) return 43200;
+  return 0;
+};
+
 function renderLiveTemplate(
   template: string,
   params: {
@@ -292,7 +307,7 @@ export function AlertsHubView({
       sentAt: isScheduled ? `Scheduled · ${scheduledDateTime.replace("T", " ")}` : "Just now",
       deliveryRate: isScheduled ? "Pending" : "100%",
       engagementRate: isScheduled ? "Scheduled" : "Delivered",
-      status: isScheduled ? "Scheduled" : "Sent",
+      status: isScheduled ? "scheduled" : "sent",
       scheduledFor: isScheduled ? scheduledDateTime : undefined,
     };
     onSendCampaign(newCampaign);
@@ -948,10 +963,10 @@ export function AlertsHubView({
                         </div>
                         <span
                           className={`text-[12px] font-semibold shrink-0 flex items-center gap-1 ${
-                            cmp.status === "Scheduled" ? "text-[#F5A524]" : "text-[#34D399]"
+                            cmp.status === "scheduled" ? "text-[#F5A524]" : "text-[#34D399]"
                           }`}
                         >
-                          {cmp.status === "Scheduled" && <Clock size={12} />}
+                          {cmp.status === "scheduled" && <Clock size={12} />}
                           {cmp.status}
                         </span>
                       </div>
@@ -968,7 +983,7 @@ export function AlertsHubView({
                         <span className="text-[#F5A524]">{cmp.engagementRate}</span>
                       </div>
                       <div className="flex items-center gap-2.5">
-                        {cmp.status === "Scheduled" && onDispatchCampaign && (
+                        {cmp.status === "scheduled" && onDispatchCampaign && (
                           <button
                             type="button"
                             onClick={async () => {
@@ -980,7 +995,7 @@ export function AlertsHubView({
                             Send Now
                           </button>
                         )}
-                        {cmp.status === "Scheduled" && onDeleteCampaign && (
+                        {cmp.status === "scheduled" && onDeleteCampaign && (
                           <button
                             type="button"
                             aria-label={`Cancel ${cmp.name}`}
@@ -1161,7 +1176,9 @@ export function AlertsHubView({
                   await onCreateAutomation({
                     name: newAuto.name.trim(),
                     trigger: newAuto.trigger,
+                    triggerKind: triggerKindFor(newAuto.trigger),
                     delayLabel: newAuto.delayLabel,
+                    delaySeconds: delaySecondsFor(newAuto.delayLabel),
                     channel: newAuto.channel,
                     enabled: true,
                     template: newAuto.template.trim(),

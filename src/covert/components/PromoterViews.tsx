@@ -29,6 +29,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import { Drawer } from "vaul";
 import {
   Area,
   AreaChart,
@@ -107,6 +108,7 @@ export function PromoterLayout({
   orders,
   onRequestRefund,
   cancellationRequests,
+  refunds,
   onResolveCancellation,
   onCreateEvent,
   onUpdateEvent,
@@ -160,6 +162,7 @@ export function PromoterLayout({
   orders: Order[];
   onRequestRefund: (input: { orderId: string; amount: number; reason: string }) => Promise<string>;
   cancellationRequests: CancellationRequest[];
+  refunds: import("../types").RefundRecord[];
   onResolveCancellation: (requestId: string, approve: boolean, note?: string) => Promise<void>;
   onCreateEvent: (e: Event) => Promise<void>;
   onUpdateEvent: (e: Event) => Promise<void>;
@@ -238,25 +241,16 @@ export function PromoterLayout({
     liveEvents[0];
   const viewingEvent = events.find((e) => e.id === viewingEventId) || null;
   const viewingCustomer = customers.find((c) => c.id === viewingCustomerId) || null;
-  const firstPhaseDisabled =
-    providerState.dataMode === "supabase" &&
-    ["customers", "alerts", "inbox", "payouts"].includes(activeTab);
   const productionMode = providerState.dataMode === "supabase";
   const unreadNotifs = notifications.filter((n) => !n.isRead).length;
 
   const navItems = [
-    { id: "home", label: "Overview", icon: Home },
+    { id: "home", label: "Home", icon: Home },
     { id: "events", label: "Events", icon: Calendar },
-    { id: "orders", label: "Orders", icon: ShoppingBag },
-    { id: "customers", label: "Fans", icon: Users },
     { id: "alerts", label: "Campaigns", icon: Megaphone },
-    { id: "inbox", label: "Inbox", icon: MessageSquare },
     { id: "reports", label: "Reports", icon: BarChart3 },
     { id: "ops", label: "Settings", icon: Settings },
-  ].filter(
-    (item) =>
-      providerState.dataMode === "mock" || !["customers", "alerts", "inbox"].includes(item.id),
-  );
+  ];
 
   const navigatePrimary = (tabId: string) => {
     hapticFeedback("light");
@@ -265,7 +259,7 @@ export function PromoterLayout({
   };
 
   const mobileNavItems = navItems.filter((item) =>
-    ["home", "events", "orders", "ops"].includes(item.id),
+    ["home", "events", "alerts", "ops"].includes(item.id),
   );
   const quickActions = [
     {
@@ -312,13 +306,11 @@ export function PromoterLayout({
               key={item.id}
               type="button"
               onClick={() => navigatePrimary(item.id)}
-              className={`min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
-                active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+              className={`min-h-[52px] flex flex-col items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+                active ? "text-white" : "text-white/35 hover:text-white/70"
               }`}
             >
-              <span className={active ? "text-primary" : ""}>
-                <Icon size={20} />
-              </span>
+              <Icon size={21} className={active ? "text-[#F5A524]" : ""} />
               <span className="text-[10px] font-semibold leading-none">{item.label}</span>
             </button>
           );
@@ -331,12 +323,11 @@ export function PromoterLayout({
             hapticFeedback("medium");
             setQuickActionsOpen(true);
           }}
-          className="group flex min-h-[52px] flex-col items-center justify-end gap-1 text-[10px] font-semibold text-foreground"
+          className="group flex min-h-[52px] flex-col items-center justify-center gap-1"
         >
-          <span className="grid size-12 -translate-y-1 place-items-center rounded-xl bg-primary text-primary-foreground shadow-[0_8px_24px_rgba(0,0,0,0.28)] transition-transform group-active:scale-95">
+          <span className="grid size-11 place-items-center rounded-full bg-[#F5A524] text-black shadow-[0_6px_20px_rgba(245,165,36,0.38)] transition-transform group-active:scale-90">
             <Plus size={22} strokeWidth={2.5} />
           </span>
-          <span className="-mt-1">Quick</span>
         </button>
         {mobileNavItems.slice(2).map((item) => {
           const Icon = item.icon;
@@ -346,113 +337,72 @@ export function PromoterLayout({
               key={item.id}
               type="button"
               onClick={() => navigatePrimary(item.id)}
-              className={`min-h-[52px] flex flex-col items-center justify-center gap-1 rounded-lg transition-colors whitespace-nowrap ${
-                active ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+              className={`min-h-[52px] flex flex-col items-center justify-center gap-1 transition-colors whitespace-nowrap ${
+                active ? "text-white" : "text-white/35 hover:text-white/70"
               }`}
             >
-              <Icon size={20} className={active ? "text-primary" : ""} />
+              <Icon size={21} className={active ? "text-[#F5A524]" : ""} />
               <span className="text-[10px] font-semibold leading-none">{item.label}</span>
             </button>
           );
         })}
       </nav>
-      <AnimatePresence>
-        {quickActionsOpen && (
-          <div
-            className="fixed inset-0 z-50 flex items-end bg-black/60 md:hidden"
-            onClick={() => setQuickActionsOpen(false)}
+      <Drawer.Root open={quickActionsOpen} onOpenChange={setQuickActionsOpen}>
+        <Drawer.Portal>
+          <Drawer.Overlay className="fixed inset-0 z-40 bg-black/60 md:hidden" />
+          <Drawer.Content
+            aria-label="Quick actions"
+            className="fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-[1.75rem] border-t border-white/[0.08] bg-[#111111] px-4 pt-5 safe-bottom md:hidden focus:outline-none"
           >
-            <motion.div
-              role="dialog"
-              aria-modal="true"
-              aria-label="Quick actions"
-              initial={{ y: "100%" }}
-              animate={{ y: 0 }}
-              exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 30, stiffness: 320 }}
-              onClick={(event) => event.stopPropagation()}
-              className="w-full rounded-t-2xl border-t border-border bg-popover px-4 pt-4 safe-bottom"
-            >
-              <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-muted-foreground/35" />
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-[18px] font-bold text-foreground">Quick actions</h2>
-                  <p className="mt-0.5 text-[12px] text-muted-foreground">
-                    Common ticket operations
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close quick actions"
-                  onClick={() => setQuickActionsOpen(false)}
-                  className="grid size-10 place-items-center rounded-lg bg-muted text-muted-foreground"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-              <div className="mt-4 grid grid-cols-2 gap-2.5 pb-3">
-                {quickActions.map((action) => {
-                  const Icon = action.icon;
-                  return (
-                    <button
-                      key={action.label}
-                      type="button"
-                      onClick={() => {
-                        setQuickActionsOpen(false);
-                        action.run();
-                      }}
-                      className="flex min-h-[108px] flex-col justify-between rounded-xl border border-border bg-muted/35 p-3 text-left active:bg-muted"
-                    >
-                      <span className="grid size-9 place-items-center rounded-lg bg-primary/15 text-primary">
-                        <Icon size={18} />
+            <div className="mx-auto mb-4 h-[3px] w-10 rounded-full bg-white/20" />
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <h2 className="text-[20px] font-bold text-white tracking-[-0.02em]">Quick actions</h2>
+              <button
+                type="button"
+                aria-label="Close quick actions"
+                onClick={() => setQuickActionsOpen(false)}
+                className="grid size-9 place-items-center rounded-full bg-white/[0.08] text-white/70"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 pb-6">
+              {quickActions.map((action) => {
+                const Icon = action.icon;
+                return (
+                  <button
+                    key={action.label}
+                    type="button"
+                    onClick={() => {
+                      setQuickActionsOpen(false);
+                      action.run();
+                    }}
+                    className="flex min-h-[112px] flex-col justify-between rounded-2xl border border-white/[0.07] bg-white/[0.04] p-4 text-left active:bg-white/[0.08] transition-colors"
+                  >
+                    <span className="grid size-9 place-items-center rounded-xl bg-[#F5A524]/15 text-[#F5A524]">
+                      <Icon size={18} />
+                    </span>
+                    <span>
+                      <span className="block text-[14px] font-bold text-white tracking-[-0.01em]">
+                        {action.label}
                       </span>
-                      <span>
-                        <span className="block text-[14px] font-bold text-foreground">
-                          {action.label}
-                        </span>
-                        <span className="mt-0.5 line-clamp-2 block text-[11px] leading-snug text-muted-foreground">
-                          {action.hint}
-                        </span>
+                      <span className="mt-0.5 line-clamp-2 block text-[11px] leading-snug text-white/40">
+                        {action.hint}
                       </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
     </>
   );
 
-  if (firstPhaseDisabled) {
-    return (
-      <MobileScreen
-        header={
-          <MobileHeader
-            title="Not enabled"
-            subtitle="This module is outside the first production phase"
-          />
-        }
-        bottomBar={bottomNav}
-      >
-        <Card>
-          <h2 className="font-bold">Module disabled</h2>
-          <p className="mt-2 text-sm text-[#8C92A0]">
-            CRM, campaigns, inbox, automations, and payouts remain unavailable until their provider
-            and authorization rollout is separately approved.
-          </p>
-          <Button className="mt-4" onClick={() => setActiveTab("home")}>
-            Return to dashboard
-          </Button>
-        </Card>
-      </MobileScreen>
-    );
-  }
-
   const tabletRail = (
     <div className="flex flex-col h-full py-4 px-2 justify-between">
-      <div className="space-y-1.5">
+      <div className="space-y-1">
         {navItems.map((item) => {
           const Icon = item.icon;
           const active = activeTab === item.id && !subPage;
@@ -461,14 +411,14 @@ export function PromoterLayout({
               key={item.id}
               type="button"
               onClick={() => navigatePrimary(item.id)}
-              className={`w-full py-2.5 px-1 rounded-xl flex flex-col items-center justify-center gap-1 transition-colors ${
+              className={`w-full py-3 px-1 rounded-xl flex flex-col items-center justify-center gap-1.5 transition-all ${
                 active
-                  ? "bg-sidebar-accent text-sidebar-foreground border border-primary/20"
-                  : "text-sidebar-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-hover"
+                  ? "bg-white/[0.07] text-white"
+                  : "text-white/35 hover:text-white/70 hover:bg-white/[0.04]"
               }`}
             >
-              <Icon size={19} className={active ? "text-[#F5A524]" : ""} />
-              <span className="text-[11px] font-semibold leading-none">{item.label}</span>
+              <Icon size={20} className={active ? "text-[#F5A524]" : ""} />
+              <span className="text-[10px] font-semibold leading-none">{item.label}</span>
             </button>
           );
         })}
@@ -481,7 +431,7 @@ export function PromoterLayout({
             setEditingEvent(null);
             setSubPage("create-event");
           }}
-          className="w-full py-2.5 rounded-lg bg-primary text-primary-foreground flex flex-col items-center justify-center gap-1"
+          className="w-full py-2.5 rounded-full bg-[#F5A524] text-black flex flex-col items-center justify-center gap-1"
         >
           <Plus size={18} />
           <span className="text-[10px] font-bold leading-none">New</span>
@@ -489,7 +439,7 @@ export function PromoterLayout({
         <button
           type="button"
           onClick={onEnterDoorMode}
-          className="w-full py-2.5 rounded-lg bg-sidebar-hover border border-sidebar-border text-primary flex flex-col items-center justify-center gap-1"
+          className="w-full py-2.5 rounded-full bg-white/[0.06] border border-white/[0.08] text-[#F5A524] flex flex-col items-center justify-center gap-1"
         >
           <Scan size={18} />
           <span className="text-[10px] font-semibold leading-none">Door</span>
@@ -515,7 +465,7 @@ export function PromoterLayout({
           </div>
         </div>
 
-        <nav className="space-y-1">
+        <nav className="space-y-0.5">
           {navItems.map((item) => {
             const Icon = item.icon;
             const active = activeTab === item.id && !subPage;
@@ -524,13 +474,13 @@ export function PromoterLayout({
                 key={item.id}
                 type="button"
                 onClick={() => navigatePrimary(item.id)}
-                className={`w-full min-h-[42px] px-3 rounded-lg flex items-center gap-3 text-[13px] font-semibold transition-all ${
+                className={`w-full min-h-[42px] px-3 rounded-xl flex items-center gap-3 text-[13px] font-semibold transition-all ${
                   active
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground ring-1 ring-primary/20"
-                    : "text-sidebar-muted-foreground hover:text-sidebar-foreground hover:bg-sidebar-hover"
+                    ? "bg-white/[0.07] text-white"
+                    : "text-white/40 hover:text-white/80 hover:bg-white/[0.04]"
                 }`}
               >
-                <Icon size={18} className={active ? "text-primary" : ""} />
+                <Icon size={17} className={active ? "text-[#F5A524]" : ""} />
                 <span>{item.label}</span>
               </button>
             );
@@ -787,10 +737,10 @@ export function PromoterLayout({
                       setEditingEvent(null);
                       setSubPage("create-event");
                     }}
-                    className="min-w-[40px] min-h-[40px] md:px-3.5 rounded-lg bg-primary text-primary-foreground flex items-center justify-center gap-1.5 text-[12px] font-semibold"
+                    className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-full bg-[#F5A524] px-4 text-[13px] font-bold text-black"
                   >
-                    <Plus size={18} />
-                    <span className="hidden md:inline">New Event</span>
+                    <Plus size={16} />
+                    <span className="hidden md:inline">New</span>
                   </button>
                 ) : undefined
               }
@@ -814,17 +764,13 @@ export function PromoterLayout({
                 />
               </div>
               <div className="flex items-center justify-between gap-3">
-                <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                <div className="posh-tab-bar -mx-0.5 px-0.5">
                   {(["All", "Live", "Draft", "Ended"] as const).map((status) => (
                     <button
                       key={status}
                       type="button"
                       onClick={() => setEventFilter(status)}
-                      className={`co-pill ${
-                        eventFilter === status
-                          ? "bg-primary text-primary-foreground border-primary"
-                          : ""
-                      }`}
+                      className={eventFilter === status ? "is-active" : ""}
                     >
                       {status === "Ended" ? "Past" : status}
                     </button>
@@ -836,57 +782,61 @@ export function PromoterLayout({
               </div>
             </div>
 
-            <div className="space-y-3 md:hidden">
+            <div className="space-y-2.5 md:hidden">
               {shownEvents.map((event) => {
                 const date = eventDateParts(event.date);
                 return (
-                  <Card
+                  <div
                     key={event.id}
                     onClick={() => {
                       setViewingEventId(event.id);
                       setSubPage("event-stats");
                     }}
-                    className="!p-0 overflow-hidden"
+                    className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform"
                   >
-                    <div className="flex items-start gap-3 p-4">
-                      <div className="flex w-12 shrink-0 flex-col items-center rounded-lg border border-border bg-muted/45 py-1.5">
-                        <span className="text-[9px] font-extrabold tracking-[0.12em] text-primary">
+                    <div className="flex items-start gap-3.5 p-4">
+                      <div className="flex w-11 shrink-0 flex-col items-center rounded-xl border border-white/10 bg-white/[0.05] py-2">
+                        <span className="text-[8px] font-extrabold tracking-[0.15em] text-[#F5A524] uppercase">
                           {date.month}
                         </span>
-                        <span className="text-[20px] font-bold leading-tight text-foreground">
+                        <span className="text-[22px] font-bold leading-tight text-white tabular-nums">
                           {date.day}
                         </span>
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
-                            <p className="truncate text-[15px] font-bold text-foreground">
+                            <p className="truncate text-[15px] font-bold text-white tracking-[-0.01em]">
                               {event.name}
                             </p>
-                            <p className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                            <p className="mt-0.5 truncate text-[12px] text-white/40">
                               {[event.venue, event.city].filter(Boolean).join(" · ") || "Venue TBC"}
                             </p>
                           </div>
-                          <span className="shrink-0 rounded-full border border-border bg-muted/45 px-2 py-1 text-[10px] font-bold text-muted-foreground">
+                          <span className={`shrink-0 rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                            event.status === "Live" && !event.isPast
+                              ? "bg-[#56D99F]/15 text-[#56D99F]"
+                              : "bg-white/[0.06] text-white/40"
+                          }`}>
                             {event.isPast ? "Past" : event.status}
                           </span>
                         </div>
-                        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-border/70 pt-3">
+                        <div className="mt-3 grid grid-cols-3 gap-2 border-t border-white/[0.06] pt-3">
                           <div>
-                            <p className="text-[10px] text-muted-foreground">Sold</p>
-                            <p className="text-[13px] font-bold tabular-nums">
+                            <p className="text-[10px] text-white/35 font-medium">Sold</p>
+                            <p className="text-[14px] font-bold tabular-nums text-white">
                               {event.ticketsSold.toLocaleString()}
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] text-muted-foreground">Gross</p>
-                            <p className="text-[13px] font-bold tabular-nums">
+                            <p className="text-[10px] text-white/35 font-medium">Gross</p>
+                            <p className="text-[14px] font-bold tabular-nums text-[#F5A524]">
                               {compactMoney.format(event.revenue)}
                             </p>
                           </div>
                           <div>
-                            <p className="text-[10px] text-muted-foreground">Checked in</p>
-                            <p className="text-[13px] font-bold tabular-nums">
+                            <p className="text-[10px] text-white/35 font-medium">Scanned</p>
+                            <p className="text-[14px] font-bold tabular-nums text-white">
                               {event.checkedIn.toLocaleString()}
                             </p>
                           </div>
@@ -894,10 +844,10 @@ export function PromoterLayout({
                       </div>
                     </div>
                     <div
-                      className="flex items-center justify-between border-t border-border bg-muted/20 px-4 py-2.5"
+                      className="flex items-center justify-between border-t border-white/[0.06] bg-white/[0.02] px-4 py-2.5"
                       onClick={(clickEvent) => clickEvent.stopPropagation()}
                     >
-                      <span className="text-[11px] text-muted-foreground">{date.label}</span>
+                      <span className="text-[11px] text-white/35 tabular-nums">{date.label}</span>
                       <button
                         type="button"
                         onClick={() => {
@@ -907,31 +857,31 @@ export function PromoterLayout({
                             setSubPage("create-event");
                           }
                         }}
-                        className="min-h-8 rounded-lg px-3 text-[12px] font-semibold text-primary hover:bg-primary/10"
+                        className="min-h-8 rounded-full border border-white/10 bg-white/[0.05] px-3 text-[12px] font-semibold text-white/70 hover:bg-white/[0.09] transition-colors"
                       >
-                        {productionMode ? "Ticket setup" : "Edit"}
+                        {productionMode ? "Setup" : "Edit"}
                       </button>
                     </div>
-                  </Card>
+                  </div>
                 );
               })}
             </div>
 
             {shownEvents.length > 0 && (
-              <div className="hidden overflow-hidden rounded-xl border border-border bg-card md:block">
+              <div className="hidden overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] md:block">
                 <table className="w-full table-fixed text-left text-[13px]">
-                  <thead className="border-b border-border bg-muted/25 text-[11px] font-bold uppercase tracking-[0.08em] text-muted-foreground">
+                  <thead className="border-b border-white/[0.07] bg-white/[0.03] text-[11px] font-bold uppercase tracking-[0.1em] text-white/35">
                     <tr>
                       <th className="w-32 px-4 py-3">Date</th>
                       <th className="px-3 py-3">Event</th>
-                      <th className="w-28 px-3 py-3">State</th>
+                      <th className="w-28 px-3 py-3">Status</th>
                       <th className="w-24 px-3 py-3 text-right">Sold</th>
                       <th className="w-28 px-3 py-3 text-right">Gross</th>
-                      <th className="w-28 px-3 py-3 text-right">Checked in</th>
+                      <th className="w-28 px-3 py-3 text-right">Scanned</th>
                       <th className="w-32 px-4 py-3" aria-label="Actions" />
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-border/70">
+                  <tbody className="divide-y divide-white/[0.05]">
                     {shownEvents.map((event) => {
                       const date = eventDateParts(event.date);
                       return (
@@ -941,30 +891,34 @@ export function PromoterLayout({
                             setViewingEventId(event.id);
                             setSubPage("event-stats");
                           }}
-                          className="cursor-pointer transition-colors hover:bg-muted/35"
+                          className="cursor-pointer transition-colors hover:bg-white/[0.03]"
                         >
-                          <td className="px-4 py-3 font-semibold text-foreground">{date.label}</td>
-                          <td className="px-3 py-3">
-                            <p className="truncate font-bold text-foreground">{event.name}</p>
-                            <p className="truncate text-[12px] text-muted-foreground">
+                          <td className="px-4 py-3.5 font-semibold text-white/60 text-[12px]">{date.label}</td>
+                          <td className="px-3 py-3.5">
+                            <p className="truncate font-bold text-white">{event.name}</p>
+                            <p className="truncate text-[12px] text-white/35">
                               {[event.venue, event.city].filter(Boolean).join(" · ") || "Venue TBC"}
                             </p>
                           </td>
-                          <td className="px-3 py-3">
-                            <span className="inline-flex rounded-full border border-border bg-muted/40 px-2 py-1 text-[10px] font-bold text-muted-foreground">
+                          <td className="px-3 py-3.5">
+                            <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-bold ${
+                              event.status === "Live" && !event.isPast
+                                ? "bg-[#56D99F]/12 text-[#56D99F]"
+                                : "bg-white/[0.06] text-white/35"
+                            }`}>
                               {event.isPast ? "Past" : event.status}
                             </span>
                           </td>
-                          <td className="px-3 py-3 text-right font-semibold tabular-nums">
+                          <td className="px-3 py-3.5 text-right font-semibold tabular-nums text-white">
                             {event.ticketsSold.toLocaleString()}
                           </td>
-                          <td className="px-3 py-3 text-right font-semibold tabular-nums">
+                          <td className="px-3 py-3.5 text-right font-bold tabular-nums text-[#F5A524]">
                             {compactMoney.format(event.revenue)}
                           </td>
-                          <td className="px-3 py-3 text-right tabular-nums">
+                          <td className="px-3 py-3.5 text-right tabular-nums text-white/60">
                             {event.checkedIn.toLocaleString()}
                           </td>
-                          <td className="px-4 py-3 text-right" onClick={(e) => e.stopPropagation()}>
+                          <td className="px-4 py-3.5 text-right" onClick={(e) => e.stopPropagation()}>
                             <button
                               type="button"
                               onClick={() => {
@@ -974,7 +928,7 @@ export function PromoterLayout({
                                   setSubPage("create-event");
                                 }
                               }}
-                              className="min-h-8 rounded-lg border border-border px-3 text-[12px] font-semibold text-foreground hover:bg-muted"
+                              className="min-h-8 rounded-full border border-white/10 bg-white/[0.05] px-3 text-[12px] font-semibold text-white/70 hover:bg-white/[0.09] transition-colors"
                             >
                               {productionMode ? "Setup" : "Edit"}
                             </button>
@@ -1020,62 +974,78 @@ export function PromoterLayout({
     const totalGross = liveEvents.reduce((acc, e) => acc + e.revenue, 0);
     const totalSold = liveEvents.reduce((acc, e) => acc + e.ticketsSold, 0);
 
+    const hour = new Date().getHours();
+    const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
+
     return (
       <MobileScreen
         header={
-          <MobileHeader
-            title="Ticket Operations"
-            subtitle="Covert · live sales and door control"
-            rightAction={
-              <div className="flex items-center gap-1.5">
+          <div className="glass-header safe-top flex min-h-[64px] shrink-0 items-center justify-between gap-3 px-4 sm:px-5 md:h-[68px] lg:px-6">
+            <div className="min-w-0">
+              <p className="text-[18px] font-extrabold tracking-[-0.03em] text-white leading-tight">
+                Covert Operations
+              </p>
+              <p className="text-[12px] font-medium text-white/40 mt-0.5">
+                {greeting}. {liveEvents.length} event{liveEvents.length !== 1 ? "s" : ""} active.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                aria-label="Notifications"
+                onClick={() => {
+                  setIsNotificationsOpen(true);
+                  if (unreadNotifs > 0) onMarkNotificationsRead();
+                }}
+                className={`relative flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full border transition-colors ${
+                  unreadNotifs > 0
+                    ? "border-[#F5A524]/40 bg-[#F5A524]/10 text-[#F5A524]"
+                    : "border-white/10 bg-white/[0.05] text-white/50 hover:text-white/80"
+                }`}
+              >
+                <Bell size={17} />
+                {unreadNotifs > 0 && (
+                  <span className="absolute -right-0.5 -top-0.5 grid h-4 min-w-[16px] place-items-center rounded-full bg-[#F5A524] px-0.5 text-[9px] font-black text-black">
+                    {unreadNotifs}
+                  </span>
+                )}
+              </button>
+              {!productionMode && (
                 <button
                   type="button"
-                  aria-label="Notifications"
-                  onClick={() => {
-                    setIsNotificationsOpen(true);
-                    if (unreadNotifs > 0) onMarkNotificationsRead();
-                  }}
-                  className={`flex min-h-[40px] min-w-[40px] items-center justify-center gap-1 rounded-lg border bg-card px-2.5 transition-colors hover:bg-muted ${
-                    unreadNotifs > 0
-                      ? "border-primary/40 text-primary"
-                      : "border-border text-muted-foreground"
-                  }`}
+                  aria-label="Crew chat"
+                  onClick={() => setSubPage("team-management")}
+                  className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-white/50 transition-colors hover:text-white/80"
                 >
-                  <Bell size={17} />
-                  {unreadNotifs > 0 && (
-                    <span className="text-[11px] font-bold tabular-nums">{unreadNotifs}</span>
-                  )}
+                  <MessageSquare size={17} />
                 </button>
-                {!productionMode && (
-                  <button
-                    type="button"
-                    aria-label="Crew chat"
-                    onClick={() => setSubPage("team-management")}
-                    className="flex min-h-[40px] min-w-[40px] items-center justify-center rounded-lg border border-border bg-card text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                  >
-                    <MessageSquare size={17} />
-                  </button>
-                )}
-              </div>
-            }
-          />
+              )}
+            </div>
+          </div>
         }
         bottomBar={bottomNav}
       >
-        <div className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
+        <motion.div
+          className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"
+          initial={{ opacity: 0, y: 24 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ type: "spring", damping: 28, stiffness: 260 }}
+        >
           <div>
-            <p className="co-kicker">Operations overview</p>
-            <h1 className="mt-1.5 font-display-title text-[30px] font-bold text-foreground md:text-[38px]">
-              Ticketing at a glance
+            <h1 className="font-display-title text-[28px] font-bold text-white md:text-[34px] tracking-[-0.03em]">
+              {greeting}.
             </h1>
+            <p className="mt-1 text-[14px] text-white/40 font-medium">
+              {totalSold.toLocaleString()} tickets sold · {compactMoney.format(totalGross)} gross
+            </p>
           </div>
           <div className="flex gap-2">
-            <span className="co-pill text-foreground">
-              <span className="h-2 w-2 rounded-full bg-[#56D99F]" /> Systems live
+            <span className="co-pill">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#56D99F]" /> Live
             </span>
-            <span className="co-pill text-foreground">{liveEvents.length} events</span>
+            <span className="co-pill">{liveEvents.length} events</span>
           </div>
-        </div>
+        </motion.div>
         <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-12 lg:gap-5">
           {/* Left Column: Next Event Hero + Copy Ticket Link + Desktop Roster */}
           <div className="md:col-span-7 space-y-5">
@@ -1094,54 +1064,54 @@ export function PromoterLayout({
                   </span>
                 </div>
 
-                <Card
+                <div
                   onClick={() => {
                     hapticFeedback("medium");
                     setViewingEventId(nextEvent.id);
                     setSubPage("event-stats");
                   }}
-                  className="overflow-hidden !p-0"
+                  className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform"
                 >
-                  <div className="relative h-52 sm:h-60 lg:h-64">
+                  <div className="relative h-52 sm:h-64 lg:h-72">
                     <EventImage
                       src={resolveEventImage(nextEvent.image)}
                       alt={nextEvent.name}
                       className="w-full h-full object-cover"
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/25 to-transparent" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-black/10" />
                     <div className="absolute inset-x-4 bottom-4 sm:inset-x-5 sm:bottom-5">
-                      <p className="text-[11px] md:text-[12px] font-semibold text-[#F5A524]">
+                      <p className="text-[11px] font-bold text-[#F5A524] tracking-[0.08em] uppercase">
                         {nextEvent.category} · {nextEvent.date}
                       </p>
-                      <h2 className="mt-1.5 font-display-title text-[28px] font-extrabold leading-[0.95] text-white sm:text-[36px]">
+                      <h2 className="mt-1.5 font-display-title text-[26px] font-extrabold leading-[0.94] text-white sm:text-[32px] tracking-[-0.03em]">
                         {nextEvent.name}
                       </h2>
-                      <p className="text-[12px] md:text-[13px] text-[#C4C8D4] mt-0.5">
+                      <p className="mt-1 text-[12px] text-white/50">
                         {nextEvent.venue} · {nextEvent.city}
                       </p>
                     </div>
                   </div>
-                  <div className="grid grid-cols-2 divide-x divide-border border-t border-border bg-card lg:grid-cols-3">
+                  <div className="grid grid-cols-3 divide-x divide-white/[0.06] border-t border-white/[0.06]">
                     <div className="px-4 py-3.5">
-                      <p className="text-[11px] text-muted-foreground">Tickets sold</p>
-                      <p className="tabular-nums text-xl font-bold text-foreground">
+                      <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.06em]">Sold</p>
+                      <p className="tabular-nums text-[18px] font-bold text-white mt-0.5">
                         {nextEvent.ticketsSold.toLocaleString()}
                       </p>
                     </div>
                     <div className="px-4 py-3.5">
-                      <p className="text-[11px] text-muted-foreground">Gross revenue</p>
-                      <p className="tabular-nums text-xl font-bold text-primary">
-                        ${nextEvent.revenue.toLocaleString()}
+                      <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.06em]">Gross</p>
+                      <p className="tabular-nums text-[18px] font-bold text-[#F5A524] mt-0.5">
+                        {compactMoney.format(nextEvent.revenue)}
                       </p>
                     </div>
-                    <div className="hidden px-4 py-3.5 lg:block">
-                      <p className="text-[11px] text-muted-foreground">Checked in</p>
-                      <p className="tabular-nums text-xl font-bold text-emerald-400">
+                    <div className="px-4 py-3.5">
+                      <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.06em]">Scanned</p>
+                      <p className="tabular-nums text-[18px] font-bold text-[#56D99F] mt-0.5">
                         {nextEvent.checkedIn.toLocaleString()}
                       </p>
                     </div>
                   </div>
-                </Card>
+                </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
                   <Button
@@ -1186,7 +1156,7 @@ export function PromoterLayout({
                   View All Events
                 </button>
               </div>
-              <div className="overflow-hidden rounded-xl border border-border bg-card divide-y divide-border">
+              <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] divide-y divide-white/[0.05]">
                 {liveEvents.slice(0, 4).map((ev) => (
                   <button
                     key={ev.id}
@@ -1195,28 +1165,28 @@ export function PromoterLayout({
                       setViewingEventId(ev.id);
                       setSubPage("event-stats");
                     }}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40"
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.03]"
                   >
                     <div className="flex items-center gap-3 min-w-0">
                       <EventImage
                         src={resolveEventImage(ev.image)}
                         alt={ev.name}
-                        className="w-10 h-10 rounded-lg object-cover shrink-0"
+                        className="h-10 w-10 rounded-xl object-cover shrink-0"
                       />
                       <div className="min-w-0">
-                        <p className="text-[13px] font-semibold text-[#F0F1F5] truncate">
+                        <p className="truncate text-[13px] font-semibold text-white">
                           {ev.name}
                         </p>
-                        <p className="text-[11px] text-[#8C92A0] truncate">
+                        <p className="truncate text-[11px] text-white/35">
                           {ev.date} · {ev.venue}
                         </p>
                       </div>
                     </div>
-                    <div className="text-right shrink-0">
-                      <p className="text-[13px] font-bold text-[#F5A524] tabular-nums">
-                        ${ev.revenue.toLocaleString()}
+                    <div className="shrink-0 text-right">
+                      <p className="tabular-nums text-[13px] font-bold text-[#F5A524]">
+                        {compactMoney.format(ev.revenue)}
                       </p>
-                      <p className="text-[11px] text-[#8C92A0] tabular-nums">
+                      <p className="tabular-nums text-[11px] text-white/35">
                         {ev.ticketsSold.toLocaleString()} sold
                       </p>
                     </div>
@@ -1226,107 +1196,92 @@ export function PromoterLayout({
             </section>
           </div>
 
-          {/* Right Column: 2x2 Quick Actions (Monochrome B&W) + Totals + Desktop Activity */}
+          {/* Right Column: Quick Actions + Posh Metric Tiles */}
           <div className="md:col-span-5 space-y-5">
-            <section className="hidden space-y-2.5 md:block">
-              <span className="block text-[12px] font-semibold text-muted-foreground">
+            <section className="hidden space-y-3 md:block">
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35">
                 Quick actions
               </span>
-              <div className="grid grid-cols-2 gap-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (productionMode) setActiveTab("events");
-                    else {
-                      setEditingEvent(null);
-                      setSubPage("create-event");
-                    }
-                  }}
-                  className="flex min-h-[96px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-4 text-foreground transition-all hover:border-primary/35 hover:bg-muted/30 active:scale-[0.98]"
-                >
-                  <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                    {productionMode ? <Calendar size={19} /> : <Plus size={19} />}
-                  </div>
-                  <span className="text-[13px] font-semibold">
-                    {productionMode ? "Events & tickets" : "New Event"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={onEnterDoorMode}
-                  className="flex min-h-[96px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-4 text-foreground transition-all hover:border-primary/35 hover:bg-muted/30 active:scale-[0.98]"
-                >
-                  <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                    <Scan size={19} />
-                  </div>
-                  <span className="text-[13px] font-semibold">Door Scanner</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab(productionMode ? "orders" : "alerts")}
-                  className="flex min-h-[96px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-4 text-foreground transition-all hover:border-primary/35 hover:bg-muted/30 active:scale-[0.98]"
-                >
-                  <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                    {productionMode ? <ShoppingBag size={19} /> : <Megaphone size={19} />}
-                  </div>
-                  <span className="text-[13px] font-semibold">
-                    {productionMode ? "Orders" : "SMS & Email"}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("reports")}
-                  className="flex min-h-[96px] flex-col items-center justify-center gap-2 rounded-xl border border-border bg-card p-4 text-foreground transition-all hover:border-primary/35 hover:bg-muted/30 active:scale-[0.98]"
-                >
-                  <div className="w-10 h-10 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
-                    <BarChart3 size={19} />
-                  </div>
-                  <span className="text-[13px] font-semibold">Reports</span>
-                </button>
+              <div className="grid grid-cols-2 gap-2.5">
+                {[
+                  {
+                    label: productionMode ? "Events & tickets" : "New Event",
+                    icon: productionMode ? Calendar : Plus,
+                    action: () => { if (productionMode) setActiveTab("events"); else { setEditingEvent(null); setSubPage("create-event"); } }
+                  },
+                  { label: "Door Scanner", icon: Scan, action: onEnterDoorMode },
+                  { label: productionMode ? "Orders" : "SMS & Email", icon: productionMode ? ShoppingBag : Megaphone, action: () => setActiveTab(productionMode ? "orders" : "alerts") },
+                  { label: "Reports", icon: BarChart3, action: () => setActiveTab("reports") },
+                ].map(({ label, icon: Icon, action }, i) => (
+                  <motion.button
+                    key={label}
+                    type="button"
+                    onClick={action}
+                    className="flex min-h-[100px] flex-col justify-between rounded-2xl border border-white/[0.07] bg-[#111111] p-4 text-left transition-colors hover:bg-white/[0.04] active:scale-[0.98]"
+                    initial={{ opacity: 0, y: 32 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: "spring", damping: 28, stiffness: 260, delay: i * 0.055 }}
+                  >
+                    <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#F5A524]/12 text-[#F5A524]">
+                      <Icon size={18} />
+                    </div>
+                    <span className="text-[13px] font-semibold text-white">{label}</span>
+                  </motion.button>
+                ))}
               </div>
             </section>
 
             <section className="space-y-2.5">
-              <span className="text-[12px] font-semibold text-[#8C92A0] block">
-                {productionMode ? "Workspace totals" : "Demo workspace totals"}
+              <span className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35">
+                {productionMode ? "Workspace totals" : "All-time demo totals"}
               </span>
-              <div className="grid grid-cols-3 divide-x divide-border rounded-xl border border-border bg-card">
-                <div className="p-3.5">
-                  <p className="text-[11px] text-[#8C92A0]">
+              <div className="grid grid-cols-3 gap-2.5">
+                <motion.div
+                  className="posh-metric-tile"
+                  initial={{ opacity: 0, y: 32 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ type: "spring", damping: 28, stiffness: 260, delay: 0.08 }}
+                >
+                  <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">
                     {productionMode ? "Gross" : "Demo gross"}
                   </p>
-                  <p className="text-[15px] font-bold text-[#F0F1F5] tabular-nums mt-0.5">
-                    ${totalGross.toLocaleString()}
+                  <p className="mt-2 text-[18px] font-bold text-[#F5A524] tabular-nums leading-none">
+                    {compactMoney.format(totalGross)}
                   </p>
-                </div>
-                <div className="p-3.5">
-                  <p className="text-[11px] text-[#8C92A0]">Tickets</p>
-                  <p className="text-[15px] font-bold text-[#F0F1F5] tabular-nums mt-0.5">
+                </motion.div>
+                <motion.div
+                  className="posh-metric-tile"
+                  initial={{ opacity: 0, y: 32 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ type: "spring", damping: 28, stiffness: 260, delay: 0.135 }}
+                >
+                  <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">Tickets</p>
+                  <p className="mt-2 text-[18px] font-bold text-white tabular-nums leading-none">
                     {totalSold.toLocaleString()}
                   </p>
-                </div>
-                <button
+                </motion.div>
+                <motion.button
                   type="button"
                   onClick={() => setActiveTab(productionMode ? "orders" : "customers")}
-                  className="p-3.5 text-left hover:bg-[#191C24] rounded-r-2xl transition-colors"
+                  className="posh-metric-tile text-left hover:bg-white/[0.07] transition-colors rounded-2xl"
+                  initial={{ opacity: 0, y: 32 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ type: "spring", damping: 28, stiffness: 260, delay: 0.19 }}
                 >
-                  <p className="text-[11px] text-[#8C92A0]">
+                  <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">
                     {productionMode ? "Orders" : "Contacts"}
                   </p>
-                  <p className="text-[15px] font-bold text-[#F5A524] tabular-nums mt-0.5">
+                  <p className="mt-2 text-[18px] font-bold text-white tabular-nums leading-none">
                     {productionMode ? orders.length : customers.length}
                   </p>
-                </button>
+                </motion.button>
               </div>
             </section>
 
             {/* Desktop Live Feed */}
             <section className="hidden lg:block space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold text-[#8C92A0]">Recent Activity</span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35">Recent Activity</span>
                 <button
                   type="button"
                   onClick={() => {
@@ -1335,18 +1290,24 @@ export function PromoterLayout({
                   }}
                   className="text-[12px] font-semibold text-[#F5A524]"
                 >
-                  All Logs
+                  All
                 </button>
               </div>
-              <div className="rounded-xl border border-border bg-card divide-y divide-border">
-                {notifications.slice(0, 3).map((n) => (
-                  <div key={n.id} className="p-3.5 space-y-0.5">
+              <div className="rounded-2xl border border-white/[0.07] bg-[#111111] divide-y divide-white/[0.05]">
+                {notifications.slice(0, 3).map((n, i) => (
+                  <motion.div
+                    key={n.id}
+                    className="p-3.5 space-y-0.5"
+                    initial={{ opacity: 0, y: 24 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: "spring", damping: 28, stiffness: 260, delay: i * 0.055 }}
+                  >
                     <div className="flex items-center justify-between gap-2 text-[12px]">
                       <span className="font-semibold text-[#F0F1F5] truncate">{n.title}</span>
                       <span className="text-[11px] text-[#676C7A] shrink-0">{n.timestamp}</span>
                     </div>
                     <p className="text-[12px] text-[#8C92A0] line-clamp-2">{n.message}</p>
-                  </div>
+                  </motion.div>
                 ))}
               </div>
             </section>

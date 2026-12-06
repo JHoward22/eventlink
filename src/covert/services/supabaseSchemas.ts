@@ -2,6 +2,75 @@ import { z } from "zod";
 
 export const schemaVersionSchema = z.number().int().min(1);
 
+export const crmRowSchema = z.object({
+  fan_id: z.string().uuid(),
+  display_name: z.string(),
+  city: z.string(),
+  lifecycle_stage: z.string(),
+  tags: z.array(z.string()),
+  internal_notes: z.string(),
+  email: z.string().nullable(),
+  phone: z.string().nullable(),
+  email_opt_in: z.boolean(),
+  sms_opt_in: z.boolean(),
+  total_tickets: z.coerce.number(),
+  lifetime_value_minor: z.coerce.number(),
+  last_event_date: z.string().nullable(),
+  profile_version: z.coerce.number(),
+  total_count: z.coerce.number(),
+});
+
+export const campaignRowSchema = z.object({
+  id: z.string().uuid(),
+  event_id: z.string().nullable(),
+  name: z.string(),
+  channel: z.enum(["email", "sms", "both"]),
+  audience_definition: z.record(z.string(), z.unknown()),
+  subject: z.string(),
+  message: z.string(),
+  status: z.enum(["draft", "scheduled", "queued", "sending", "sent", "cancelled", "failed"]),
+  scheduled_at: z.string().nullable(),
+  sent_at: z.string().nullable(),
+  recipient_count: z.coerce.number(),
+  delivered_count: z.coerce.number(),
+  failed_count: z.coerce.number(),
+  version: z.coerce.number(),
+  last_error: z.string().nullable(),
+  created_at: z.string(),
+});
+
+export const automationRowSchema = z.object({
+  id: z.string().uuid(),
+  event_id: z.string().nullable(),
+  name: z.string(),
+  trigger_kind: z.enum([
+    "order_confirmed", "event_published", "inventory_threshold", "before_doors",
+    "event_changed", "event_rescheduled", "event_cancelled", "refund_updated", "after_event",
+  ]),
+  delay_seconds: z.coerce.number(),
+  channel: z.enum(["email", "sms", "both"]),
+  conditions: z.record(z.string(), z.unknown()),
+  subject: z.string(),
+  template: z.string(),
+  enabled: z.boolean(),
+  version: z.coerce.number(),
+});
+
+export const refundRowSchema = z.object({
+  refund_id: z.string().uuid(),
+  order_id: z.string().uuid(),
+  event_id: z.string(),
+  amount_minor: z.coerce.number(),
+  reason: z.string(),
+  status: z.enum(["requested", "processing", "succeeded", "failed", "cancelled"]),
+  provider_reference: z.string().nullable(),
+  created_at: z.string(),
+  updated_at: z.string(),
+  order_total_minor: z.coerce.number(),
+  order_refunded_minor: z.coerce.number(),
+  purchaser_snapshot: z.record(z.string(), z.unknown()),
+});
+
 export const eventCatalogRowSchema = z.object({
   event_id: z.string(),
   organization_id: z.string().optional(),

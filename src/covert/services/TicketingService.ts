@@ -14,6 +14,7 @@ import type {
   OperationalStatus,
   Payout,
   ProviderState,
+  RefundRecord,
   ScanEvent,
   ScannerDevice,
   ScannerAssignment,
@@ -46,6 +47,7 @@ export interface TicketingSnapshot {
   scannerAssignments: ScannerAssignment[];
   operationalStatus: OperationalStatus[];
   cancellationRequests: CancellationRequest[];
+  refunds: RefundRecord[];
   ghlConfig: GHLConfig;
   securityConfig: SecurityConfig;
   providerState: ProviderState;

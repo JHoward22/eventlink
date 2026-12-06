@@ -28,6 +28,7 @@ import {
   hapticFeedback,
 } from "./MobileShell";
 import { hasSupabaseConfig, requireSupabase } from "../integrations/supabase/client";
+import { Drawer } from "vaul";
 
 export function CustomerLayout({
   events,
@@ -425,9 +426,9 @@ export function CustomerLayout({
           )}
         </AnimatePresence>
 
-        {/* Segmented Control + Tablet/Desktop Inline Search */}
+        {/* Posh tab bar filter + Tablet/Desktop Inline Search */}
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="flex gap-2 overflow-x-auto no-scrollbar shrink-0">
+          <div className="posh-tab-bar shrink-0 -mx-0.5 px-0.5">
             {[
               { id: "upcoming", label: "Upcoming" },
               { id: "past", label: "Past" },
@@ -441,9 +442,7 @@ export function CustomerLayout({
                   setFilter(tab.id as "upcoming" | "past" | "tickets");
                   setFanNav(tab.id === "tickets" ? "tickets" : "home");
                 }}
-                className={`co-pill whitespace-nowrap ${
-                  filter === tab.id ? "bg-[#F59E0B] text-[#160F02] border-[#F59E0B]" : ""
-                }`}
+                className={filter === tab.id ? "is-active" : ""}
               >
                 {tab.label}
               </button>
@@ -615,56 +614,60 @@ export function CustomerLayout({
             <div className="flex items-end justify-between gap-4">
               <div>
                 <p className="co-kicker">Curated by Covert</p>
-                <h2 className="mt-2 font-display-title text-[38px] font-extrabold uppercase text-[#F6F1E7] md:text-[52px]">
+                <h2 className="mt-2 font-display-title text-[36px] font-extrabold text-white md:text-[48px] tracking-[-0.03em]">
                   Find your next night
                 </h2>
               </div>
-              <p className="hidden max-w-[360px] text-right text-[13px] leading-6 text-[#8E8B85] md:block">
-                Independent shows, cultural moments and hard-to-find rooms—one seamless guest list.
-              </p>
             </div>
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:gap-6 xl:grid-cols-3">
-              {filteredEvents.map((event) => {
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
+              {filteredEvents.map((event, i) => {
                 const lowestPrice = Math.min(...event.tiers.map((t) => t.price));
                 const soldOut = event.tiers.every((t) => t.sold >= t.quantity);
                 return (
-                  <Card
+                  <motion.div
                     key={event.id}
-                    onClick={() => {
-                      hapticFeedback("light");
-                      setSelectedEvent(event);
-                    }}
-                    className="co-poster-card !p-0 text-left"
+                    initial={{ opacity: 0, y: 32 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ type: "spring", damping: 28, stiffness: 260, delay: i * 0.055 }}
                   >
-                    <div className="absolute inset-0 h-full">
-                      <EventImage
-                        src={resolveEventImage(event.image)}
-                        alt={event.name}
-                        className="w-full h-full object-cover"
-                      />
-                      <div className="absolute inset-0 bg-gradient-to-t from-[#13151B] via-black/30 to-transparent" />
-                      <div className="absolute bottom-16 left-5 right-5 z-10 md:left-6 md:right-6">
-                        <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#F4B942]">
-                          {event.category} · {event.date}
-                        </p>
-                        <h3 className="mt-2 font-display-title text-[34px] font-extrabold uppercase text-[#F6F1E7] md:text-[40px]">
-                          {event.name}
-                        </h3>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticFeedback("light");
+                        setSelectedEvent(event);
+                      }}
+                      className="co-poster-card w-full text-left"
+                    >
+                      <div className="absolute inset-0 h-full">
+                        <EventImage
+                          src={resolveEventImage(event.image)}
+                          alt={event.name}
+                          className="w-full h-full object-cover"
+                        />
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/30 to-transparent" />
+                        <div className="absolute bottom-14 left-5 right-5 z-10 md:left-6 md:right-6">
+                          <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#F4B942]">
+                            {event.category} · {event.date}
+                          </p>
+                          <h3 className="mt-1.5 font-display-title text-[30px] font-extrabold text-white leading-[0.93] tracking-[-0.03em] md:text-[36px]">
+                            {event.name}
+                          </h3>
+                        </div>
                       </div>
-                    </div>
-                    <div className="absolute inset-x-5 bottom-0 z-10 flex items-center justify-between gap-3 border-t border-white/15 py-4 md:inset-x-6">
-                      <p className="text-[12px] font-semibold text-[#C4C0B9] truncate">
-                        {event.venue} · {event.city}
-                      </p>
-                      <span className="text-[12px] font-extrabold text-[#F6F1E7] tabular-nums whitespace-nowrap">
-                        {soldOut
-                          ? "Sold Out"
-                          : event.isRSVPOnly
-                            ? "Free RSVP"
-                            : `From $${lowestPrice}`}
-                      </span>
-                    </div>
-                  </Card>
+                      <div className="absolute inset-x-5 bottom-0 z-10 flex items-center justify-between gap-3 border-t border-white/[0.1] py-3.5 md:inset-x-6">
+                        <p className="text-[12px] font-semibold text-white/50 truncate">
+                          {event.venue} · {event.city}
+                        </p>
+                        <span className={`text-[13px] font-extrabold tabular-nums whitespace-nowrap ${soldOut ? "text-white/35" : "text-white"}`}>
+                          {soldOut
+                            ? "Sold Out"
+                            : event.isRSVPOnly
+                              ? "Free RSVP"
+                              : `From $${lowestPrice}`}
+                        </span>
+                      </div>
+                    </button>
+                  </motion.div>
                 );
               })}
             </div>
@@ -690,49 +693,34 @@ export function CustomerLayout({
         )}
       </div>
 
-      <AnimatePresence>
-        {showFilters && (
-          <>
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setShowFilters(false)}
-              className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40"
-            />
-            <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center pointer-events-none md:p-4">
-              <motion.div
-                initial={{ y: 40, opacity: 0 }}
-                animate={{ y: 0, opacity: 1 }}
-                exit={{ y: 40, opacity: 0 }}
-                className="pointer-events-auto w-full max-w-[440px] bg-[#13151B] border-t md:border border-white/10 rounded-t-3xl md:rounded-2xl p-6 space-y-5 shadow-2xl"
-              >
-                <div className="w-10 h-1 bg-[#2B3040] rounded-full mx-auto md:hidden" />
-                <h3 className="text-lg font-bold">Filter by Brand / Roster</h3>
-                <div className="grid grid-cols-2 gap-2.5">
-                  {categories.map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() => setCategoryFilter(cat)}
-                      className={`min-h-[44px] px-3 rounded-xl text-[13px] font-semibold border transition-colors ${
-                        categoryFilter === cat
-                          ? "bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40"
-                          : "bg-[#0B0C10] text-[#8C92A0] border-white/[0.08]"
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-                <Button variant="primary" className="w-full" onClick={() => setShowFilters(false)}>
-                  Apply Filter
-                </Button>
-              </motion.div>
+      <Drawer.Root open={showFilters} onOpenChange={setShowFilters}>
+        <Drawer.Portal>
+          <Drawer.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" />
+          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-[1.75rem] border-t border-white/[0.08] bg-[#111111] px-5 pt-5 pb-8 focus:outline-none">
+            <div className="mx-auto mb-5 h-[3px] w-10 rounded-full bg-white/20" />
+            <h3 className="mb-4 text-[18px] font-bold text-white tracking-[-0.02em]">Filter by Brand / Roster</h3>
+            <div className="grid grid-cols-2 gap-2.5">
+              {categories.map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setCategoryFilter(cat)}
+                  className={`min-h-[44px] rounded-full px-3 text-[13px] font-semibold border transition-colors ${
+                    categoryFilter === cat
+                      ? "border-[#F5A524]/40 bg-[#F5A524]/10 text-[#F5A524]"
+                      : "border-white/[0.08] bg-white/[0.04] text-white/50"
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
             </div>
-          </>
-        )}
-      </AnimatePresence>
+            <Button variant="primary" className="mt-5 w-full" onClick={() => setShowFilters(false)}>
+              Apply Filter
+            </Button>
+          </Drawer.Content>
+        </Drawer.Portal>
+      </Drawer.Root>
     </MobileScreen>
   );
 }
@@ -1095,42 +1083,57 @@ function EventDetailView({
         />
       }
       bottomBar={
-        <div className="flex items-center justify-between gap-4">
-          <div className="hidden md:block text-[13px] text-[#8C92A0] truncate">
-            {totalSelected > 0 && selectedTier
-              ? `${totalSelected} × ${selectedTier.name} selected`
-              : `${event.venue} · ${event.date}`}
+        <div className="flex items-center gap-3">
+          <div className="hidden md:flex flex-col min-w-0 flex-1">
+            <span className="text-[13px] font-semibold text-white truncate">
+              {totalSelected > 0 && selectedTier
+                ? `${totalSelected} × ${selectedTier.name}`
+                : event.name}
+            </span>
+            <span className="text-[11px] text-white/40">
+              {event.venue} · {event.date}
+            </span>
           </div>
           <Button
             disabled={!isRSVPOnly && totalSelected === 0}
             onClick={handleAction}
             variant="primary"
-            className="w-full md:w-auto md:min-w-[260px]"
+            className="w-full md:w-auto md:min-w-[220px] min-h-[52px] text-[16px] font-bold"
           >
             {isRSVPOnly
               ? hasUserInfo
                 ? "Confirm RSVP"
-                : "Continue to RSVP"
+                : "RSVP Now"
               : totalSelected > 0 && selectedTier
-                ? `Checkout · $${(selectedTier.price * totalSelected).toLocaleString()}`
-                : "Select Ticket Quantity"}
+                ? `Get Tickets · $${(selectedTier.price * totalSelected).toLocaleString()}`
+                : "Select Tickets"}
           </Button>
         </div>
       }
     >
-      <div className="relative min-h-[430px] md:min-h-[560px] md:mx-7 md:mt-7 lg:mx-10 md:rounded-2xl md:overflow-hidden md:border md:border-white/10 shadow-[0_35px_120px_rgba(0,0,0,0.45)]">
+      <div className="relative min-h-[460px] md:min-h-[580px] md:mx-7 md:mt-7 lg:mx-10 md:rounded-2xl md:overflow-hidden md:border md:border-white/[0.07] shadow-[0_40px_120px_rgba(0,0,0,0.6)]">
         <EventImage
           src={resolveEventImage(event.image)}
           alt={event.name}
-          className="w-full h-full object-cover"
+          className="absolute inset-0 w-full h-full object-cover"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-black/85 via-black/35 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/20" />
-        <div className="absolute bottom-7 left-6 right-6 md:bottom-10 md:left-10 md:right-10 lg:bottom-12 lg:left-12">
-          <p className="co-kicker">
-            {event.category} · {event.status}
+        <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/50 to-black/10" />
+        <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/15" />
+        <div className="absolute inset-x-0 bottom-0 z-10 p-6 md:p-10 lg:p-12">
+          <p className="co-kicker mb-3">
+            {event.category} · {event.city}
           </p>
-          <h2 className="co-page-title mt-3 max-w-[880px]">{event.name}</h2>
+          <h2 className="co-page-title max-w-[820px]">{event.name}</h2>
+          <div className="mt-5 flex flex-wrap items-center gap-2.5">
+            <span className="co-pill border-white/15 bg-black/40 text-white/80">
+              <Calendar size={13} className="text-[#F4B942]" />
+              {event.date}
+            </span>
+            <span className="co-pill border-white/15 bg-black/40 text-white/80">
+              <MapPin size={13} className="text-[#F4B942]" />
+              {event.venue}
+            </span>
+          </div>
         </div>
       </div>
 
@@ -1263,11 +1266,11 @@ function EventDetailView({
           )}
         </div>
 
-        <section className="lg:col-span-5 space-y-4 lg:sticky lg:top-8 rounded-2xl border border-white/10 bg-[#151518] p-5 md:p-6 shadow-[0_30px_90px_rgba(0,0,0,0.3)]">
+        <section className="lg:col-span-5 space-y-4 lg:sticky lg:top-8 rounded-2xl border border-white/[0.07] bg-[#111111] p-5 md:p-6 shadow-[0_30px_90px_rgba(0,0,0,0.5)]">
           <div>
             <p className="co-kicker">Admission</p>
-            <h3 className="mt-2 font-display-title text-[34px] font-extrabold uppercase text-[#F6F1E7]">
-              Choose your access
+            <h3 className="mt-2 text-[28px] font-bold text-white tracking-[-0.02em]">
+              Choose your tickets
             </h3>
           </div>
           <div className="flex gap-2">

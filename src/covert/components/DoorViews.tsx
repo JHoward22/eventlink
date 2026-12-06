@@ -96,6 +96,7 @@ export function DoorStaffLayout({
     isComp: false,
   });
   const [walkUpSaving, setWalkUpSaving] = useState(false);
+  const [scanFilter, setScanFilter] = useState<"all" | "scanned" | "not-scanned">("all");
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -612,12 +613,16 @@ export function DoorStaffLayout({
   }
 
   if (doorSubPage === "search") {
-    const filtered = eventTickets.filter(
-      (t) =>
+    const filtered = eventTickets.filter((t) => {
+      const matchesQuery =
         t.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
         t.customerPhone.includes(searchQuery) ||
-        t.code.toLowerCase().includes(searchQuery.toLowerCase()),
-    );
+        t.code.toLowerCase().includes(searchQuery.toLowerCase());
+      if (!matchesQuery) return false;
+      if (scanFilter === "scanned") return t.checkedIn;
+      if (scanFilter === "not-scanned") return !t.checkedIn;
+      return true;
+    });
     return (
       <MobileScreen
         header={
@@ -629,50 +634,83 @@ export function DoorStaffLayout({
         }
       >
         <div className="space-y-4">
-          <div className="relative md:max-w-md">
+          <div className="relative">
             <Search
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500"
-              size={18}
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-white/35"
+              size={17}
             />
             <input
               autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search name, phone, or ticket code..."
+              placeholder="Search name, phone, or code..."
               className="co-input pl-10"
             />
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {/* Posh segment control */}
+          <div className="flex items-center justify-between gap-3">
+            <div className="posh-segment">
+              <button
+                type="button"
+                onClick={() => setScanFilter("all")}
+                className={scanFilter === "all" ? "is-active" : ""}
+              >
+                All ({eventTickets.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setScanFilter("scanned")}
+                className={scanFilter === "scanned" ? "is-active" : ""}
+              >
+                Scanned ({scannedTickets.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setScanFilter("not-scanned")}
+                className={scanFilter === "not-scanned" ? "is-active" : ""}
+              >
+                Not scanned ({eventTickets.length - scannedTickets.length})
+              </button>
+            </div>
+          </div>
+          <div className="space-y-2.5">
             {filtered.map((tk) => (
-              <Card key={tk.id} className="flex items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="font-bold text-[15px] truncate">{tk.customerName}</p>
-                  <p className="text-[12px] text-[#8C92A0] truncate tabular-nums">
-                    {tk.tierName} ({tk.quantity}) · {tk.code}
-                  </p>
+              <div key={tk.id} className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111111] px-4 py-3.5">
+                <div className="min-w-0 flex items-center gap-3">
+                  <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${tk.checkedIn ? "bg-[#56D99F]/15 text-[#56D99F]" : "bg-white/[0.06] text-white/40"}`}>
+                    <User size={16} />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-[14px] text-white truncate">{tk.customerName}</p>
+                    <p className="text-[11px] text-white/35 truncate tabular-nums">
+                      {tk.tierName} · {tk.code}
+                    </p>
+                  </div>
                 </div>
                 {tk.checkedIn ? (
-                  <span className="text-[12px] font-semibold text-emerald-400 shrink-0">
-                    Checked In
+                  <span className="shrink-0 rounded-full bg-[#56D99F]/12 px-2.5 py-1 text-[11px] font-bold text-[#56D99F]">
+                    Scanned
                   </span>
                 ) : (
                   <Button
                     variant="primary"
-                    className="min-h-[40px] px-4 text-xs shrink-0"
+                    className="min-h-[36px] px-4 text-[12px] shrink-0"
                     onClick={async () => {
                       const out = await onCheckInTicket(tk.id, activeEvent.id);
                       hapticFeedback(out.status === "success" ? "success" : "error");
                     }}
                   >
-                    Check In
+                    Scan In
                   </Button>
                 )}
-              </Card>
+              </div>
             ))}
             {filtered.length === 0 && (
-              <Card className="py-10 text-center text-sm text-[#8C92A0] md:col-span-2 lg:col-span-3">
-                No matching guests for "{searchQuery}".
-              </Card>
+              <div className="rounded-2xl border border-white/[0.07] bg-[#111111] py-12 text-center">
+                <p className="text-[13px] text-white/35">
+                  {searchQuery ? `No matches for "${searchQuery}"` : "No guests in this filter."}
+                </p>
+              </div>
             )}
           </div>
         </div>

@@ -23,6 +23,7 @@ import {
   Conversation,
   AuditEvent,
   CancellationRequest,
+  RefundRecord,
 } from "./types";
 import { PromoterLayout } from "./components/PromoterViews";
 import { CustomerLayout } from "./components/CustomerViews";
@@ -113,6 +114,7 @@ export default function App() {
   const [scannerAssignments, setScannerAssignments] = useState<ScannerAssignment[]>([]);
   const [operationalStatus, setOperationalStatus] = useState<OperationalStatus[]>([]);
   const [cancellationRequests, setCancellationRequests] = useState<CancellationRequest[]>([]);
+  const [refunds, setRefunds] = useState<RefundRecord[]>([]);
   const [ghlConfig, setGhlConfig] = useState<GHLConfig>({
     connected: false,
     locationId: "",
@@ -160,6 +162,7 @@ export default function App() {
     if (data.scannerAssignments) setScannerAssignments(data.scannerAssignments);
     if (data.operationalStatus) setOperationalStatus(data.operationalStatus);
     if (data.cancellationRequests) setCancellationRequests(data.cancellationRequests);
+    if (data.refunds) setRefunds(data.refunds);
     if (data.ghlConfig) setGhlConfig(data.ghlConfig);
     if (data.securityConfig) setSecurityConfig(data.securityConfig);
     if (data.providerState) setProviderState(data.providerState);
@@ -559,6 +562,7 @@ export default function App() {
               orders={orders}
               onRequestRefund={handleRequestRefund}
               cancellationRequests={cancellationRequests}
+              refunds={refunds}
               onResolveCancellation={handleResolveCancellation}
               onCreateEvent={handleCreateEvent}
               onUpdateEvent={handleUpdateEvent}
