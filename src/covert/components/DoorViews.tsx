@@ -17,7 +17,8 @@ import {
   XCircle,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { Event, TicketRecord } from "../types";
+import { AccessInfo, Event, TicketRecord } from "../types";
+import { GuideView } from "./GuideView";
 import { resolveEventImage } from "../eventAssets";
 import {
   Button,
@@ -35,6 +36,15 @@ export interface ScanOutcome {
   ticket?: TicketRecord;
 }
 
+/** Door scanner staff see the scanner help (used when the app hasn't said who's scanning). */
+const DOOR_ONLY_ACCESS: AccessInfo = {
+  level: "door",
+  finance: false,
+  platformAdmin: false,
+  canManageTeam: false,
+  doorOnly: true,
+};
+
 export function DoorStaffLayout({
   events,
   tickets,
@@ -45,6 +55,7 @@ export function DoorStaffLayout({
   covertOsBaseUrl,
   onExitDoorMode,
   loadError,
+  access,
 }: {
   events: Event[];
   tickets: TicketRecord[];
@@ -64,13 +75,15 @@ export function DoorStaffLayout({
   covertOsBaseUrl?: string;
   onExitDoorMode?: () => void;
   loadError?: string | null;
+  /** Who's scanning, so the Guide shows the help their access covers. */
+  access?: AccessInfo;
 }) {
   const liveEvents = events.filter(
     (e) => e.status !== "Draft" && e.status !== "Ended" && !e.isPast && !e.isTemplate,
   );
   const [activeEventId, setActiveEventId] = useState(liveEvents[0]?.id || events[0]?.id || "");
   const [doorSubPage, setDoorSubPage] = useState<
-    "search" | "vip" | "history" | "conflicts" | "switcher" | "walkup" | null
+    "search" | "vip" | "history" | "conflicts" | "switcher" | "walkup" | "guide" | null
   >(null);
   const [manualCode, setManualCode] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -266,6 +279,16 @@ export function DoorStaffLayout({
     setScanResult(outcome);
     setIsScanning(false);
   };
+
+  if (doorSubPage === "guide") {
+    return (
+      <GuideView
+        access={access ?? DOOR_ONLY_ACCESS}
+        onBack={() => setDoorSubPage(null)}
+        bottomNav={null}
+      />
+    );
+  }
 
   if (doorSubPage === "switcher") {
     return (
@@ -762,6 +785,18 @@ export function DoorStaffLayout({
               >
                 Switch
                 <ChevronDown size={14} />
+              </button>
+              <button
+                type="button"
+                aria-label="Guide"
+                title="Guide"
+                onClick={() => {
+                  stopCamera();
+                  setDoorSubPage("guide");
+                }}
+                className="min-w-[40px] min-h-[40px] rounded-xl bg-[#1B1E27] border border-white/[0.09] flex items-center justify-center text-[13px] font-bold text-[#C8CDD8]"
+              >
+                ?
               </button>
               {communicationsUrl ? (
                 <a

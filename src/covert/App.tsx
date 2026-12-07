@@ -669,6 +669,7 @@ export default function App() {
             onIssueWalkUp={handleIssueWalkUp}
             covertOsBaseUrl={covertOsBaseUrl || undefined}
             loadError={loadError}
+            access={access}
             {...(access.doorOnly ? {} : { onExitDoorMode: () => requestRoleChange("promoter") })}
           />
         )}

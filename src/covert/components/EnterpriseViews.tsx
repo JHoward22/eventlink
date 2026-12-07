@@ -42,6 +42,7 @@ import { hapticFeedback, hapticsEnabled, setHapticsEnabled } from "../haptics";
 import type { ExportTable } from "../exportFiles";
 import { ReportExportSheet, type ExportSection } from "./ReportExportSheet";
 import { RefundSheet, isRefundable } from "./RefundSheet";
+import { GuideView } from "./GuideView";
 import type { RefundOrderInput } from "../types";
 
 const money = (value: number) =>
@@ -993,7 +994,7 @@ export function SettingsView({
   onViewTeam?: () => void;
   bottomNav: React.ReactNode;
 }) {
-  const [subPage, setSubPage] = useState<"notif-prefs" | null>(null);
+  const [subPage, setSubPage] = useState<"notif-prefs" | "guide" | null>(null);
   const [haptics, setHaptics] = useState(hapticsEnabled);
   const [notifSales, setNotifSales] = useState(() => { try { return localStorage.getItem("notif-sales") !== "off"; } catch { return true; } });
   const [notifScans, setNotifScans] = useState(() => { try { return localStorage.getItem("notif-scans") !== "off"; } catch { return true; } });
@@ -1034,6 +1035,10 @@ export function SettingsView({
     </div>
   );
 
+  if (subPage === "guide") {
+    return <GuideView access={access} onBack={() => setSubPage(null)} bottomNav={bottomNav} />;
+  }
+
   if (subPage === "notif-prefs") {
     const save = (key: string, val: boolean) => { try { localStorage.setItem(key, val ? "on" : "off"); } catch { /* storage unavailable */ } };
     return (
@@ -1061,6 +1066,13 @@ export function SettingsView({
       <div className="space-y-6 max-w-[600px]">
         {/* Each section rises in like the Home tiles; its label sticks while you scroll it. */}
         <Reveal as="section" index={0} className="space-y-2">
+          <StickySectionHeader label="Help" />
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+            {settingsRow("Guide", "How to set up tickets, scan at the door, message fans and more", () => setSubPage("guide"))}
+          </div>
+        </Reveal>
+
+        <Reveal as="section" index={1} className="space-y-2">
           <StickySectionHeader label="Organization" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
             {access.canManageTeam && onViewTeam && settingsRow("Team & access", "Choose who gets full access or the door scanner only", onViewTeam)}

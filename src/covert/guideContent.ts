@@ -1,0 +1,297 @@
+import type { AccessInfo } from "./types";
+
+/**
+ * Settings › Guide for the Covert Tickets staff app (never shown in the fan store). Each topic and
+ * section says who it's for, so people only read about what they can actually do. Keep it in step
+ * with the app when a feature changes, the same way Covert OS keeps src/lib/guide-content.ts.
+ */
+export type GuideAudience =
+  /** Everyone signed in to the staff app, door scanner staff included. */
+  | "all"
+  /** Full access and up (managers, organization owners/admins, full-access staff). */
+  | "full"
+  /** Can see the organization's Stripe balance, withdraw and refund. */
+  | "finance"
+  /** Can choose other people's access. */
+  | "team"
+  /** The platform owner. */
+  | "platform";
+
+export interface GuideSection {
+  heading: string;
+  audience?: GuideAudience;
+  steps?: string[];
+  points?: string[];
+}
+
+export interface GuideTopic {
+  id: string;
+  title: string;
+  summary: string;
+  audience: GuideAudience;
+  sections: GuideSection[];
+}
+
+export function canRead(access: AccessInfo, audience: GuideAudience = "all"): boolean {
+  switch (audience) {
+    case "all":
+      return access.level !== "none";
+    case "full":
+      return !access.doorOnly && access.level !== "none";
+    case "finance":
+      return access.finance;
+    case "team":
+      return access.canManageTeam;
+    case "platform":
+      return access.platformAdmin;
+  }
+}
+
+/** The topics and sections this person can use. */
+export function guideFor(access: AccessInfo): GuideTopic[] {
+  return GUIDE_TOPICS.filter((topic) => canRead(access, topic.audience))
+    .map((topic) => ({
+      ...topic,
+      sections: topic.sections.filter((section) => canRead(access, section.audience)),
+    }))
+    .filter((topic) => topic.sections.length > 0);
+}
+
+export const GUIDE_TOPICS: GuideTopic[] = [
+  {
+    id: "start",
+    title: "Getting started",
+    summary: "What Covert Tickets does and how it fits with Covert OS.",
+    audience: "all",
+    sections: [
+      {
+        heading: "Covert Tickets and Covert OS",
+        audience: "full",
+        points: [
+          "Covert Tickets sells and scans tickets for the events your team runs in Covert OS. Both apps share one account and one database.",
+          "Events are created in Covert OS. Once an event exists there, it shows up here for ticket setup.",
+          "Fans never see this side of the app. They buy from the public store page for each event.",
+        ],
+      },
+      {
+        heading: "Getting around",
+        audience: "full",
+        points: [
+          "The bottom bar has Home, Events, the + button for quick actions, Messages and Settings. On a computer the same places are in the sidebar.",
+          "Home shows your next event, quick links, the sales overview and recent activity.",
+          "The + button opens quick actions: event setup, the door scanner, reports, finances (if you have access) and a fan preview of the store.",
+        ],
+      },
+      {
+        heading: "Door scanner staff",
+        points: [
+          "With door scanner access, the app opens straight to the scanner for the events you're assigned to. Everything else stays with your managers.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "events",
+    title: "Events & ticket setup",
+    summary: "Products, prices, release windows, codes and the public page.",
+    audience: "full",
+    sections: [
+      {
+        heading: "Set up tickets for an event",
+        steps: [
+          "Open Events and tap the event (or use + › Event setup for the next one).",
+          "Add a product for each kind of ticket: a name (GA, Floor, VIP…), price and quantity. Set a per-buyer limit and the admissions per item for group tickets.",
+          "Add a release with its sales window (when sales open and close) and an optional release cap.",
+          "Fill in the public description, artwork and the public URL slug, then choose the visibility.",
+          "Save. The public store page uses the slug, so share that link with fans.",
+        ],
+      },
+      {
+        heading: "Codes, perks and reserved seats",
+        points: [
+          "Access codes unlock hidden products; discount codes take an amount or a percentage off. Each can have a maximum number of uses and a valid-from / valid-until window.",
+          "Included perks (entitlements) list what comes with a ticket, such as a meet and greet or merch.",
+          "Reserved units hold specific seats or tables, and products marked staff only never appear in the store.",
+          "Products can share one inventory pool, so a show's total capacity is never oversold.",
+        ],
+      },
+      {
+        heading: "Orders",
+        points: [
+          "Orders lists every purchase with the buyer, tickets and payment status, and is where a refund starts.",
+          "Fans can ask to cancel. Requests show in Activity, and a manager approves or declines them from the order.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "door",
+    title: "Door scanner",
+    summary: "Checking people in, guest lookup, walk-ups and working offline.",
+    audience: "all",
+    sections: [
+      {
+        heading: "Check people in",
+        steps: [
+          "Open the scanner (+ › Door scanner, or Settings › Open Scanner) and choose the show.",
+          "Tap Open Camera QR Scanner and point the camera at the ticket. Green means admitted; anything else says why (already used, wrong event, refunded).",
+          "No QR code? Use Guest Lookup to search by name, phone or ticket code and check them in from there.",
+        ],
+      },
+      {
+        heading: "Lists and walk-ups",
+        points: [
+          "Checked-In Guests shows everyone admitted so far; the VIP & Ringside List shows premium passes for the show.",
+          "Walk-Up / Door Comp issues a ticket at the door for a name and phone number.",
+        ],
+      },
+      {
+        heading: "When the signal drops",
+        points: [
+          "Open the scanner for the show while you're still connected, before doors open. That saves the show's ticket list on the device so scanning keeps working offline.",
+          "Offline scans are marked provisional and sync when the connection returns.",
+          "If two devices admitted the same ticket while offline, the first accepted scan wins and the other appears under Offline Scan Conflicts for a manager to review.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "messages",
+    title: "Messages & fans",
+    summary: "Blasts, automations and the customer CRM.",
+    audience: "full",
+    sections: [
+      {
+        heading: "Send a blast",
+        steps: [
+          "Open Messages and start a new blast.",
+          "Choose who gets it (everyone with tickets to an event, a saved list, or a smart list from the CRM) and pick the event it's about. The event name, venue, date and links fill in.",
+          "Write the subject and message, then send now or pick a time under Send at. Scheduled & drafts keeps the ones waiting.",
+        ],
+        points: ["Only fans who opted in to email or SMS marketing receive marketing blasts."],
+      },
+      {
+        heading: "Automations",
+        points: [
+          "Automations send messages on their own, such as order confirmations and day-of-show reminders. Turn each one on or off in Messages.",
+        ],
+      },
+      {
+        heading: "Customer CRM",
+        points: [
+          "Customer CRM (Settings) has every fan: contact details, consent, tickets bought, lifetime spend and last show.",
+          "Sort and filter into smart lists, or add a contact by hand.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "money",
+    title: "Finances & refunds",
+    summary: "Getting paid, withdrawing and refunding orders.",
+    audience: "finance",
+    sections: [
+      {
+        heading: "Get paid",
+        steps: [
+          "Open Settings › Finances and tap Connect Stripe to get paid. Stripe asks for your business and bank details.",
+          "Once Stripe approves the account, card payments and payouts switch on.",
+        ],
+      },
+      {
+        heading: "Withdraw",
+        points: [
+          "Available to withdraw is what you can send to your bank now; On the way is already heading there.",
+          "Tap Withdraw to your bank and enter an amount. Payout history lists past withdrawals.",
+        ],
+      },
+      {
+        heading: "Refund an order",
+        steps: [
+          "In Finances, use Find an order (buyer name, email or order number), or open the order from Orders.",
+          "Choose the tickets or amount and a reason. The sheet shows what the buyer gets back.",
+          "Confirm. The refund comes out of your balance and the tickets stop working at the door.",
+        ],
+        points: [
+          "The service fee is set by the platform. When a refund includes it, the organization covers that share from its balance; the platform keeps the fee it collected.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "reports",
+    title: "Reports",
+    summary: "Sales, refunds and attendance, and exporting them.",
+    audience: "full",
+    sections: [
+      {
+        heading: "Read and export reports",
+        steps: [
+          "Open Reports (from + or Settings) and pick the event and period.",
+          "Tap Export report, choose what to include and the format: CSV, Excel workbook or PDF report.",
+          "Download it, or Share it straight to email or another app.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "team",
+    title: "Team & access",
+    summary: "Who can use Covert Tickets and what they can do.",
+    audience: "team",
+    sections: [
+      {
+        heading: "Choose someone's access",
+        steps: [
+          "Open Settings › Team & access.",
+          "Pick a level for each person: Full access (events, orders, refunds, messages, reports and the scanner), Door scanner only (scans tickets at every event, nothing else) or No access.",
+        ],
+        points: [
+          "Owner/Admins and Managers always have full access, including the Stripe balance, withdrawals and refunds.",
+          "The same setting is in Covert OS under Settings › Admin › People, so you can change it from either app.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "platform",
+    title: "Platform console",
+    summary: "Service fees and the platform's own balance.",
+    audience: "platform",
+    sections: [
+      {
+        heading: "Platform console",
+        points: [
+          "Settings › Platform console sets the service fee buyers pay and shows the platform's fee balance and every connected organization.",
+          "Only the platform owner sees this. Organizations can't change the fee.",
+        ],
+      },
+    ],
+  },
+  {
+    id: "app",
+    title: "Settings & help",
+    summary: "Notifications, haptics and fixing common problems.",
+    audience: "all",
+    sections: [
+      {
+        heading: "Your settings",
+        audience: "full",
+        points: [
+          "Notifications: choose which alerts (new sales, door scans, refund requests) appear in your Activity feed.",
+          "Haptic feedback: a light tap on your phone when you press buttons and scan, the same as Covert OS. Turn it off in Settings if you prefer.",
+          "Preview Fan Store shows the buying experience exactly as fans see it.",
+        ],
+      },
+      {
+        heading: "Something isn't working",
+        points: [
+          "Can't sign in: use the same email and password as Covert OS. Ask an Owner/Admin to reset you if you've forgotten it.",
+          "A screen says you don't have access: ask a manager to check your level in Team & access.",
+          "Scanning says the offline list expired: reconnect and reopen the scanner for the show to refresh it.",
+          "Card payments are off: an Owner/Admin needs to finish connecting Stripe in Finances.",
+        ],
+      },
+    ],
+  },
+];
