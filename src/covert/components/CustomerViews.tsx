@@ -26,6 +26,7 @@ import {
   Button,
   Card,
   EventImage,
+  MOBILE_HEADER_FRAME_CLASS,
   MobileHeader,
   MobileScreen,
   hapticFeedback,
@@ -289,7 +290,7 @@ export function CustomerLayout({
   );
 
   const fanHeader = (
-    <header className="fan-header safe-top flex min-h-[68px] shrink-0 items-center justify-between gap-4 px-4 md:px-7 lg:px-10">
+    <header className={`fan-header ${MOBILE_HEADER_FRAME_CLASS}`}>
       <button type="button" onClick={openFanHome} className="min-w-0 text-left">
         <span className="block text-[17px] font-extrabold tracking-[-0.03em] text-white">
           FOURTH ROPE

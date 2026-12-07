@@ -70,6 +70,7 @@ import {
   Button,
   Card,
   EventImage,
+  MOBILE_HEADER_FRAME_CLASS,
   MobileHeader,
   MobileScreen,
   PromoterRailContext,
@@ -931,7 +932,7 @@ export function PromoterLayout({
     return (
       <MobileScreen
         header={
-          <div className="glass-header safe-top flex min-h-[64px] shrink-0 items-center justify-between gap-3 px-4 sm:px-5 md:h-[68px] lg:px-6">
+          <div className={`glass-header ${MOBILE_HEADER_FRAME_CLASS}`}>
             <div className="min-w-0">
               <p className="text-[18px] font-extrabold tracking-[-0.03em] text-white leading-tight">
                 Covert Operations

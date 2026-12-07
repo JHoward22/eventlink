@@ -11,6 +11,9 @@ export interface RailNavContextValue {
 
 export const PromoterRailContext = createContext<RailNavContextValue | null>(null);
 
+export const MOBILE_HEADER_HEIGHT_CLASS = "h-[62px] md:h-[68px]";
+export const MOBILE_HEADER_FRAME_CLASS = `safe-top flex ${MOBILE_HEADER_HEIGHT_CLASS} shrink-0 items-center justify-between gap-3 px-3 sm:px-5 lg:px-6`;
+
 export const hapticFeedback = (
   type: "light" | "medium" | "heavy" | "success" | "warning" | "error" = "light",
 ) => {
@@ -85,7 +88,7 @@ export function MobileHeader({
     <header
       className={`${
         transparent ? "bg-transparent border-transparent" : "glass-header"
-      } safe-top h-[62px] shrink-0 px-3 sm:px-5 md:h-[68px] lg:px-6 flex items-center justify-between gap-3`}
+      } ${MOBILE_HEADER_FRAME_CLASS}`}
     >
       <div className="flex items-center gap-2.5 min-w-0 flex-1">
         {onBack && (
@@ -179,8 +182,15 @@ export function MobileScreen({
       {/* Active Viewport Column */}
       <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden relative z-10">
         {header && (
-          <div style={{ height: "62px", overflow: "hidden", flexShrink: 0 }}>
-            <div style={{ transform: headerHidden ? "translateY(-100%)" : "translateY(0)", transition: "transform 220ms ease" }}>
+          <div
+            className={`shrink-0 overflow-hidden transition-[height] duration-[220ms] ease-out ${
+              headerHidden ? "h-0" : MOBILE_HEADER_HEIGHT_CLASS
+            }`}
+          >
+            <div
+              className="transition-transform duration-[220ms] ease-out"
+              style={{ transform: headerHidden ? "translateY(-100%)" : "translateY(0)" }}
+            >
               {header}
             </div>
           </div>
