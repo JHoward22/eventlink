@@ -652,23 +652,6 @@ export default function App() {
           />
         )}
 
-        {loadError && role !== "door" && (
-          <div className="fixed inset-x-4 bottom-20 z-50 mx-auto flex max-w-xl items-start gap-3 rounded-2xl border border-red-400/25 bg-[#24191a] p-4 shadow-2xl md:bottom-6">
-            <div className="min-w-0 flex-1">
-              <p className="text-[15px] font-bold text-red-100">
-                Shared ticketing data is unavailable
-              </p>
-              <p className="mt-1 break-words text-[13px] leading-5 text-red-200/75">{loadError}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => window.location.reload()}
-              className="min-h-10 rounded-xl border border-red-300/20 px-3 text-[13px] font-semibold text-red-100"
-            >
-              Retry
-            </button>
-          </div>
-        )}
 
         {/* Global Toast */}
         <AnimatePresence>

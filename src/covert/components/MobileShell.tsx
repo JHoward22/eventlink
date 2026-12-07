@@ -173,7 +173,7 @@ export function MobileScreen({
           ) : (
             <div
               className={`w-full ${maxWidthClass} mx-auto ${
-                noPadding ? "pb-8 md:pb-10" : "px-3 py-4 pb-8 sm:px-5 sm:py-5 lg:px-6 lg:py-6"
+                noPadding ? "pb-8 md:pb-10" : "px-3 pt-3 pb-8 sm:px-5 sm:pt-4 sm:pb-8 lg:px-6 lg:pt-5 lg:pb-10"
               }`}
             >
               {children}

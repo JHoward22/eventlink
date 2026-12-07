@@ -843,7 +843,7 @@ export function PromoterLayout({
                           {ev.isPast ? "Past" : ev.status === "Live" ? "Live" : "Upcoming"}
                         </span>
                       </div>
-                      <p className="text-[12px] text-white/40">
+                      <p className="text-[12px] text-white/65">
                         {date.label}{ev.venue ? ` · ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
                       </p>
                       <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
@@ -891,12 +891,6 @@ export function PromoterLayout({
     }
 
     // Default: HOME TAB
-    const totalGross = liveEvents.reduce((acc, e) => acc + e.revenue, 0);
-    const totalSold = liveEvents.reduce((acc, e) => acc + e.ticketsSold, 0);
-
-    const hour = new Date().getHours();
-    const greeting = hour < 12 ? "Good morning" : hour < 17 ? "Good afternoon" : "Good evening";
-
     return (
       <MobileScreen
         header={
@@ -930,42 +924,11 @@ export function PromoterLayout({
                   </span>
                 )}
               </button>
-              {!productionMode && (
-                <button
-                  type="button"
-                  aria-label="Crew chat"
-                  onClick={() => setSubPage("team-management")}
-                  className="flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-white/50 transition-colors hover:text-white/80"
-                >
-                  <MessageSquare size={17} />
-                </button>
-              )}
             </div>
           </div>
         }
         bottomBar={bottomNav}
       >
-        <motion.div
-          className="mb-5 flex flex-col gap-3 md:flex-row md:items-end md:justify-between"
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ type: "spring", damping: 28, stiffness: 260 }}
-        >
-          <div>
-            <h1 className="font-display-title text-[28px] font-bold text-white md:text-[34px] tracking-[-0.03em]">
-              {greeting}.
-            </h1>
-            <p className="mt-1 text-[14px] text-white/40 font-medium">
-              {totalSold.toLocaleString()} tickets sold · {compactMoney.format(totalGross)} gross
-            </p>
-          </div>
-          <div className="flex gap-2">
-            <span className="co-pill">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#56D99F]" /> Live
-            </span>
-            <span className="co-pill">{liveEvents.length} events</span>
-          </div>
-        </motion.div>
         <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-12 lg:gap-5">
           {/* Left Column: Next Event Hero + Copy Ticket Link + Desktop Roster */}
           <div className="md:col-span-7 space-y-5">
@@ -1033,23 +996,10 @@ export function PromoterLayout({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-2.5">
-                  <Button
-                    variant="primary"
-                    className="w-full"
-                    onClick={() => {
-                      const url = `${window.location.origin}/?event=${nextEvent.id}`;
-                      navigator.clipboard?.writeText(url);
-                      hapticFeedback("success");
-                      showToast("Ticket storefront link copied!");
-                    }}
-                  >
-                    <Copy size={16} />
-                    Copy Ticket Link
-                  </Button>
+                <div className="hidden lg:grid grid-cols-1 gap-2.5">
                   <Button
                     variant="secondary"
-                    className="hidden lg:flex w-full"
+                    className="w-full"
                     onClick={() => {
                       setViewingEventId(nextEvent.id);
                       setSubPage("event-stats");
@@ -2128,6 +2078,9 @@ function EventManagementView({
   const [smsSending, setSmsSending] = useState(false);
 
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [eventRoles, setEventRoles] = useState<Record<string, { canScan: boolean; isAdmin: boolean }>>(() =>
+    Object.fromEntries(crew.map((m) => [m.id, { canScan: false, isAdmin: m.role?.toLowerCase().includes("admin") || false }]))
+  );
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [heroCollapsed, setHeroCollapsed] = useState(false);
@@ -2751,30 +2704,61 @@ function EventManagementView({
 
           {/* Team */}
           {tab === "team" && (
-            <div className="space-y-3">
-              <p className="text-[12px] font-semibold text-white/40">Event Crew</p>
+            <div className="space-y-4">
+              <div className="flex items-center gap-3">
+                <span className="text-[13px] font-bold text-[#F5A524]">Event Crew</span>
+                <div className="flex-1 h-px bg-[#F5A524]/20" />
+              </div>
               {crew.length === 0 ? (
-                <Card className="py-10 text-center space-y-2">
+                <div className="py-10 text-center space-y-2 rounded-2xl border border-white/[0.07] bg-[#111]">
                   <Users size={28} className="mx-auto text-white/20" />
-                  <p className="text-[13px] text-white/40">No crew assigned.</p>
-                  <p className="text-[12px] text-white/25">Add scanner access in Team Management.</p>
-                </Card>
+                  <p className="text-[13px] text-white/40">No crew members yet.</p>
+                  <p className="text-[12px] text-white/25">Add crew in Team Management to assign roles here.</p>
+                </div>
               ) : (
-                <div className="space-y-2">
-                  {crew.map((member) => (
-                    <div key={member.id} className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3">
-                      <div className="h-9 w-9 shrink-0 rounded-full bg-white/[0.07] flex items-center justify-center">
-                        <span className="text-[12px] font-bold text-white/60">{member.name.charAt(0).toUpperCase()}</span>
+                <div className="space-y-3">
+                  {crew.map((member) => {
+                    const roles = eventRoles[member.id] ?? { canScan: false, isAdmin: false };
+                    return (
+                      <div key={member.id} className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+                        <div className="flex items-center gap-3 px-4 pt-3.5 pb-2">
+                          <div className="h-9 w-9 shrink-0 rounded-full bg-[#F5A524]/15 flex items-center justify-center">
+                            <span className="text-[13px] font-bold text-[#F5A524]">{member.name.charAt(0).toUpperCase()}</span>
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-[14px] font-bold text-white truncate">{member.name}</p>
+                            <p className="text-[11px] text-white/40">{member.role}{member.phone ? ` · ${member.phone}` : ""}</p>
+                          </div>
+                        </div>
+                        <div className="border-t border-white/[0.05]">
+                          {[
+                            { label: "Door Scanner Access", desc: "Can check in attendees at door", key: "canScan" as const },
+                            { label: "Event Admin", desc: "Can edit and manage this event", key: "isAdmin" as const },
+                          ].map(({ label, desc, key }, idx, arr) => (
+                            <div key={key} className={`flex items-center justify-between gap-3 px-4 py-3 ${idx < arr.length - 1 ? "border-b border-white/[0.04]" : ""}`}>
+                              <div>
+                                <p className="text-[13px] font-semibold text-white">{label}</p>
+                                <p className="text-[11px] text-white/35">{desc}</p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEventRoles((prev) => ({ ...prev, [member.id]: { ...(prev[member.id] ?? { canScan: false, isAdmin: false }), [key]: !roles[key] } }));
+                                  showToast(`${label} ${!roles[key] ? "enabled" : "disabled"} for ${member.name}.`);
+                                }}
+                                className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${roles[key] ? "bg-[#F5A524]" : "bg-white/[0.1]"}`}
+                              >
+                                <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform ${roles[key] ? "translate-x-5" : "translate-x-0"}`} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
                       </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-white truncate">{member.name}</p>
-                        <p className="text-[11px] text-white/35">{member.role}</p>
-                      </div>
-                      {member.phone && <p className="text-[12px] text-white/40 shrink-0">{member.phone}</p>}
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
+              <p className="text-[11px] text-white/25 text-center">Role assignments are saved for this event and take effect at door open.</p>
             </div>
           )}
 
@@ -2795,12 +2779,24 @@ function EventManagementView({
                 </button>
               </div>
 
-              {event.publicSlug && (
-                <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
-                  <p className="text-[12px] font-semibold text-white/40 mb-1">Event Link</p>
-                  <p className="font-mono text-[13px] text-white/70 break-all">{event.publicSlug}</p>
+              <button
+                type="button"
+                onClick={() => {
+                  const url = `${window.location.origin}/?event=${event.id}`;
+                  navigator.clipboard?.writeText(url);
+                  hapticFeedback("success");
+                  showToast("Ticket link copied!");
+                }}
+                className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4"
+              >
+                <div>
+                  <p className="text-[14px] font-semibold text-white text-left">Copy Ticket Link</p>
+                  <p className="text-[11px] text-white/35 mt-0.5 text-left font-mono break-all">
+                    {event.publicSlug || `/?event=${event.id}`}
+                  </p>
                 </div>
-              )}
+                <Copy size={16} className="text-white/35 shrink-0" />
+              </button>
 
               <button type="button" onClick={onEditEvent} className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4">
                 <p className="text-[14px] font-semibold text-white">Edit Event Details</p>

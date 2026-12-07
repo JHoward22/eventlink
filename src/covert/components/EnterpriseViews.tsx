@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+﻿import React, { useMemo, useState } from "react";
 import {
   Activity,
   CircleDollarSign,
@@ -1016,291 +1016,77 @@ export function SettingsView({
   onOpenScanner: () => void;
   bottomNav: React.ReactNode;
 }) {
-  const [revokingId, setRevokingId] = useState<string | null>(null);
-  const [deviceError, setDeviceError] = useState<string | null>(null);
-  const [assignmentEvent, setAssignmentEvent] = useState<Record<string, string>>({});
+  void scannerDevices;
+  void scannerAssignments;
+  void events;
+  void operationalStatus;
+  void onRevokeScannerDevice;
+  void onSetScannerAssignment;
+  const settingsRow = (label: string, desc: string, onClick: () => void, destructive = false) => (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`w-full flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05] last:border-b-0 text-left transition-colors hover:bg-white/[0.02] ${destructive ? "text-[#F87171]" : ""}`}
+    >
+      <div>
+        <p className={`text-[14px] font-semibold ${destructive ? "text-[#F87171]" : "text-white"}`}>{label}</p>
+        {desc && <p className="text-[12px] text-white/35 mt-0.5">{desc}</p>}
+      </div>
+      <svg width="7" height="12" viewBox="0 0 7 12" fill="none" className={`shrink-0 ${destructive ? "text-[#F87171]/40" : "text-white/25"}`}>
+        <path d="M1 1l5 5-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+      </svg>
+    </button>
+  );
+
+  const sectionHeader = (label: string) => (
+    <div className="flex items-center gap-3 mt-6 mb-2 first:mt-0">
+      <span className="text-[13px] font-bold text-[#F5A524]">{label}</span>
+      <div className="flex-1 h-px bg-[#F5A524]/20" />
+    </div>
+  );
+
   return (
     <MobileScreen
-      header={
-        <MobileHeader
-          title="Settings & Readiness"
-          subtitle={
-            providerState.dataMode === "mock"
-              ? "Standalone mock environment"
-              : "Shared Supabase production workspace"
-          }
-        />
-      }
+      header={<MobileHeader title="Settings" />}
       bottomBar={bottomNav}
     >
-      <div className="grid lg:grid-cols-2 gap-4">
-        <Card>
-          <div className="flex items-start justify-between gap-3">
+      <div className="space-y-1 max-w-[600px]">
+        {/* Account section */}
+        {sectionHeader("Organization")}
+        <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          {settingsRow("Branding & Profile", "Organization name, logo, and colors", () => {})}
+          {settingsRow("Notifications", "Push alerts for sales and door scans", () => {})}
+          {settingsRow("Payout Settings", "Connected bank account and schedule", () => {})}
+        </div>
+
+        {sectionHeader("Scanner & Door Access")}
+        <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          {settingsRow("Open Scanner", "Launch door scan mode on this device", onOpenScanner)}
+          {settingsRow("Manage Devices", `${scannerDevices.filter(d => d.status === "active").length} active scanner${scannerDevices.filter(d => d.status === "active").length !== 1 ? "s" : ""} enrolled`, () => {})}
+        </div>
+
+        {sectionHeader("Fan Store")}
+        <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          {settingsRow("Preview Fan Store", "See the ticket buying experience as a fan", onPreviewStore)}
+        </div>
+
+        {sectionHeader("Data & App")}
+        <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05]">
             <div>
-              <h2 className="font-bold text-[16px]">Operational health</h2>
-              <p className="text-[13px] text-[#8C92A0] mt-1">
-                Authorized aggregates; sensitive webhook and delivery payloads stay server-only.
-              </p>
+              <p className="text-[14px] font-semibold text-white">Data Mode</p>
+              <p className="text-[12px] text-white/35 mt-0.5">{providerState.dataMode === "mock" ? "Local demo data" : "Supabase production"}</p>
             </div>
-            <StatusPill
-              tone={
-                operationalStatus.some(
-                  (row) => row.failedOutbox || row.inventoryViolations || row.webhookFailures,
-                )
-                  ? "danger"
-                  : "success"
-              }
-            >
-              {operationalStatus.length ? "Monitored" : "No events"}
-            </StatusPill>
+            <span className={`text-[12px] font-bold px-3 py-1 rounded-full ${providerState.dataMode === "mock" ? "bg-white/[0.07] text-white/50" : "bg-[#34D399]/15 text-[#34D399]"}`}>
+              {providerState.dataMode === "mock" ? "Demo" : "Live"}
+            </span>
           </div>
-          <div className="mt-4 space-y-3">
-            {operationalStatus.map((row) => {
-              const event = row.eventId;
-              const critical =
-                row.failedOutbox +
-                row.inventoryViolations +
-                row.webhookFailures +
-                row.providerMismatches;
-              return (
-                <div key={event} className="rounded-xl border border-white/[0.07] p-3">
-                  <div className="flex items-center justify-between gap-3">
-                    <p className="truncate text-[13px] font-bold">{event}</p>
-                    <StatusPill
-                      tone={
-                        critical
-                          ? "danger"
-                          : row.unresolvedAlerts || row.scanConflicts
-                            ? "warning"
-                            : "success"
-                      }
-                    >
-                      {critical ? `${critical} critical` : "Healthy"}
-                    </StatusPill>
-                  </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2 text-[11px] text-[#8C92A0]">
-                    <span>{row.pendingOutbox} queued</span>
-                    <span>{row.expiringHolds} holds expiring</span>
-                    <span>{row.scanConflicts} scan conflicts</span>
-                    <span>{row.failedOutbox} delivery failures</span>
-                    <span>{row.webhookFailures} webhook failures</span>
-                    <span>{row.providerMismatches} provider mismatch</span>
-                    <span>{row.unresolvedAlerts} alerts</span>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </Card>
-        <Card>
-          <div className="flex items-start gap-3">
-            <div className="w-11 h-11 rounded-xl bg-[#F5A524]/10 text-[#F5A524] flex items-center justify-center">
-              <Database size={20} />
-            </div>
-            <div>
-              <h2 className="font-bold text-[16px]">Provider status</h2>
-              <p className="text-[13px] text-[#8C92A0] mt-1">
-                All integrations are intentionally isolated adapters.
-              </p>
-            </div>
-          </div>
-          <div className="mt-5 divide-y divide-white/[0.06]">
-            <ProviderRow
-              icon={Database}
-              label="Data"
-              value={providerState.dataMode === "mock" ? "IndexedDB mock" : "Supabase"}
-            />
-            <ProviderRow
-              icon={CircleDollarSign}
-              label="Payments"
-              value={providerState.payment === "demo" ? "Demo only" : providerState.payment}
-            />
-            <ProviderRow
-              icon={Mail}
-              label="Email"
-              value={providerState.email === "mock" ? "Mock Resend adapter" : "Resend"}
-            />
-            <ProviderRow
-              icon={Smartphone}
-              label="SMS"
-              value={providerState.sms === "mock" ? "Mock Twilio adapter" : "Twilio"}
-            />
-          </div>
-        </Card>
-        <Card>
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="font-bold text-[16px]">Scanner devices</h2>
-              <p className="text-[13px] text-[#8C92A0] mt-1">
-                Enrolled browser keys and revocation status.
-              </p>
-            </div>
-            <StatusPill
-              tone={
-                scannerDevices.some((device) => device.status === "active") ? "success" : "neutral"
-              }
-            >
-              {scannerDevices.filter((device) => device.status === "active").length} active
-            </StatusPill>
-          </div>
-          {deviceError && (
-            <p className="mt-3 rounded-lg bg-red-500/10 p-2 text-xs text-red-300">{deviceError}</p>
-          )}
-          <div className="mt-4 divide-y divide-white/[0.06]">
-            {scannerDevices.length === 0 && (
-              <p className="py-5 text-[13px] text-[#8C92A0]">No scanners have been enrolled.</p>
-            )}
-            {scannerDevices.map((device) => (
-              <div key={device.id} className="py-3 flex items-center gap-3">
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-2">
-                    <p className="text-[13px] font-bold truncate">{device.name}</p>
-                    <StatusPill tone={device.status === "active" ? "success" : "danger"}>
-                      {device.status}
-                    </StatusPill>
-                  </div>
-                  <p className="mt-1 text-[11px] text-[#737987] truncate">
-                    Enrolled {dateTime(device.createdAt)}
-                    {device.lastSeenAt ? ` · Last seen ${dateTime(device.lastSeenAt)}` : ""}
-                  </p>
-                  <p className="mt-0.5 text-[10px] font-mono text-[#676C7A] truncate">
-                    {device.id}
-                  </p>
-                  {device.status === "active" && (
-                    <div className="mt-2 space-y-1.5">
-                      {scannerAssignments
-                        .filter((assignment) => assignment.userId === device.userId)
-                        .map((assignment) => (
-                          <div
-                            key={assignment.eventId}
-                            className="flex items-center gap-2 text-[11px] text-[#A7ACB8]"
-                          >
-                            <span className="min-w-0 flex-1 truncate">
-                              {events.find((event) => event.id === assignment.eventId)?.name ||
-                                assignment.eventId}
-                            </span>
-                            <button
-                              type="button"
-                              className="text-red-300"
-                              onClick={async () => {
-                                try {
-                                  await onSetScannerAssignment({
-                                    eventId: assignment.eventId,
-                                    userId: device.userId,
-                                    active: false,
-                                  });
-                                } catch (error) {
-                                  setDeviceError(
-                                    error instanceof Error
-                                      ? error.message
-                                      : "Unable to remove assignment.",
-                                  );
-                                }
-                              }}
-                            >
-                              Remove
-                            </button>
-                          </div>
-                        ))}
-                      <div className="flex gap-2">
-                        <select
-                          aria-label={`Event assignment for ${device.name}`}
-                          className="co-input py-1.5 text-xs"
-                          value={assignmentEvent[device.id] || ""}
-                          onChange={(e) =>
-                            setAssignmentEvent({ ...assignmentEvent, [device.id]: e.target.value })
-                          }
-                        >
-                          <option value="">Assign event…</option>
-                          {events
-                            .filter((event) => event.status !== "Ended" && !event.isPast)
-                            .map((event) => (
-                              <option key={event.id} value={event.id}>
-                                {event.name}
-                              </option>
-                            ))}
-                        </select>
-                        <Button
-                          variant="secondary"
-                          className="px-3 text-xs"
-                          disabled={!assignmentEvent[device.id]}
-                          onClick={async () => {
-                            const eventId = assignmentEvent[device.id];
-                            if (!eventId) return;
-                            try {
-                              setDeviceError(null);
-                              await onSetScannerAssignment({
-                                eventId,
-                                userId: device.userId,
-                                active: true,
-                              });
-                              setAssignmentEvent({ ...assignmentEvent, [device.id]: "" });
-                            } catch (error) {
-                              setDeviceError(
-                                error instanceof Error
-                                  ? error.message
-                                  : "Unable to assign scanner.",
-                              );
-                            }
-                          }}
-                        >
-                          Assign
-                        </Button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-                {device.status === "active" && (
-                  <Button
-                    variant="ghost"
-                    disabled={revokingId === device.id}
-                    className="text-xs text-red-300"
-                    onClick={async () => {
-                      setRevokingId(device.id);
-                      setDeviceError(null);
-                      try {
-                        await onRevokeScannerDevice(device.id);
-                      } catch (error) {
-                        setDeviceError(
-                          error instanceof Error ? error.message : "Unable to revoke scanner.",
-                        );
-                      } finally {
-                        setRevokingId(null);
-                      }
-                    }}
-                  >
-                    {revokingId === device.id ? "Revoking…" : "Revoke"}
-                  </Button>
-                )}
-              </div>
-            ))}
-          </div>
-        </Card>
-        {providerState.dataMode === "mock" && (
-          <div className="space-y-4">
-            <Card>
-              <h2 className="font-bold text-[16px]">Experience testing</h2>
-              <p className="text-[13px] text-[#8C92A0] mt-1 mb-4">
-                Move between isolated product surfaces without impersonating a production identity.
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button onClick={onPreviewStore}>Open fan store</Button>
-                <Button variant="secondary" onClick={onOpenScanner}>
-                  Open scanner
-                </Button>
-              </div>
-            </Card>
-            <Card>
-              <h2 className="font-bold text-[16px]">Development data</h2>
-              <p className="text-[13px] text-[#8C92A0] mt-1 mb-4">
-                Reset events, fans, orders, messages, and scan history to deterministic seeds.
-              </p>
-              <Button variant="secondary" onClick={() => void onResetDemo()}>
-                <RefreshCcw size={16} /> Reset demo data
-              </Button>
-            </Card>
-          </div>
-        )}
+          {providerState.dataMode === "mock" && settingsRow("Reset Demo Data", "Restore events, fans, and orders to seed data", () => void onResetDemo(), false)}
+        </div>
+
+        <p className="text-[11px] text-white/20 text-center pt-4">FOURTH ROPE Ticket Platform · {new Date().getFullYear()}</p>
+
+
       </div>
     </MobileScreen>
   );
