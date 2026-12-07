@@ -84,6 +84,7 @@ export function CustomerLayout({
   const [confirmedTicket, setConfirmedTicket] = useState<TicketRecord | null>(null);
   const [claimToken, setClaimToken] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
+  const [fanSignInContact, setFanSignInContact] = useState("");
   const [claimError, setClaimError] = useState<string | null>(null);
   const [retrievalStarted, setRetrievalStarted] = useState(false);
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
@@ -290,10 +291,7 @@ export function CustomerLayout({
     <header className="fan-header safe-top flex min-h-[68px] shrink-0 items-center justify-between gap-4 px-4 md:px-7 lg:px-10">
       <button type="button" onClick={openFanHome} className="min-w-0 text-left">
         <span className="block text-[17px] font-extrabold tracking-[-0.03em] text-white">
-          COVERT
-        </span>
-        <span className="block truncate text-[12px] font-medium text-[#9a9aa2]">
-          Events in {events[0]?.city || "your city"}
+          FOURTH ROPE
         </span>
       </button>
       <nav
@@ -434,7 +432,6 @@ export function CustomerLayout({
             {[
               { id: "upcoming", label: "Upcoming" },
               { id: "past", label: "Past" },
-              { id: "tickets", label: `My Passes (${tickets.length})` },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -442,7 +439,7 @@ export function CustomerLayout({
                 onClick={() => {
                   hapticFeedback("light");
                   setFilter(tab.id as "upcoming" | "past" | "tickets");
-                  setFanNav(tab.id === "tickets" ? "tickets" : "home");
+                  setFanNav("home");
                 }}
                 className={filter === tab.id ? "is-active" : ""}
               >
@@ -467,39 +464,47 @@ export function CustomerLayout({
 
         {filter === "tickets" ? (
           <div className="space-y-4">
-            {hasSupabaseConfig && (
-              <Card className="space-y-3 border-[#F5A524]/25">
-                <div>
-                  <p className="text-[16px] font-bold">Open tickets from a private link</p>
-                  <p className="mt-1 text-[14px] leading-5 text-[#9A9FAA]">
-                    Paste the secure link from your email or text. No account is required. If you
-                    are signed in, the purchase is also added to your profile.
+            {!userProfile ? (
+              <div className="py-8 space-y-6 max-w-[360px] mx-auto">
+                <div className="text-center space-y-2">
+                  <div className="mx-auto h-14 w-14 rounded-full bg-[#F5A524]/15 flex items-center justify-center">
+                    <Ticket size={22} className="text-[#F5A524]" />
+                  </div>
+                  <h3 className="text-[20px] font-bold text-white">Access your tickets</h3>
+                  <p className="text-[13px] text-white/50">
+                    Enter your phone number or email to sign in and view your tickets.
                   </p>
                 </div>
-                {claimError && (
-                  <p className="rounded-lg bg-red-500/10 p-2.5 text-[12px] text-red-300">
-                    {claimError}
-                  </p>
-                )}
-                <div className="flex flex-col sm:flex-row gap-2">
+                <div className="space-y-3">
                   <input
-                    value={claimToken}
-                    onChange={(event) => setClaimToken(event.target.value)}
-                    placeholder="Paste retrieval link or token"
-                    className="co-input flex-1"
+                    value={fanSignInContact}
+                    onChange={(e) => setFanSignInContact(e.target.value)}
+                    placeholder="Phone number or email"
+                    className="co-input"
+                    type="text"
+                    inputMode="email"
                   />
                   <Button
-                    variant="gold"
-                    disabled={claimBusy || claimToken.trim().length < 32}
-                    onClick={() => void claimGuestOrder()}
-                    className="sm:min-w-[150px]"
+                    variant="primary"
+                    className="w-full"
+                    disabled={fanSignInContact.trim().length < 5}
+                    onClick={() => {
+                      const contact = fanSignInContact.trim();
+                      const isEmail = contact.includes("@");
+                      setUserProfile({
+                        name: "",
+                        email: isEmail ? contact : "",
+                        phone: !isEmail ? contact : "",
+                      });
+                      setFanSignInContact("");
+                      showToast("Signed in successfully!");
+                    }}
                   >
-                    {claimBusy ? "Opening…" : "Open tickets"}
+                    Sign in
                   </Button>
                 </div>
-              </Card>
-            )}
-            {tickets.length === 0 ? (
+              </div>
+            ) : tickets.length === 0 ? (
               <Card className="py-12 text-center space-y-3">
                 <Ticket size={36} className="mx-auto text-zinc-600" />
                 <p className="text-sm text-zinc-400">
@@ -613,14 +618,6 @@ export function CustomerLayout({
           </div>
         ) : (
           <div className="space-y-6">
-            <div className="flex items-end justify-between gap-4">
-              <div>
-                <p className="co-kicker">Curated by Covert</p>
-                <h2 className="mt-2 font-display-title text-[36px] font-extrabold text-white md:text-[48px] tracking-[-0.03em]">
-                  Find your next night
-                </h2>
-              </div>
-            </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
               {filteredEvents.map((event, i) => {
                 const lowestPrice = Math.min(...event.tiers.map((t) => t.price));
@@ -1884,15 +1881,36 @@ function ConfirmationView({
   return (
     <MobileScreen
       contentWidth="narrow"
-      header={<MobileHeader title="Your Pass" subtitle="Covert Tickets" onBack={onBack} />}
+      header={<MobileHeader title="Your Pass" subtitle="FOURTH ROPE" onBack={onBack} />}
       bottomBar={
-        <Button
-          variant="primary"
-          className="w-full md:w-auto md:min-w-[220px] md:ml-auto"
-          onClick={onBack}
-        >
-          Back to Shows
-        </Button>
+        <div className="flex flex-col gap-2.5 w-full">
+          <Button
+            variant={addedToWallet ? "gold" : "primary"}
+            className="w-full min-h-[52px] text-[16px] font-bold"
+            onClick={() => {
+              if (!walletUrl) {
+                showToast(
+                  "Wallet pass signing is not connected yet. Your QR pass is available on screen.",
+                );
+                return;
+              }
+              setAddedToWallet(true);
+              window.location.assign(walletUrl);
+            }}
+          >
+            <Smartphone size={19} />
+            {addedToWallet ? "Opening wallet…" : walletLabel}
+          </Button>
+          <div className="flex gap-2.5">
+            <Button variant="secondary" className="flex-1" onClick={downloadICS}>
+              <Calendar size={16} />
+              Add to Calendar
+            </Button>
+            <Button variant="secondary" className="flex-1" onClick={onBack}>
+              Back to Shows
+            </Button>
+          </div>
+        </div>
       }
     >
       <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
@@ -1906,36 +1924,13 @@ function ConfirmationView({
               </p>
             </div>
           </div>
-
-          <div className="grid grid-cols-2 md:grid-cols-1 gap-2.5">
-            <Button
-              variant={addedToWallet ? "gold" : "secondary"}
-              onClick={() => {
-                if (!walletUrl) {
-                  showToast(
-                    "Wallet pass signing is not connected yet. Your secure QR pass remains available from this private link.",
-                  );
-                  return;
-                }
-                setAddedToWallet(true);
-                window.location.assign(walletUrl);
-              }}
-            >
-              <Smartphone size={17} />
-              {addedToWallet ? "Opening wallet…" : walletLabel}
-            </Button>
-            <Button variant="secondary" onClick={downloadICS}>
-              <Calendar size={17} />
-              Add to Calendar
-            </Button>
-          </div>
         </div>
 
         <div className="md:col-span-7">
           <div className="bg-[#161619] text-[#F5F5F3] border border-white/10 rounded-2xl p-6 space-y-5 shadow-2xl max-w-[440px] mx-auto w-full">
             <div className="flex justify-between items-start gap-3">
               <div>
-                <p className="text-[11px] font-bold text-zinc-500">COVERT OPERATIONS PASS</p>
+                <p className="text-[11px] font-bold text-zinc-500">FOURTH ROPE PASS</p>
                 <h2 className="font-display-title text-2xl font-extrabold leading-tight mt-0.5">
                   {event.name}
                 </h2>

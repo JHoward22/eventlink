@@ -1317,6 +1317,11 @@ function CreateEventFlow({
     tableNotes: initialData?.tableNotes || "",
     isRSVPOnly: initialData?.isRSVPOnly || false,
     requiredFields: initialData?.requiredFields || (["email", "phone"] as ("email" | "phone")[]),
+    showOnExplore: true,
+    passwordProtected: false,
+    requireApproval: false,
+    allowTransfers: true,
+    limitCapacity: false,
     tiers: initialData?.tiers || [
       {
         id: "t1",
@@ -1368,73 +1373,70 @@ function CreateEventFlow({
     return (
       <MobileScreen
         contentWidth="narrow"
-        header={<MobileHeader title="Create Event" onBack={onCancel} />}
+        header={<MobileHeader title="New Event" onBack={onCancel} />}
+        bottomBar={
+          <Button variant="primary" className="w-full min-h-[52px] text-[16px] font-bold" onClick={() => setStep(1)}>
+            <Plus size={18} />
+            Start from Blank
+          </Button>
+        }
       >
-        <div className="space-y-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="space-y-1">
-              <h2 className="text-xl md:text-2xl font-bold text-[#F0F1F5]">
-                Start a Covert Ops Event
-              </h2>
-              <p className="text-[13px] text-[#8C92A0]">
-                Start blank or clone an existing 4th Rope / Westside Gunn setup.
-              </p>
-            </div>
-
-            <Button
-              variant="primary"
-              className="w-full sm:w-auto shrink-0"
-              onClick={() => setStep(1)}
-            >
-              <Plus size={18} />
-              Start from Blank
-            </Button>
+        <div className="space-y-5">
+          <div className="space-y-1.5">
+            <h2 className="text-[22px] font-extrabold text-white tracking-[-0.02em]">FOURTH ROPE</h2>
+            <p className="text-[13px] text-white/50">
+              Start from scratch or clone an existing show setup.
+            </p>
           </div>
 
-          <section className="space-y-3 pt-1">
-            <span className="text-[12px] font-semibold text-[#8C92A0] block">
-              Clone from Template or Past Show
-            </span>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {templates.map((t) => (
-                <Card
-                  key={t.id}
-                  onClick={() => {
-                    setFormData({
-                      ...formData,
-                      name: t.isTemplate ? t.name : `${t.name} (Next)`,
-                      category: t.category,
-                      venue: t.venue,
-                      city: t.city,
-                      image: t.image,
-                      description: t.description || "",
-                      tiers: t.tiers.map((tier) => ({
-                        ...tier,
-                        id: `t-${Math.random().toString(36).slice(2, 7)}`,
-                        sold: 0,
-                      })),
-                      isRSVPOnly: !!t.isRSVPOnly,
-                    });
-                    setStep(1);
-                  }}
-                  className="flex items-center gap-3.5"
-                >
-                  <EventImage
-                    src={resolveEventImage(t.image)}
-                    alt={t.name}
-                    className="w-14 h-14 rounded-xl object-cover shrink-0"
-                  />
-                  <div className="flex-1 min-w-0">
-                    <p className="font-bold text-[15px] text-[#F0F1F5] truncate">{t.name}</p>
-                    <p className="text-[12px] text-[#8C92A0] truncate">
-                      {t.category} · {t.tiers.length} ticket tiers
-                    </p>
-                  </div>
-                  <Layout size={18} className="text-[#676C7A] shrink-0" />
-                </Card>
-              ))}
-            </div>
-          </section>
+          {templates.length > 0 && (
+            <section className="space-y-3">
+              <div className="flex items-center gap-3">
+                <span className="text-[13px] font-bold text-[#F5A524]">Clone a Past Show</span>
+                <div className="flex-1 h-px bg-[#F5A524]/20" />
+              </div>
+              <div className="space-y-2.5">
+                {templates.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setFormData({
+                        ...formData,
+                        name: t.isTemplate ? t.name : `${t.name} (Next)`,
+                        category: t.category,
+                        venue: t.venue,
+                        city: t.city,
+                        image: t.image,
+                        description: t.description || "",
+                        tiers: t.tiers.map((tier) => ({
+                          ...tier,
+                          id: `t-${Math.random().toString(36).slice(2, 7)}`,
+                          sold: 0,
+                        })),
+                        isRSVPOnly: !!t.isRSVPOnly,
+                      });
+                      setStep(1);
+                    }}
+                    className="w-full flex items-center gap-3.5 p-3.5 rounded-2xl border border-white/[0.07] bg-[#111] hover:border-white/15 transition-colors text-left"
+                  >
+                    <EventImage
+                      src={resolveEventImage(t.image)}
+                      alt={t.name}
+                      className="w-12 h-12 rounded-xl object-cover shrink-0"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-[14px] text-white truncate">{t.name}</p>
+                      <p className="text-[12px] text-white/40 truncate">
+                        {t.category} · {t.tiers.length} tier{t.tiers.length !== 1 ? "s" : ""}
+                      </p>
+                    </div>
+                    <ChevronRight size={16} className="text-white/30 shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
       </MobileScreen>
     );
@@ -1506,46 +1508,69 @@ function CreateEventFlow({
   ) : null;
 
   if (step === 1) {
+    const toggleRow = (
+      label: string,
+      desc: string,
+      key: "showOnExplore" | "passwordProtected" | "requireApproval" | "allowTransfers" | "limitCapacity" | "isRSVPOnly",
+      isLast = false,
+    ) => (
+      <div key={key} className={`flex items-center justify-between gap-3 px-4 py-4 ${!isLast ? "border-b border-white/[0.05]" : ""}`}>
+        <div>
+          <p className="text-[14px] font-semibold text-white">{label}</p>
+          <p className="text-[12px] text-white/40">{desc}</p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setFormData({ ...formData, [key]: !formData[key] })}
+          className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${formData[key] ? "bg-[#F5A524]" : "bg-[#2B3040]"}`}
+        >
+          <div className={`w-5 h-5 bg-white rounded-full transition-transform ${formData[key] ? "translate-x-5" : "translate-x-0"}`} />
+        </button>
+      </div>
+    );
+
     return (
       <MobileScreen
         contentWidth="narrow"
         header={
           <MobileHeader
-            title={initialData ? "Edit Event" : "Event Basics"}
+            title={initialData ? "Edit Event" : "Event Details"}
             subtitle={initialData ? initialData.name : "Step 1 of 3"}
             onBack={() => (initialData ? onCancel() : setStep(0))}
           />
         }
         bottomBar={
-          <div className="flex flex-col sm:flex-row sm:justify-end gap-2.5 w-full">
-            {initialData && (
-              <Button
-                variant="gold"
-                disabled={isSaving}
-                className="w-full sm:w-auto sm:min-w-[180px]"
-                onClick={submitEvent}
-              >
-                {isSaving ? "Saving..." : "Save Changes"}
-              </Button>
-            )}
+          <div className="flex gap-2.5 w-full">
             <Button
-              variant={initialData ? "secondary" : "primary"}
-              className="w-full sm:w-auto sm:min-w-[200px]"
-              onClick={() => {
+              variant="secondary"
+              className="flex-1"
+              onClick={() => (initialData ? onCancel() : setStep(0))}
+            >
+              Back
+            </Button>
+            <Button
+              variant={initialData ? "gold" : "primary"}
+              className="flex-1"
+              disabled={isSaving}
+              onClick={async () => {
                 if (!formData.name.trim() || !formData.venue.trim()) {
                   setValidationError("Enter both an Event Name and Venue before continuing.");
                   return;
                 }
                 setValidationError(null);
-                setStep(2);
+                if (initialData) {
+                  await submitEvent();
+                } else {
+                  setStep(2);
+                }
               }}
             >
-              {initialData ? "Edit Tickets & VIP" : "Continue to Tickets"}
+              {isSaving ? "Saving..." : initialData ? "Save Changes" : "Continue"}
             </Button>
           </div>
         }
       >
-        <div className="space-y-4">
+        <div className="space-y-5">
           {editStepTabs}
           {validationError && (
             <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-[12px] text-red-300">
@@ -1553,218 +1578,181 @@ function CreateEventFlow({
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            <div className="lg:col-span-7 space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-[12px] font-semibold text-[#8C92A0]">Roster / Brand</label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2 gap-2">
-                  {(
-                    [
-                      "4th Rope Wrestling",
-                      "Westside Gunn",
-                      "Afterparty",
-                      "Pop-Up",
-                    ] as EventCategory[]
-                  ).map((cat) => (
-                    <button
-                      key={cat}
-                      type="button"
-                      onClick={() =>
-                        setFormData({
-                          ...formData,
-                          category: cat,
-                          image: initialData?.image || categoryDefaults[cat],
-                        })
-                      }
-                      className={`min-h-[42px] px-3 rounded-xl text-[12px] font-semibold border transition-colors whitespace-nowrap ${
-                        formData.category === cat
-                          ? "bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40"
-                          : "bg-[#13151B] text-[#8C92A0] border-white/[0.08]"
-                      }`}
-                    >
-                      {cat}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {/* Roster / Brand */}
+          <div className="space-y-1.5">
+            <label className="text-[13px] font-semibold text-white/60">Roster / Brand</label>
+            <div className="grid grid-cols-2 gap-2">
+              {(["4th Rope Wrestling", "Westside Gunn", "Afterparty", "Pop-Up"] as EventCategory[]).map((cat) => (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setFormData({ ...formData, category: cat, image: initialData?.image || categoryDefaults[cat] })}
+                  className={`min-h-[42px] px-3 rounded-xl text-[12px] font-semibold border transition-colors ${
+                    formData.category === cat
+                      ? "bg-[#232734] text-white border-[#F5A524]/40"
+                      : "bg-[#111] text-white/50 border-white/[0.08]"
+                  }`}
+                >
+                  {cat}
+                </button>
+              ))}
+            </div>
+          </div>
 
-              <div className="space-y-1.5">
-                <label className="text-[12px] font-semibold text-[#8C92A0]">Event Name</label>
+          {/* Event Name */}
+          <div className="space-y-1.5">
+            <label className="text-[13px] font-semibold text-white/60">Event Name</label>
+            <input
+              value={formData.name}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              placeholder="e.g. 4th Rope: Heels Have Eyes IV"
+              className="co-input"
+            />
+          </div>
+
+          {/* Date + Time */}
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1.5">
+              <label className="text-[13px] font-semibold text-white/60">Date</label>
+              <input type="date" value={formData.date} onChange={(e) => setFormData({ ...formData, date: e.target.value })} className="co-input" />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[13px] font-semibold text-white/60">Doors Time</label>
+              <input type="time" value={formData.time} onChange={(e) => setFormData({ ...formData, time: e.target.value })} className="co-input" />
+            </div>
+          </div>
+
+          {/* Venue + City */}
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <label className="text-[13px] font-semibold text-white/60">Venue</label>
+              <input value={formData.venue} onChange={(e) => setFormData({ ...formData, venue: e.target.value })} placeholder="Buffalo RiverWorks" className="co-input" />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-[13px] font-semibold text-white/60">City</label>
+              <input value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} placeholder="Buffalo, NY" className="co-input" />
+            </div>
+          </div>
+
+          {/* Cover Artwork */}
+          <div className="space-y-3">
+            <div className="flex items-center justify-between">
+              <label className="text-[13px] font-semibold text-white/60">Cover Artwork</label>
+              <label className="text-[13px] font-semibold text-[#F5A524] flex items-center gap-1 cursor-pointer">
+                <Upload size={13} />
+                Upload Flyer
                 <input
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="e.g. 4th Rope: Heels Have Eyes IV"
-                  className="co-input"
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const reader = new FileReader();
+                    reader.onload = () => {
+                      const img = new Image();
+                      img.onload = () => {
+                        const maxW = 900;
+                        const scale = Math.min(1, maxW / img.width);
+                        const canvas = document.createElement("canvas");
+                        canvas.width = Math.round(img.width * scale);
+                        canvas.height = Math.round(img.height * scale);
+                        const ctx = canvas.getContext("2d");
+                        if (ctx) {
+                          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                          const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+                          setFormData((prev) => ({ ...prev, image: dataUrl }));
+                        }
+                      };
+                      img.src = String(reader.result);
+                    };
+                    reader.readAsDataURL(file);
+                  }}
                 />
+              </label>
+            </div>
+            {formData.image.startsWith("data:") && (
+              <div className="relative rounded-2xl overflow-hidden border border-[#F5A524]">
+                <EventImage src={formData.image} alt="Custom flyer" className="w-full h-36 object-cover" />
+                <span className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-lg bg-black/70 text-[10px] font-bold text-[#F5A524]">Custom Flyer</span>
               </div>
+            )}
+            <div className="grid grid-cols-4 gap-2">
+              {artworkOptions.map((art) => (
+                <button
+                  key={art.key}
+                  type="button"
+                  onClick={() => setFormData({ ...formData, image: art.key })}
+                  className={`rounded-xl overflow-hidden border-2 transition-all ${formData.image === art.key ? "border-[#F5A524]" : "border-transparent opacity-60"}`}
+                >
+                  <EventImage src={resolveEventImage(art.key)} alt={art.label} className="w-full h-14 object-cover" />
+                </button>
+              ))}
+            </div>
+          </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-[12px] font-semibold text-[#8C92A0]">Venue</label>
-                  <input
-                    value={formData.venue}
-                    onChange={(e) => setFormData({ ...formData, venue: e.target.value })}
-                    placeholder="Buffalo RiverWorks"
-                    className="co-input"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-[12px] font-semibold text-[#8C92A0]">City</label>
-                  <input
-                    value={formData.city}
-                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                    placeholder="Buffalo, NY"
-                    className="co-input"
-                  />
-                </div>
-              </div>
+          {/* Event Status */}
+          <div className="space-y-1.5">
+            <label className="text-[13px] font-semibold text-white/60">Status</label>
+            <div className={`grid ${initialData ? "grid-cols-3" : "grid-cols-2"} gap-2`}>
+              {((initialData ? ["Live", "Draft", "Ended"] : ["Live", "Draft"]) as ("Live" | "Draft" | "Ended")[]).map((st) => (
+                <button
+                  key={st}
+                  type="button"
+                  onClick={() => setFormData({ ...formData, status: st })}
+                  className={`min-h-[42px] px-2 rounded-xl text-[12px] font-semibold border transition-colors ${
+                    formData.status === st
+                      ? st === "Live"
+                        ? "bg-[#34D399]/15 text-[#34D399] border-[#34D399]/40"
+                        : "bg-[#232734] text-white border-[#F5A524]/40"
+                      : "bg-[#111] text-white/50 border-white/[0.08]"
+                  }`}
+                >
+                  {st}
+                </button>
+              ))}
+            </div>
+          </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="text-[12px] font-semibold text-[#8C92A0]">Date</label>
-                  <input
-                    type="date"
-                    value={formData.date}
-                    onChange={(e) => setFormData({ ...formData, date: e.target.value })}
-                    className="co-input"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="text-[12px] font-semibold text-[#8C92A0]">Doors Time</label>
-                  <input
-                    type="time"
-                    value={formData.time}
-                    onChange={(e) => setFormData({ ...formData, time: e.target.value })}
-                    className="co-input"
-                  />
-                </div>
-              </div>
-
+          {/* Additional Details section */}
+          <div>
+            <div className="flex items-center gap-3 mb-4">
+              <span className="text-[13px] font-bold text-[#F5A524]">Additional Details</span>
+              <div className="flex-1 h-px bg-[#F5A524]/20" />
+            </div>
+            <div className="space-y-3">
               <div className="space-y-1.5">
-                <label className="text-[12px] font-semibold text-[#8C92A0]">Description</label>
+                <label className="text-[13px] font-semibold text-white/60">
+                  Event Summary <span className="text-white/30 font-normal">(optional)</span>
+                </label>
                 <textarea
                   value={formData.description}
                   onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  rows={3}
+                  rows={4}
                   placeholder="Match card, lineup, VIP perks..."
                   className="co-input resize-none"
                 />
               </div>
             </div>
+          </div>
 
-            <div className="lg:col-span-5 space-y-4">
-              <div className="space-y-1.5">
-                <label className="text-[12px] font-semibold text-[#8C92A0]">Event Status</label>
-                <div className={`grid ${initialData ? "grid-cols-3" : "grid-cols-2"} gap-2`}>
-                  {(
-                    (initialData ? ["Live", "Draft", "Ended"] : ["Live", "Draft"]) as (
-                      "Live" | "Draft" | "Ended"
-                    )[]
-                  ).map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => setFormData({ ...formData, status: st })}
-                      className={`min-h-[42px] px-2 rounded-xl text-[12px] font-semibold border transition-colors whitespace-nowrap ${
-                        formData.status === st
-                          ? st === "Live"
-                            ? "bg-[#34D399]/15 text-[#34D399] border-[#34D399]/40"
-                            : "bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40"
-                          : "bg-[#13151B] text-[#8C92A0] border-white/[0.08] hover:text-[#F0F1F5]"
-                      }`}
-                    >
-                      {st === "Live" ? "Live" : st === "Draft" ? "Draft" : "Ended"}
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {/* Visibility toggles */}
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+            {toggleRow("Show on Explore", "Visible in public event discovery", "showOnExplore")}
+            {toggleRow("Password Protected", "Require a password to view event", "passwordProtected")}
+            {toggleRow("RSVP Only", "Collect RSVPs instead of selling tickets", "isRSVPOnly", true)}
+          </div>
 
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="text-[12px] font-semibold text-[#8C92A0]">Cover Artwork</label>
-                  <label className="text-[12px] font-semibold text-[#F5A524] flex items-center gap-1 cursor-pointer">
-                    <Upload size={13} />
-                    Upload Flyer
-                    <input
-                      type="file"
-                      accept="image/*"
-                      className="hidden"
-                      onChange={(e) => {
-                        const file = e.target.files?.[0];
-                        if (!file) return;
-                        const reader = new FileReader();
-                        reader.onload = () => {
-                          const img = new Image();
-                          img.onload = () => {
-                            const maxW = 900;
-                            const scale = Math.min(1, maxW / img.width);
-                            const canvas = document.createElement("canvas");
-                            canvas.width = Math.round(img.width * scale);
-                            canvas.height = Math.round(img.height * scale);
-                            const ctx = canvas.getContext("2d");
-                            if (ctx) {
-                              ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                              const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-                              setFormData((prev) => ({
-                                ...prev,
-                                image: dataUrl,
-                              }));
-                            }
-                          };
-                          img.src = String(reader.result);
-                        };
-                        reader.readAsDataURL(file);
-                      }}
-                    />
-                  </label>
-                </div>
-                <div className="hidden lg:block relative rounded-2xl overflow-hidden border border-white/[0.08] h-44">
-                  <EventImage
-                    src={resolveEventImage(formData.image)}
-                    alt="Selected flyer"
-                    className="w-full h-full object-cover"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#0B0C10]/90 via-transparent to-transparent" />
-                  <div className="absolute bottom-3 left-3.5 right-3.5">
-                    <p className="text-[11px] font-semibold text-[#F5A524]">{formData.category}</p>
-                    <p className="font-display-title text-xl font-extrabold text-[#F0F1F5] truncate">
-                      {formData.name || "Untitled Covert Ops Show"}
-                    </p>
-                  </div>
-                </div>
-                {formData.image.startsWith("data:") && (
-                  <div className="lg:hidden relative rounded-xl overflow-hidden border border-[#F5A524]">
-                    <EventImage
-                      src={formData.image}
-                      alt="Custom flyer"
-                      className="w-full h-28 object-cover"
-                    />
-                    <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/70 text-[10px] font-semibold text-[#F5A524]">
-                      Custom Flyer Selected
-                    </span>
-                  </div>
-                )}
-                <div className="grid grid-cols-4 gap-2">
-                  {artworkOptions.map((art) => (
-                    <button
-                      key={art.key}
-                      type="button"
-                      onClick={() => setFormData({ ...formData, image: art.key })}
-                      className={`rounded-xl overflow-hidden border-2 transition-all ${
-                        formData.image === art.key
-                          ? "border-[#F5A524]"
-                          : "border-transparent opacity-60"
-                      }`}
-                    >
-                      <EventImage
-                        src={resolveEventImage(art.key)}
-                        alt={art.label}
-                        className="w-full h-14 object-cover"
-                      />
-                    </button>
-                  ))}
-                </div>
-              </div>
+          {/* RSVP Settings section */}
+          <div>
+            <div className="flex items-center gap-3 mb-4">
+              <span className="text-[13px] font-bold text-[#F5A524]">RSVP Settings</span>
+              <div className="flex-1 h-px bg-[#F5A524]/20" />
+            </div>
+            <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+              {toggleRow("Require Approval", "Approve each RSVP manually", "requireApproval")}
+              {toggleRow("Allow Ticket Transfers", "Let attendees transfer their pass", "allowTransfers")}
+              {toggleRow("Limit Event Capacity", "Set a maximum total attendee count", "limitCapacity", true)}
             </div>
           </div>
         </div>
