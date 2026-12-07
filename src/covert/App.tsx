@@ -3,6 +3,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "rea
 import { CheckCircle2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
+  type AccessInfo,
   AutomationRule,
   Campaign,
   CrewMember,
@@ -135,9 +136,12 @@ export default function App() {
     requirePin: false,
   });
   const [providerState, setProviderState] = useState<ProviderState>(EMPTY_PROVIDER_STATE);
-  const [access, setAccess] = useState<{ finance: boolean; platformAdmin: boolean }>({
+  const [access, setAccess] = useState<AccessInfo>({
+    level: "none",
     finance: false,
     platformAdmin: false,
+    canManageTeam: false,
+    doorOnly: false,
   });
 
   const [userProfile, setUserProfile] = useState<{
@@ -250,6 +254,11 @@ export default function App() {
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
+
+  // Door-only staff only ever see the scanner.
+  useEffect(() => {
+    if (access.doorOnly && role === "promoter") navigate("/scan");
+  }, [access.doorOnly, role]);
 
   useEffect(() => {
     const reconcile = () => {
@@ -513,6 +522,35 @@ export default function App() {
     return <StaffSignIn errorMessage={loadError} />;
   }
 
+  // Signed in, but a manager hasn't given this person any ticketing access yet.
+  if (
+    service.mode === "supabase" &&
+    isHydrated &&
+    authUser &&
+    role !== "customer" &&
+    !loadError &&
+    access.level === "none"
+  ) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background px-6 text-foreground">
+        <div className="max-w-[360px] text-center">
+          <p className="text-[17px] font-bold">You don't have access yet</p>
+          <p className="mt-2 text-[13px] leading-relaxed text-[#8C92A0]">
+            Ask a manager to give you access in Settings › Team &amp; access. They can give you full
+            access or the door scanner only.
+          </p>
+          <button
+            type="button"
+            onClick={() => void requireSupabase().auth.signOut()}
+            className="mt-5 min-h-11 rounded-xl border border-white/[0.12] px-5 text-[13px] font-semibold"
+          >
+            Sign out
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   if (!isHydrated || (requiresStaffAuth && !authReady)) {
     return (
       <div className="min-h-dvh bg-background text-foreground flex items-center justify-center">
@@ -626,7 +664,7 @@ export default function App() {
             onIssueWalkUp={handleIssueWalkUp}
             covertOsBaseUrl={covertOsBaseUrl || undefined}
             loadError={loadError}
-            onExitDoorMode={() => requestRoleChange("promoter")}
+            {...(access.doorOnly ? {} : { onExitDoorMode: () => requestRoleChange("promoter") })}
           />
         )}
         </Suspense>

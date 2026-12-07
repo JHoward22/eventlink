@@ -285,8 +285,8 @@ export function FinancesView({
           <div>
             <p className="text-[13px] font-bold text-[#F5A524]">Refunds</p>
             <p className="mt-0.5 text-[12px] text-[#8C92A0]">
-              Refunds come out of your balance. Service fees stay with the platform unless you
-              include them.
+              Buyers get back what they paid, service fee included. Refunds come out of your
+              balance.
             </p>
           </div>
 

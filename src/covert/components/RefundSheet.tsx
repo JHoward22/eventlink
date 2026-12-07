@@ -27,8 +27,9 @@ export const isRefundable = (order: Order) =>
   refundableParts(order).ticket > 0;
 
 /**
- * Refund a whole order, chosen tickets, or a custom amount. The service fee stays with the
- * platform unless "also refund the service fee" is ticked (the server applies the same rule).
+ * Refund a whole order, chosen tickets, or a custom amount. The buyer always gets the matching
+ * share of the service fee back, and it comes out of the organization's balance (the server
+ * applies the same rule; the platform keeps the fee it collected).
  */
 export function RefundSheet({
   order,
@@ -50,7 +51,6 @@ export function RefundSheet({
   const [mode, setMode] = useState<"all" | "tickets" | "amount">("all");
   const [selected, setSelected] = useState<string[]>([]);
   const [amount, setAmount] = useState(parts.ticket);
-  const [refundFees, setRefundFees] = useState(false);
   const [reason, setReason] = useState(initialReason);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -86,7 +86,7 @@ export function RefundSheet({
           )
         : Math.min(Math.max(round(amount || 0), 0), parts.ticket);
   const feePart =
-    refundFees && parts.fee > 0
+    parts.fee > 0
       ? ticketPart >= parts.ticket
         ? parts.fee
         : Math.min(parts.fee, round((order.serviceFee * ticketPart) / Math.max(parts.net, 0.01)))
@@ -107,7 +107,6 @@ export function RefundSheet({
         orderId: order.id,
         ...(mode === "amount" ? { amount: ticketPart } : {}),
         ...(mode === "tickets" ? { ticketIds: selected } : {}),
-        refundFees,
         reason: reason.trim(),
         ...(requestId ? { requestId } : {}),
       });
@@ -250,23 +249,6 @@ export function RefundSheet({
               </label>
             )}
 
-            {parts.fee > 0 && (
-              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/[0.08] bg-[#0B0C10] px-3 py-2.5">
-                <input
-                  type="checkbox"
-                  checked={refundFees}
-                  onChange={(e) => setRefundFees(e.target.checked)}
-                  className="mt-0.5 size-4 accent-[#F5A524]"
-                />
-                <span className="text-[12px] text-[#C8CDD8]">
-                  Also refund the service fee ({money(parts.fee)} left)
-                  <span className="block text-[11px] text-[#676C7A]">
-                    Service fees are kept by default.
-                  </span>
-                </span>
-              </label>
-            )}
-
             <div className="space-y-1.5">
               <span className="text-[11px] font-semibold text-[#8C92A0]">Reason</span>
               <div className="flex flex-wrap gap-1.5">
@@ -307,7 +289,8 @@ export function RefundSheet({
                 <span>{money(total)}</span>
               </div>
               <p className="pt-1 text-[11px] text-[#676C7A]">
-                Ticket money comes out of your balance. The buyer gets an email receipt.
+                The full amount, service fee included, comes out of your Stripe balance. The buyer
+                gets an email receipt.
               </p>
             </div>
 

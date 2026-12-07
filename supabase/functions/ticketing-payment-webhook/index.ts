@@ -1,7 +1,13 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders, json, serviceClient } from "../_shared/http.ts";
 import { stripe, stripeConfigured, stripeCrypto, type Stripe } from "../_shared/stripe.ts";
-import { accountFields, fulfillCheckoutSession, payoutRecord } from "../_shared/payments.ts";
+import {
+  accountFields,
+  fulfillCheckoutSession,
+  payoutRecord,
+  recoverDispute,
+  returnDispute,
+} from "../_shared/payments.ts";
 
 /**
  * Stripe webhooks. Two endpoints in the Stripe dashboard point here: one for the platform's own
@@ -143,6 +149,12 @@ async function handle(admin: SupabaseClient, event: Stripe.Event): Promise<Outco
         p_payment_ref: paymentIntent,
         p_outcome: outcome,
       });
+      if ((result as { status?: string })?.status !== "ignored") {
+        // The organization covers chargebacks, the same as refunds; a won dispute gives it back.
+        const current = await stripe().disputes.retrieve(dispute.id);
+        if (outcome === "open") await recoverDispute(current);
+        if (outcome === "won") await returnDispute(current);
+      }
       return {
         status: (result as { status?: string })?.status === "ignored" ? "ignored" : "processed",
       };

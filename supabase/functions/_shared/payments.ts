@@ -114,3 +114,80 @@ export function payoutRecord(payout: Stripe.Payout) {
     failureMessage: payout.failure_message || "",
   };
 }
+
+/**
+ * Chargebacks on destination charges are taken from the platform's balance. Like refunds, the
+ * organization is responsible, so recover the disputed amount from its Stripe account: first by
+ * reversing the original transfer, then by debiting the rest (the service fee part). The amount
+ * recovered is saved on the dispute so it can be returned exactly if the dispute is won.
+ */
+export async function recoverDispute(dispute: Stripe.Dispute) {
+  const client = stripe();
+  if (dispute.metadata?.recovered_minor) return Number(dispute.metadata.recovered_minor);
+  const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge.id;
+  const charge = await client.charges.retrieve(chargeId, { expand: ["transfer"] });
+  const transfer = charge.transfer && typeof charge.transfer !== "string" ? charge.transfer : null;
+  const target = charge.transfer_data?.destination;
+  const destination = typeof target === "string" ? target : target?.id;
+  if (!transfer || !destination) return 0;
+  const reversible = Math.max(transfer.amount - transfer.amount_reversed, 0);
+  const reversal = Math.min(dispute.amount, reversible);
+  const debit = dispute.amount - reversal;
+  const metadata = { dispute_id: dispute.id };
+  if (reversal > 0) {
+    await client.transfers.createReversal(
+      transfer.id,
+      { amount: reversal, metadata },
+      { idempotencyKey: `dispute-reversal-${dispute.id}` },
+    );
+  }
+  let debited = 0;
+  if (debit > 0) {
+    try {
+      await client.charges.create(
+        {
+          amount: debit,
+          currency: charge.currency,
+          source: destination,
+          description: "Chargeback on a ticket order",
+          metadata: { ...metadata, reason: "dispute" },
+        },
+        { idempotencyKey: `dispute-debit-${dispute.id}` },
+      );
+      debited = debit;
+    } catch (error) {
+      // Not enough balance: the transfer reversal still recovered the ticket money.
+      console.error(
+        `Could not debit ${debit} from ${destination} for dispute ${dispute.id}`,
+        error,
+      );
+    }
+  }
+  const recovered = reversal + debited;
+  await client.disputes.update(dispute.id, {
+    metadata: { ...dispute.metadata, recovered_minor: String(recovered), destination },
+  });
+  return recovered;
+}
+
+/** A won dispute returns the money to the platform; pass back what was recovered from the organization. */
+export async function returnDispute(dispute: Stripe.Dispute) {
+  const recovered = Number(dispute.metadata?.recovered_minor || 0);
+  const destination = dispute.metadata?.destination;
+  if (!recovered || !destination || dispute.metadata?.returned === "true") return 0;
+  const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge.id;
+  await stripe().transfers.create(
+    {
+      amount: recovered,
+      currency: dispute.currency,
+      destination,
+      metadata: { dispute_id: dispute.id, reason: "dispute_won" },
+      transfer_group: `dispute-${chargeId}`,
+    },
+    { idempotencyKey: `dispute-return-${dispute.id}` },
+  );
+  await stripe().disputes.update(dispute.id, {
+    metadata: { ...dispute.metadata, returned: "true" },
+  });
+  return recovered;
+}

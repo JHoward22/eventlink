@@ -337,8 +337,9 @@ export function PlatformAdminView({
               <div className="grid grid-cols-3 gap-2.5">
                 {[
                   { label: "Collected", value: data.fees.fees },
-                  { label: "Refunded", value: -data.fees.feesRefunded },
-                  { label: "Net fees", value: data.fees.netFees, strong: true },
+                  // Organizations pay buyers back for refunded fees, so this never reduces yours.
+                  { label: "Refunded by orgs", value: data.fees.feesRefunded },
+                  { label: "You keep", value: data.fees.netFees, strong: true },
                 ].map((m) => (
                   <Card key={m.label} className="!p-3.5">
                     <p className="text-[11px] text-[#8C92A0]">{m.label}</p>

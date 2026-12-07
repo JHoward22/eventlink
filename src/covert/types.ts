@@ -420,7 +420,6 @@ export interface RefundOrderInput {
   /** Leave out to refund the ticket prices of ticketIds (or the whole order when both are empty). */
   amount?: number;
   ticketIds?: string[];
-  refundFees: boolean;
   reason: string;
   requestId?: string;
 }
@@ -453,6 +452,29 @@ export interface PlatformOverview {
   }[];
   webhookFailures: number;
   payouts: PayoutRecord[];
+}
+
+/**
+ * Who someone is in Covert Tickets. owner = the platform owner (above every organization, the only
+ * one who sees the platform's Stripe balance or sets fees); manager = organization owner/admin or
+ * manager, full access to their organization; full / door = staff access a manager grants.
+ */
+export type AccessLevel = "owner" | "manager" | "full" | "door" | "none";
+
+export interface AccessInfo {
+  level: AccessLevel;
+  finance: boolean;
+  platformAdmin: boolean;
+  canManageTeam: boolean;
+  doorOnly: boolean;
+}
+
+export interface TeamMember {
+  userId: string;
+  name: string;
+  orgRole: string;
+  isSelf: boolean;
+  level: "manager" | "full" | "door" | "none";
 }
 
 export interface CrewMember {

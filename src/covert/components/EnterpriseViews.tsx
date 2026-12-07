@@ -16,6 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import type {
+  AccessInfo,
   AuditEvent,
   AutomationRule,
   CancellationRequest,
@@ -923,11 +924,12 @@ export function SettingsView({
   onViewMessages,
   onViewFinances,
   onViewPlatform,
+  onViewTeam,
   bottomNav,
 }: {
   providerState: ProviderState;
   automations: AutomationRule[];
-  access: { finance: boolean; platformAdmin: boolean };
+  access: AccessInfo;
   onResetDemo: () => Promise<void>;
   onPreviewStore: () => void;
   onOpenScanner: () => void;
@@ -936,6 +938,7 @@ export function SettingsView({
   onViewMessages?: () => void;
   onViewFinances?: () => void;
   onViewPlatform?: () => void;
+  onViewTeam?: () => void;
   bottomNav: React.ReactNode;
 }) {
   const [subPage, setSubPage] = useState<"notif-prefs" | null>(null);
@@ -1011,6 +1014,7 @@ export function SettingsView({
         {/* Account section */}
         {sectionHeader("Organization")}
         <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          {access.canManageTeam && onViewTeam && settingsRow("Team & access", "Choose who gets full access or the door scanner only", onViewTeam)}
           {settingsRow("Notifications", "Push alerts for sales and door scans", () => setSubPage("notif-prefs"))}
         </div>
 

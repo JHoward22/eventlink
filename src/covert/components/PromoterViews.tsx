@@ -66,6 +66,8 @@ import {
   ScannerAssignment,
   TicketRecord,
   AuditEvent,
+  AccessInfo,
+  TeamMember,
 } from "../types";
 import { resolveEventImage } from "../eventAssets";
 import {
@@ -84,6 +86,7 @@ import { OrdersView, ReportsView, SettingsView } from "./EnterpriseViews";
 import { AudiencePicker } from "./AudiencePicker";
 import { MessageComposer } from "./MessageComposer";
 import { FinancesView } from "./FinancesView";
+import { TeamAccessView } from "./TeamAccessView";
 import { PlatformAdminView } from "./PlatformAdminView";
 import { audienceLabel } from "../messaging";
 import { getTicketingService } from "../services";
@@ -192,7 +195,7 @@ export function PromoterLayout({
     lifecycleStage?: Customer["lifecycleStage"];
   }) => Promise<void>;
   onSendDirectMessage: (customerId: string, message: DirectMessageInput) => Promise<void>;
-  access: { finance: boolean; platformAdmin: boolean };
+  access: AccessInfo;
   crew: CrewMember[];
   onAddCrew: (member: { name: string; role: string; phone: string }) => Promise<void>;
   onRemoveCrew: (id: string) => Promise<void>;
@@ -689,6 +692,7 @@ export function PromoterLayout({
           cancellationRequests={cancellationRequests.filter((r) => r.eventId === viewingEvent.id)}
           onResolveCancellation={onResolveCancellation}
           onRefundOrder={access.finance ? onRefundOrder : undefined}
+          {...(access.canManageTeam ? { onManageTeam: () => setActiveTab("team") } : {})}
         />
       );
     }
@@ -761,7 +765,7 @@ export function PromoterLayout({
         return (
           <MobileScreen header={<MobileHeader title="Finances" />} bottomBar={bottomNav}>
             <p className="mx-auto max-w-[480px] py-16 text-center text-[14px] text-white/50">
-              Only your organization's owner or admin can see balances, withdraw or refund.
+              Ask a manager for full access to see balances, withdraw or refund.
             </p>
           </MobileScreen>
         );
@@ -776,6 +780,16 @@ export function PromoterLayout({
           onResolveCancellation={onResolveCancellation}
           showToast={showToast}
           bottomNav={bottomNav}
+        />
+      );
+    }
+
+    if (activeTab === "team" && access.canManageTeam) {
+      return (
+        <TeamAccessView
+          bottomNav={bottomNav}
+          onBack={() => setActiveTab("ops")}
+          covertOsBaseUrl={covertOsBaseUrl}
         />
       );
     }
@@ -824,6 +838,7 @@ export function PromoterLayout({
           onViewMessages={() => setActiveTab("alerts")}
           onViewFinances={() => setActiveTab("finances")}
           onViewPlatform={() => setActiveTab("platform")}
+          onViewTeam={() => setActiveTab("team")}
           onResetDemo={onResetDemo}
           onPreviewStore={onPreviewCustomerStore}
           onOpenScanner={onEnterDoorMode}
@@ -2117,6 +2132,67 @@ function CreateEventFlow({
 
 // --- Event Management — 8-tab Posh-identical layout ---
 
+/** Who can work this event: access is set once per person for every event, in Team & access. */
+function EventTeamPanel({ onManageTeam }: { onManageTeam?: (() => void) | undefined }) {
+  const [team, setTeam] = useState<TeamMember[] | null>(null);
+  const [hidden, setHidden] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    getTicketingService()
+      .listTeam()
+      .then((members) => alive && setTeam(members))
+      .catch(() => alive && setHidden(true));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const groups = [
+    { label: "Full access", members: (team || []).filter((m) => m.level === "manager" || m.level === "full") },
+    { label: "Door scanner", members: (team || []).filter((m) => m.level === "door") },
+  ];
+  return (
+    <div className="space-y-4">
+      <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 text-[12px] leading-relaxed text-white/55">
+        Managers and full-access staff can run this event. Door staff can scan tickets at every event.
+        Access is set once per person in Team &amp; access.
+      </div>
+      {!hidden && !team && (
+        <div className="flex justify-center py-6">
+          <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
+        </div>
+      )}
+      {team &&
+        groups.map((group) => (
+          <div key={group.label} className="space-y-2">
+            <p className="text-[13px] font-bold text-[#F5A524]">
+              {group.label} · {group.members.length}
+            </p>
+            {group.members.length === 0 ? (
+              <p className="text-[12px] text-white/35">Nobody yet.</p>
+            ) : (
+              <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
+                {group.members.map((m) => (
+                  <div key={m.userId} className="flex items-center gap-3 px-4 py-3">
+                    <div className="grid size-8 shrink-0 place-items-center rounded-full bg-[#F5A524]/15 text-[12px] font-bold text-[#F5A524]">
+                      {m.name.charAt(0).toUpperCase()}
+                    </div>
+                    <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-white">{m.name}</p>
+                    <span className="text-[11px] text-white/35">{m.level === "manager" ? "Manager" : group.label}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        ))}
+      {onManageTeam && (
+        <Button variant="outline" className="w-full" onClick={onManageTeam}>
+          <Users size={16} /> Manage team access
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function EventManagementView({
   event,
   tickets,
@@ -2139,6 +2215,7 @@ function EventManagementView({
   cancellationRequests,
   onResolveCancellation,
   onRefundOrder,
+  onManageTeam,
 }: {
   event: Event;
   tickets: TicketRecord[];
@@ -2162,6 +2239,7 @@ function EventManagementView({
   cancellationRequests: CancellationRequest[];
   onResolveCancellation: (requestId: string, approve: boolean, note?: string) => Promise<void>;
   onRefundOrder?: (input: RefundOrderInput) => Promise<{ status: string }>;
+  onManageTeam?: () => void;
 }) {
   type MgmtTab = "overview" | "analytics" | "attendees" | "tickets" | "orders" | "marketing" | "team" | "settings";
   const [tab, setTab] = useState<MgmtTab>("overview");
@@ -2191,9 +2269,6 @@ function EventManagementView({
   const [guestDrawerOpen, setGuestDrawerOpen] = useState(false);
   const [guestName, setGuestName] = useState("");
   const [guestNote, setGuestNote] = useState("");
-  const [eventRoles, setEventRoles] = useState<Record<string, { canScan: boolean; isAdmin: boolean }>>(() =>
-    Object.fromEntries(crew.map((m) => [m.id, { canScan: false, isAdmin: m.role?.toLowerCase().includes("admin") || false }]))
-  );
 
   const [showFanPreview, setShowFanPreview] = useState(false);
 
@@ -2939,64 +3014,7 @@ function EventManagementView({
           )}
 
           {/* Team */}
-          {tab === "team" && (
-            <div className="space-y-4">
-              <div className="flex items-center gap-3">
-                <span className="text-[13px] font-bold text-[#F5A524]">Event Crew</span>
-                <div className="flex-1 h-px bg-[#F5A524]/20" />
-              </div>
-              {crew.length === 0 ? (
-                <div className="py-10 text-center space-y-2 rounded-2xl border border-white/[0.07] bg-[#111]">
-                  <Users size={28} className="mx-auto text-white/20" />
-                  <p className="text-[13px] text-white/40">No crew members yet.</p>
-                  <p className="text-[12px] text-white/25">Add crew in Team Management to assign roles here.</p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {crew.map((member) => {
-                    const roles = eventRoles[member.id] ?? { canScan: false, isAdmin: false };
-                    return (
-                      <div key={member.id} className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-                        <div className="flex items-center gap-3 px-4 pt-3.5 pb-2">
-                          <div className="h-9 w-9 shrink-0 rounded-full bg-[#F5A524]/15 flex items-center justify-center">
-                            <span className="text-[13px] font-bold text-[#F5A524]">{member.name.charAt(0).toUpperCase()}</span>
-                          </div>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-[14px] font-bold text-white truncate">{member.name}</p>
-                            <p className="text-[11px] text-white/40">{member.role}{member.phone ? ` · ${member.phone}` : ""}</p>
-                          </div>
-                        </div>
-                        <div className="border-t border-white/[0.05]">
-                          {[
-                            { label: "Door Scanner Access", desc: "Can check in attendees at door", key: "canScan" as const },
-                            { label: "Event Admin", desc: "Can edit and manage this event", key: "isAdmin" as const },
-                          ].map(({ label, desc, key }, idx, arr) => (
-                            <div key={key} className={`flex items-center justify-between gap-3 px-4 py-3 ${idx < arr.length - 1 ? "border-b border-white/[0.04]" : ""}`}>
-                              <div>
-                                <p className="text-[13px] font-semibold text-white">{label}</p>
-                                <p className="text-[11px] text-white/35">{desc}</p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setEventRoles((prev) => ({ ...prev, [member.id]: { ...(prev[member.id] ?? { canScan: false, isAdmin: false }), [key]: !roles[key] } }));
-                                  showToast(`${label} ${!roles[key] ? "enabled" : "disabled"} for ${member.name}.`);
-                                }}
-                                className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${roles[key] ? "bg-[#F5A524]" : "bg-white/[0.1]"}`}
-                              >
-                                <div className={`w-5 h-5 bg-white rounded-full shadow transition-transform ${roles[key] ? "translate-x-5" : "translate-x-0"}`} />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-              <p className="text-[11px] text-white/25 text-center">Role assignments are saved for this event and take effect at door open.</p>
-            </div>
-          )}
+          {tab === "team" && <EventTeamPanel onManageTeam={onManageTeam} />}
 
           {/* Settings */}
           {tab === "settings" && (

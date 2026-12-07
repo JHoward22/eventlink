@@ -11,6 +11,8 @@ import {
   type VipInquiryInput,
 } from "../domain/contracts";
 import type {
+  AccessInfo,
+  TeamMember,
   AudienceDefinition,
   AudiencePreview,
   FinanceOverview,
@@ -78,11 +80,39 @@ const MIN_SCHEMA_VERSION = 3;
 const MESSAGING_SCHEMA_VERSION = 5;
 /** Stripe payments, refunds, Finances and the platform console. */
 const PAYMENTS_SCHEMA_VERSION = 6;
+/** Access levels (platform owner, managers, full or door-only staff) and Team & access. */
+const ACCESS_SCHEMA_VERSION = 7;
+
+const NO_ACCESS: AccessInfo = {
+  level: "none",
+  finance: false,
+  platformAdmin: false,
+  canManageTeam: false,
+  doorOnly: false,
+};
+
+const myAccessSchema = z.object({
+  level: z.enum(["owner", "manager", "full", "door", "none"]),
+  platformOwner: z.boolean(),
+  canManageTeam: z.boolean(),
+  finance: z.boolean(),
+  doorOnly: z.boolean(),
+});
+
+const teamSchema = z.array(
+  z.object({
+    userId: z.string(),
+    name: z.string(),
+    orgRole: z.string(),
+    isSelf: z.boolean(),
+    level: z.enum(["manager", "full", "door", "none"]),
+  }),
+);
 
 const emptySnapshot = (): TicketingSnapshot => ({
   version: MIN_SCHEMA_VERSION,
   schemaVersion: MIN_SCHEMA_VERSION,
-  access: { finance: false, platformAdmin: false },
+  access: NO_ACCESS,
   events: [],
   customers: [],
   tickets: [],
@@ -203,12 +233,30 @@ export class SupabaseTicketingService implements TicketingService {
   }
 
   private async queryAccess(): Promise<TicketingSnapshot["access"]> {
-    if (this.schemaVersion < PAYMENTS_SCHEMA_VERSION) return { finance: false, platformAdmin: false };
+    if (this.schemaVersion >= ACCESS_SCHEMA_VERSION) {
+      const mine = await this.rpc("ticketing_my_access", {}, myAccessSchema).catch(() => null);
+      if (!mine) return NO_ACCESS;
+      return {
+        level: mine.level,
+        finance: mine.finance,
+        platformAdmin: mine.platformOwner,
+        canManageTeam: mine.canManageTeam,
+        doorOnly: mine.doorOnly,
+      };
+    }
+    // Databases before access levels: owners/admins manage everything, everyone else scans.
+    if (this.schemaVersion < PAYMENTS_SCHEMA_VERSION) return { ...NO_ACCESS, level: "manager" };
     const [finance, platformAdmin] = await Promise.all([
       this.rpc("ticketing_finance_org", {}, z.string().nullable()).catch(() => null),
       this.rpc("ticketing_is_platform_admin", {}, z.boolean()).catch(() => false),
     ]);
-    return { finance: Boolean(finance), platformAdmin };
+    return {
+      level: platformAdmin ? "owner" : "manager",
+      finance: Boolean(finance),
+      platformAdmin,
+      canManageTeam: false,
+      doorOnly: false,
+    };
   }
 
   /** Paginated event-domain query. This intentionally does not load fans, commerce or door data. */
@@ -851,7 +899,7 @@ export class SupabaseTicketingService implements TicketingService {
         sessionData.session && staffSurface ? this.queryRefunds().catch(() => []) : Promise.resolve([]),
         sessionData.session && staffSurface
           ? this.queryAccess()
-          : Promise.resolve({ finance: false, platformAdmin: false }),
+          : Promise.resolve(NO_ACCESS),
       ]);
     // Build customer event attendance history from orders
     const enrichedCustomers = customers.map((customer) => {
@@ -1431,7 +1479,6 @@ export class SupabaseTicketingService implements TicketingService {
         orderId: input.orderId,
         ...(input.amount != null ? { amountMinor: Math.round(input.amount * 100) } : {}),
         ticketIds: input.ticketIds || [],
-        refundFees: input.refundFees,
         reason: input.reason.trim(),
         requestId: input.requestId,
         idempotencyKey: `refund-${crypto.randomUUID()}`,
@@ -2138,6 +2185,15 @@ export class SupabaseTicketingService implements TicketingService {
     if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, automations: await this.queryAutomations() };
     return this.snapshot;
+  }
+  async listTeam(): Promise<TeamMember[]> {
+    this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");
+    return this.rpc("ticketing_list_team", {}, teamSchema);
+  }
+  async setStaffAccess(userId: string, level: "full" | "door" | "none"): Promise<TeamMember[]> {
+    this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");
+    await this.rpc("ticketing_set_staff_access", { p_user: userId, p_level: level }, z.unknown());
+    return this.listTeam();
   }
   async addCrew(_member: { name: string; role: string; phone: string }) {
     return unavailable("Staff administration; manage staff in Covert OS");

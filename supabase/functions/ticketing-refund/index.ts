@@ -13,7 +13,8 @@ const refundSchema = z.object({
   orderId: z.string().uuid(),
   amountMinor: z.number().int().positive().optional(),
   ticketIds: z.array(z.string().uuid()).max(500).default([]),
-  refundFees: z.boolean().default(false),
+  // Ignored: refunds always include the fee part, which the organization covers.
+  refundFees: z.boolean().optional(),
   reason: z.string().trim().min(3).max(1000),
   requestId: z.string().uuid().optional(),
   idempotencyKey: z.string().min(16).max(200),
@@ -42,12 +43,17 @@ const STRIPE_STATUS: Record<string, "succeeded" | "failed" | "cancelled" | undef
 };
 
 /**
- * Card refunds on destination charges. The promoter got the ticket money and the platform kept the
- * service fee, so each side pays back its own part: the ticket part is pulled back from the
- * promoter's Stripe balance, then the buyer is refunded from the platform. The service fee is only
- * returned when the promoter chose "also refund the service fee" (then the platform pays that part).
- * Stripe's own reverse_transfer is not used: it splits the refund in proportion, which would take
- * part of every ticket refund out of the platform's fee.
+ * Card refunds on destination charges. The buyer always gets back what they paid for the refunded
+ * tickets, service fee included, and the organization pays for all of it, the way Posh and other
+ * ticketing platforms work: the platform keeps the service fee it collected.
+ *
+ * Money moves in three steps, each with its own idempotency key so a retry never repeats one:
+ *  1. Pull the ticket part back from the promoter (reverse part of the original transfer).
+ *  2. Debit the fee part from the promoter's Stripe balance (an account debit).
+ *  3. Refund the buyer from the platform.
+ * If a later step fails, the earlier ones are put back so nobody is left out of pocket.
+ * Stripe's own reverse_transfer is not used: it splits the refund in proportion and would take part
+ * of it out of the platform's fee.
  */
 async function refundStripePayment(refund: CreatedRefund) {
   const client = stripe();
@@ -58,44 +64,70 @@ async function refundStripePayment(refund: CreatedRefund) {
     intent.latest_charge && typeof intent.latest_charge !== "string" ? intent.latest_charge : null;
   if (!charge) throw new Error("Stripe has no charge for this payment");
   const transferId = typeof charge.transfer === "string" ? charge.transfer : charge.transfer?.id;
+  const target = charge.transfer_data?.destination;
+  const destination = typeof target === "string" ? target : target?.id;
   const ticketPart = refund.amountMinor - refund.feeRefundMinor;
+  const feePart = refund.feeRefundMinor;
   const metadata = { refund_id: refund.refundId };
 
-  let reversal: Stripe.TransferReversal | null = null;
-  if (transferId && ticketPart > 0) {
-    reversal = await client.transfers.createReversal(
-      transferId,
-      { amount: ticketPart, metadata },
-      { idempotencyKey: `reversal-${refund.refundId}` },
-    );
-  }
+  let recovered = 0;
+  const restore = async () => {
+    if (!recovered || !destination) return;
+    await client.transfers
+      .create(
+        {
+          amount: recovered,
+          currency: charge.currency,
+          destination,
+          source_transaction: charge.id,
+          metadata: { ...metadata, reason: "refund_failed_restore" },
+        },
+        { idempotencyKey: `restore-${refund.refundId}` },
+      )
+      .catch((restoreError) =>
+        console.error(
+          `Could not return ${recovered} to ${destination} for refund ${refund.refundId}`,
+          restoreError,
+        ),
+      );
+  };
+
   try {
+    if (transferId && ticketPart > 0) {
+      await client.transfers.createReversal(
+        transferId,
+        { amount: ticketPart, metadata },
+        { idempotencyKey: `reversal-${refund.refundId}` },
+      );
+      recovered += ticketPart;
+    }
+    if (destination && feePart > 0) {
+      try {
+        await client.charges.create(
+          {
+            amount: feePart,
+            currency: charge.currency,
+            source: destination,
+            description: "Service fee returned to a buyer on a refund",
+            metadata: { ...metadata, reason: "refund_service_fee" },
+          },
+          { idempotencyKey: `feedebit-${refund.refundId}` },
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "";
+        throw new Error(
+          `Your Stripe balance doesn't have enough to cover the service fee on this refund. ${message}`.trim(),
+        );
+      }
+      recovered += feePart;
+    }
     return await client.refunds.create(
       { payment_intent: intent.id, amount: refund.amountMinor, metadata },
       { idempotencyKey: `refund-${refund.refundId}` },
     );
   } catch (error) {
-    // The buyer was not refunded, so give the promoter their money back.
-    if (reversal && transferId) {
-      const target = charge.transfer_data?.destination;
-      const destination = typeof target === "string" ? target : target?.id;
-      if (destination) {
-        await client.transfers
-          .create(
-            {
-              amount: ticketPart,
-              currency: charge.currency,
-              destination,
-              source_transaction: charge.id,
-              metadata: { ...metadata, reason: "refund_failed_restore" },
-            },
-            { idempotencyKey: `restore-${refund.refundId}` },
-          )
-          .catch((restoreError) =>
-            console.error(`Could not restore reversal ${reversal?.id}`, restoreError),
-          );
-      }
-    }
+    // The buyer was not refunded, so give the promoter back whatever was taken.
+    await restore();
     throw error;
   }
 }
@@ -109,7 +141,7 @@ Deno.serve(async (request) => {
       p_order: input.orderId,
       p_amount_minor: input.amountMinor ?? null,
       p_ticket_ids: input.ticketIds,
-      p_refund_fees: input.refundFees,
+      p_refund_fees: true,
       p_reason: input.reason,
       p_idempotency_key: input.idempotencyKey,
       p_request: input.requestId ?? null,

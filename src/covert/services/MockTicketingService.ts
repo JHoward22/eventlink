@@ -40,6 +40,7 @@ import type {
   Message,
   Order,
   SecurityConfig,
+  TeamMember,
   TicketRecord,
 } from "../types";
 import { clearMockSnapshot, readMockSnapshot, writeMockSnapshot } from "./mockStore";
@@ -72,6 +73,22 @@ const defaultFinance = (): MockFinanceState => ({
   payouts: [],
   platformPayouts: [],
 });
+
+/** The demo signs you in as the platform owner so every screen can be explored. */
+const DEMO_ACCESS = {
+  level: "owner" as const,
+  finance: true,
+  platformAdmin: true,
+  canManageTeam: true,
+  doorOnly: false,
+};
+
+const defaultTeam = (): TeamMember[] => [
+  { userId: "demo-manager", name: "Jordan Reyes", orgRole: "manager_producer", isSelf: false, level: "manager" },
+  { userId: "demo-staff-1", name: "Maya Brooks", orgRole: "crew", isSelf: false, level: "full" },
+  { userId: "demo-staff-2", name: "Dre Coleman", orgRole: "crew", isSelf: false, level: "door" },
+  { userId: "demo-staff-3", name: "Sam Ortiz", orgRole: "crew", isSelf: false, level: "none" },
+];
 
 const isPaidOrder = (o: Order) =>
   ["paid", "demo-paid", "partially_refunded", "refunded", "disputed"].includes(o.paymentStatus);
@@ -172,7 +189,8 @@ export function createSeedSnapshot(): TicketingSnapshot {
   return {
     version: 3,
     schemaVersion: 6,
-    access: { finance: true, platformAdmin: true },
+    access: DEMO_ACCESS,
+    mockTeam: defaultTeam(),
     mockFinance: defaultFinance(),
     events: structuredClone(SEED_EVENTS),
     customers: structuredClone(SEED_CUSTOMERS).map((customer) => ({
@@ -267,8 +285,9 @@ export class MockTicketingService implements TicketingService {
     if (!this.snapshot.cancellationRequests) this.snapshot.cancellationRequests = [];
     if (!this.snapshot.mockFinance) this.snapshot.mockFinance = defaultFinance();
     if (!this.snapshot.refunds) this.snapshot.refunds = [];
-    this.snapshot.schemaVersion = 6;
-    this.snapshot.access = { finance: true, platformAdmin: true };
+    if (!this.snapshot.mockTeam) this.snapshot.mockTeam = defaultTeam();
+    this.snapshot.schemaVersion = 7;
+    this.snapshot.access = DEMO_ACCESS;
     return this.snapshot;
   }
 
@@ -1066,8 +1085,9 @@ export class MockTicketingService implements TicketingService {
       if (ticketPart > remainingTicket + 0.001)
         throw new Error("Refund exceeds what is left to refund on this order.");
       ticketPart = Math.min(ticketPart, remainingTicket);
+      // The buyer always gets the fee share back; the organization pays it.
       const feePart =
-        input.refundFees && remainingFee > 0
+        remainingFee > 0
           ? ticketPart >= remainingTicket
             ? remainingFee
             : Math.min(remainingFee, money((order.serviceFee * ticketPart) / Math.max(net, 0.01)))
@@ -1125,7 +1145,8 @@ export class MockTicketingService implements TicketingService {
     let available = 0;
     let pending = 0;
     snap.orders.filter(isPaidOrder).forEach((o) => {
-      const amount = ticketNet(o);
+      // Fee refunds come out of the organization's balance too.
+      const amount = ticketNet(o) - (o.feeRefunded || 0);
       if (now - new Date(o.createdAt).getTime() >= SETTLE_MS) available += amount;
       else pending += amount;
     });
@@ -1176,7 +1197,7 @@ export class MockTicketingService implements TicketingService {
     let gross = 0, fees = 0, refunds = 0, card = 0, cash = 0;
     scoped.forEach((o) => {
       const g = o.subtotal - o.discount;
-      const r = (o.refundedAmount || 0) - (o.feeRefunded || 0);
+      const r = o.refundedAmount || 0;
       gross += g; fees += o.serviceFee; refunds += r;
       if (o.channel === "online") card += g; else cash += g;
       const day = o.createdAt.slice(0, 10);
@@ -1236,12 +1257,13 @@ export class MockTicketingService implements TicketingService {
     const byEvent = new Map<string, { name: string; fees: number; orders: number }>();
     scoped.forEach((o) => {
       const e = byEvent.get(o.eventId) || { name: o.eventName, fees: 0, orders: 0 };
-      e.fees += o.serviceFee - (o.feeRefunded || 0); e.orders += 1; byEvent.set(o.eventId, e);
+      e.fees += o.serviceFee; e.orders += 1; byEvent.set(o.eventId, e);
     });
     const now = Date.now();
     let available = 0, pending = 0;
     online.forEach((o) => {
-      const net = o.serviceFee - (o.feeRefunded || 0);
+      // The platform keeps every fee; organizations cover fee refunds.
+      const net = o.serviceFee;
       if (now - new Date(o.createdAt).getTime() >= SETTLE_MS) available += net; else pending += net;
     });
     const withdrawn = finance.platformPayouts
@@ -1259,8 +1281,8 @@ export class MockTicketingService implements TicketingService {
       fees: {
         fees: money(fees),
         feesRefunded: money(refunded),
-        netFees: money(fees - refunded),
-        byOrganization: [{ organizationId: "demo-org", name: "Covert Operations (demo)", fees: money(fees - refunded), orders: scoped.length }],
+        netFees: money(fees),
+        byOrganization: [{ organizationId: "demo-org", name: "Covert Operations (demo)", fees: money(fees), orders: scoped.length }],
         byEvent: [...byEvent.entries()].map(([eventId, v]) => ({ eventId, name: v.name, fees: money(v.fees), orders: v.orders })),
       },
       organizations: [
@@ -1317,6 +1339,18 @@ export class MockTicketingService implements TicketingService {
       });
     });
     return this.platformFor(snapshot);
+  }
+  async listTeam() {
+    return structuredClone((await this.current()).mockTeam || defaultTeam());
+  }
+  async setStaffAccess(userId: string, level: "full" | "door" | "none") {
+    const snapshot = await this.mutate((draft) => {
+      const member = (draft.mockTeam ||= defaultTeam()).find((m) => m.userId === userId);
+      if (!member) throw new Error("That person is not on this team.");
+      if (member.level === "manager") throw new Error("Managers always have full access.");
+      member.level = level;
+    });
+    return structuredClone(snapshot.mockTeam || []);
   }
   addCrew(member: { name: string; role: string; phone: string }) {
     return this.mutate((draft) => {

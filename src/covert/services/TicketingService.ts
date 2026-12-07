@@ -1,5 +1,6 @@
 // @ts-nocheck -- ported prototype code; strict types pending
 import type {
+  AccessInfo,
   AuditEvent,
   AutomationRule,
   Campaign,
@@ -23,6 +24,7 @@ import type {
   ScannerDevice,
   ScannerAssignment,
   SecurityConfig,
+  TeamMember,
   TicketRecord,
 } from "../types";
 import type {
@@ -37,7 +39,7 @@ export interface TicketingSnapshot {
   /** Version of the shared database; features newer than it stay hidden. */
   schemaVersion: number;
   /** finance: may see balances, withdraw and refund (owner/admin). platformAdmin: the platform owner only. */
-  access: { finance: boolean; platformAdmin: boolean };
+  access: AccessInfo;
   events: Event[];
   customers: Customer[];
   tickets: TicketRecord[];
@@ -177,6 +179,9 @@ export interface TicketingService {
     amount: number;
     method: "standard" | "instant";
   }): Promise<PlatformOverview>;
+  /** Managers only: every team member and their ticketing access. */
+  listTeam(): Promise<TeamMember[]>;
+  setStaffAccess(userId: string, level: "full" | "door" | "none"): Promise<TeamMember[]>;
   addCrew(member: { name: string; role: string; phone: string }): Promise<TicketingSnapshot>;
   removeCrew(id: string): Promise<TicketingSnapshot>;
   markNotificationsRead(): Promise<TicketingSnapshot>;
