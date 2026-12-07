@@ -501,22 +501,17 @@ export function AlertsHubView({
                       {activeSegment.reachableCount} opted-in fans will receive this
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5">
+                  <select
+                    value={segment}
+                    onChange={(e) => setSegment(e.target.value)}
+                    className="co-input py-2.5 text-[13px]"
+                  >
                     {segmentOptions.map((seg) => (
-                      <button
-                        key={seg.label}
-                        type="button"
-                        onClick={() => setSegment(seg.label)}
-                        className={`min-h-[34px] px-3 rounded-xl border text-[12px] font-medium transition-colors whitespace-nowrap tabular-nums ${
-                          segment === seg.label
-                            ? "bg-[#232734] border-[#F5A524]/55 text-[#F0F1F5]"
-                            : "bg-[#0B0C10] border-white/[0.07] text-[#8C92A0] hover:text-[#F0F1F5]"
-                        }`}
-                      >
-                        {seg.label} ({seg.reachableCount})
-                      </button>
+                      <option key={seg.label} value={seg.label}>
+                        {seg.label} ({seg.reachableCount} opted-in)
+                      </option>
                     ))}
-                  </div>
+                  </select>
                 </div>
 
                 {/* Delivery Timing */}
