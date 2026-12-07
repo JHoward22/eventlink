@@ -1064,7 +1064,10 @@ export function PromoterLayout({
             </section>
 
             <section className="space-y-3">
-              <div className="flex items-center gap-3 mt-3 mb-2 min-h-10">
+              <div
+                data-mobile-header-lock
+                className="sticky top-0 z-20 -mx-3 flex min-h-12 items-center gap-3 border-b border-white/[0.07] bg-background px-3 py-2 shadow-[0_8px_18px_rgba(0,0,0,0.28)] sm:-mx-5 sm:px-5 md:static md:mx-0 md:min-h-10 md:border-b-0 md:bg-transparent md:px-0 md:py-0 md:shadow-none"
+              >
                 <span className="text-[13px] font-bold text-[#F5A524]">Overview</span>
                 <div className="flex-1 h-px bg-[#F5A524]/20" />
                 <select
