@@ -242,6 +242,7 @@ export function PromoterLayout({
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [overviewRange, setOverviewRange] = useState<"7d" | "30d" | "all">("30d");
 
+  const liveEvents = events.filter((e) => !e.isTemplate);
   const overviewChartData = useMemo(() => {
     const now = Date.now();
     if (overviewRange === "7d") {
@@ -281,7 +282,6 @@ export function PromoterLayout({
     }));
   }, [orders, liveEvents, overviewRange]);
 
-  const liveEvents = events.filter((e) => !e.isTemplate);
   const greeting = (() => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; })();
   const totalGross = liveEvents.reduce((sum, e) => sum + (e.revenue || 0), 0);
   const totalSold = liveEvents.reduce((sum, e) => sum + (e.ticketsSold || 0), 0);
