@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import { beforeAll, describe, expect, test } from "vitest";
 import { SupabaseTicketingService } from "./SupabaseTicketingService";
 

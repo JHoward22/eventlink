@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import React, { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
 import {

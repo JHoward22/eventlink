@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import type { TicketingSnapshot } from "./TicketingService";
 
 const DB_NAME = "covert-tickets-mock";

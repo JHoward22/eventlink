@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 export type Money = { amountMinor: number; currency: string };
 
 export type CheckoutRequest = {

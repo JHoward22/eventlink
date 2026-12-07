@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
 import {

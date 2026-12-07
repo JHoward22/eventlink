@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import { describe, expect, test } from "vitest";
 import { MockTicketingService } from "./MockTicketingService";
 

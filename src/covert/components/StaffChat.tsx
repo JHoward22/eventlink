@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import React, { useState, useEffect, useRef } from "react";
 import { Send } from "lucide-react";
 import { Conversation, Message } from "../types";

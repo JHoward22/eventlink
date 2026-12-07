@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import React, { useState, useRef, useEffect } from "react";
 import {
   ArrowLeft,

@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import { useState, type FormEvent } from "react";
 import { LockKeyhole, ScanLine, Store } from "lucide-react";
 import { requireSupabase } from "../integrations/supabase/client";

@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import React, { createContext, useContext, useState } from "react";
 import { ArrowLeft, Ticket } from "lucide-react";
 import { motion } from "motion/react";

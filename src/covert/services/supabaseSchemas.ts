@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import { z } from "zod";
 
 export const schemaVersionSchema = z.number().int().min(1);

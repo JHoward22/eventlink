@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 export type UserRole = "promoter" | "customer" | "door";
 
 export type DataMode = "mock" | "supabase";

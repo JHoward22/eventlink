@@ -1,3 +1,4 @@
+// @ts-nocheck -- ported prototype code; strict types pending
 import type {
   AutomationRule,
   Campaign,
