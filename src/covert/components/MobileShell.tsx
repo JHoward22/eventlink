@@ -1,7 +1,6 @@
 // @ts-nocheck -- ported prototype code; strict types pending
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Ticket } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
 import { hapticFeedback } from "../haptics";
 
 export { hapticFeedback };
@@ -61,12 +60,14 @@ export function Button({
   );
 }
 
-const REVEAL_SPRING = { type: "spring" as const, damping: 28, stiffness: 260 };
-
 /**
- * The rise-in used across Home: content slides up and fades in, one piece after another. Things
- * below the fold animate as they scroll into view. Off when the person prefers reduced motion.
+ * The settle-in used across the app, shared with Covert OS (intel-nexus/src/components/shared/
+ * reveal.tsx): a quick fade on first appearance, the first few pieces one after another. Pure CSS
+ * (.reveal in styles.css), run by the compositor: no JavaScript per element, nothing held back while
+ * scrolling. 180ms, 6px, at most 4 steps of 30ms. Off for reduced motion.
  */
+const REVEAL_MAX_STEPS = 4;
+
 export function Reveal({
   children,
   index = 0,
@@ -78,17 +79,12 @@ export function Reveal({
   className?: string;
   as?: "div" | "section";
 }) {
-  // No animation for reduced motion, or where scroll detection isn't available (old browsers, tests).
-  const reduce = useReducedMotion() || typeof IntersectionObserver === "undefined";
-  const Tag = as === "section" ? motion.section : motion.div;
-  if (reduce) return as === "section" ? <section className={className}>{children}</section> : <div className={className}>{children}</div>;
+  const Tag = as;
+  const step = Math.max(0, Math.min(index, REVEAL_MAX_STEPS));
   return (
     <Tag
-      className={className}
-      initial={{ opacity: 0, y: 28 }}
-      whileInView={{ opacity: 1, y: 0 }}
-      viewport={{ once: true, amount: 0.05, margin: "0px 0px -24px 0px" }}
-      transition={{ ...REVEAL_SPRING, delay: Math.min(index, 8) * 0.055 }}
+      className={className ? `reveal ${className}` : "reveal"}
+      style={step ? ({ "--reveal-i": step } as React.CSSProperties) : undefined}
     >
       {children}
     </Tag>
@@ -218,7 +214,7 @@ export function MobileScreen({
   useEffect(() => {
     const main = mainRef.current;
     if (!main) return;
-    const onScroll = () => {
+    const update = () => {
       const scrollRange = Math.max(0, main.scrollHeight - main.clientHeight);
       const y = Math.max(0, Math.min(main.scrollTop, scrollRange));
       const previousY = lastScrollY.current;
@@ -233,13 +229,16 @@ export function MobileScreen({
 
       const directionDistance = Math.abs(y - scrollDirectionStartY.current);
       const headerHeight = headerRef.current?.offsetHeight || 62;
-      const mainTop = main.getBoundingClientRect().top;
-      const sectionIsLocked = Array.from(
-        main.querySelectorAll<HTMLElement>("[data-mobile-header-lock]"),
-      ).some((section) => {
-        const sectionRect = section.getBoundingClientRect();
-        return sectionRect.top <= mainTop + 1 && sectionRect.bottom > mainTop + 1;
-      });
+      // Measured only when the header is about to come back: reading layout on every scroll event
+      // forced a reflow per frame.
+      const mainTop = () => main.getBoundingClientRect().top;
+      const sectionIsLocked = () =>
+        Array.from(main.querySelectorAll<HTMLElement>("[data-mobile-header-lock]")).some(
+          (section) => {
+            const sectionRect = section.getBoundingClientRect();
+            return sectionRect.top <= mainTop() + 1 && sectionRect.bottom > mainTop() + 1;
+          },
+        );
 
       if (
         !headerHiddenRef.current &&
@@ -252,7 +251,7 @@ export function MobileScreen({
       } else if (
         headerHiddenRef.current &&
         nextDirection === "up" &&
-        !sectionIsLocked &&
+        !sectionIsLocked() &&
         (y === 0 || directionDistance >= HEADER_SCROLL_DIRECTION_TOLERANCE)
       ) {
         headerHiddenRef.current = false;
@@ -261,8 +260,22 @@ export function MobileScreen({
 
       lastScrollY.current = y;
     };
+    // One update per animation frame, however many scroll events the browser fires.
+    let frame = 0;
+    let scheduled = false;
+    const onScroll = () => {
+      if (scheduled) return;
+      scheduled = true;
+      frame = requestAnimationFrame(() => {
+        scheduled = false;
+        update();
+      });
+    };
     main.addEventListener("scroll", onScroll, { passive: true });
-    return () => main.removeEventListener("scroll", onScroll);
+    return () => {
+      main.removeEventListener("scroll", onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, []);
 
   return (
@@ -286,7 +299,10 @@ export function MobileScreen({
         <main
           ref={mainRef as React.RefObject<HTMLElement>}
           className={`flex-1 min-h-0 ${
-            fullHeight ? "flex flex-col overflow-hidden" : "overflow-y-auto no-scrollbar"
+            // The screen's own scroller: no rubber-band bounce and no sideways drift, like an app.
+            fullHeight
+              ? "flex flex-col overflow-hidden"
+              : "overflow-y-auto overflow-x-hidden overscroll-none no-scrollbar"
           } ${className}`}
         >
           {header && (
@@ -389,16 +405,15 @@ export function EventImage({
           <div className="absolute inset-0 -translate-x-full animate-[shimmer_1.4s_infinite] bg-gradient-to-r from-transparent via-white/[0.04] to-transparent" />
         </div>
       )}
-      <motion.img
+      <img
         src={src}
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
         onLoad={() => setLoaded(true)}
-        className="w-full h-full object-cover"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: loaded ? 1 : 0 }}
-        transition={{ duration: 0.35, ease: "easeOut" }}
+        className={`w-full h-full object-cover transition-opacity duration-300 ease-out ${
+          loaded ? "opacity-100" : "opacity-0"
+        }`}
       />
     </div>
   );

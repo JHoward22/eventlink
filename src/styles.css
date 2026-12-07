@@ -180,8 +180,26 @@
     --co-line: var(--border);
   }
 
+  /* A stable, app-like screen (the same in Covert OS and Covert Tickets): the page never slides
+     sideways, even if something is a pixel too wide ("clip" keeps sticky headers working, unlike
+     "hidden"), and a scrolling list stops at its ends instead of dragging the whole page with it. */
+  html {
+    overscroll-behavior: none;
+    /* Scrolling only: no pinch or double-tap zoom (iPhone pinch is blocked in __root.tsx). */
+    touch-action: pan-x pan-y;
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    overflow-x: clip;
+  }
+
+  .overflow-y-auto,
+  .overflow-auto {
+    overscroll-behavior-y: contain;
+  }
+
   body {
     @apply font-sans antialiased overflow-hidden;
+    overscroll-behavior: none;
     background: var(--co-ink);
     color: var(--co-ivory);
     font-size: 16px;
@@ -509,6 +527,24 @@
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+/* Shared Reveal (MobileShell.tsx), the same in Covert OS: a quick settle on first appearance, run by
+   the compositor. "backwards" applies only while waiting, so nothing keeps a transform afterwards. */
+@keyframes reveal-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.reveal {
+  animation: reveal-rise 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--reveal-i, 0) * 30ms);
+}
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    animation: none;
+  }
 }
 
 .safe-bottom {

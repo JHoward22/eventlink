@@ -80,7 +80,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     // twitter:image here: every page without its own would inherit the root's preview image.
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      // An app, not a page: no pinch or double-tap zoom (same as Covert OS). iPhone Safari ignores
+      // user-scalable, so its pinch gestures are blocked in RootComponent.
+      {
+        name: "viewport",
+        content:
+          "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content",
+      },
       { name: "theme-color", content: "#090A0D" },
       { title: "Covert Tickets" },
       { name: "description", content: "Event sales, fans and door operations." },
@@ -94,7 +100,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      // The Covert logo (the template's favicon was Lovable's heart), also for home-screen shortcuts.
+      { rel: "icon", href: "/favicon.ico", sizes: "any" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },
     ],
   }),
   shellComponent: RootShell,
@@ -119,6 +127,16 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  // iPhone Safari ignores user-scalable=no; block its pinch gestures so the screen stays put.
+  useEffect(() => {
+    const noPinch = (event: Event) => event.preventDefault();
+    const names = ["gesturestart", "gesturechange"];
+    for (const name of names) document.addEventListener(name, noPinch, { passive: false });
+    return () => {
+      for (const name of names) document.removeEventListener(name, noPinch);
+    };
+  }, []);
 
   return (
     <QueryClientProvider client={queryClient}>

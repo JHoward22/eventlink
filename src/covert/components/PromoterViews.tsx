@@ -1122,20 +1122,16 @@ export function PromoterLayout({
                   { label: productionMode ? "Orders" : "Messages", icon: productionMode ? ShoppingBag : Megaphone, action: () => setActiveTab(productionMode ? "orders" : "alerts") },
                   { label: "Reports", icon: BarChart3, action: () => setActiveTab("reports") },
                 ].map(({ label, icon: Icon, action }, i) => (
-                  <motion.button
+                  <button
                     key={label}
                     type="button"
                     onClick={action}
-                    className="flex min-h-[100px] flex-col justify-between rounded-2xl border border-white/[0.07] bg-[#111111] p-4 text-left transition-colors hover:bg-white/[0.04] active:scale-[0.98]"
-                    initial={{ opacity: 0, y: 32 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ type: "spring", damping: 28, stiffness: 260, delay: i * 0.055 }}
-                  >
+                    className="reveal flex min-h-[100px] flex-col justify-between rounded-2xl border border-white/[0.07] bg-[#111111] p-4 text-left transition-colors hover:bg-white/[0.04] active:scale-[0.98]" style={{ "--reveal-i": Math.min(i, 4) } as React.CSSProperties}>
                     <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#F5A524]/12 text-[#F5A524]">
                       <Icon size={18} />
                     </div>
                     <span className="text-[13px] font-semibold text-white">{label}</span>
-                  </motion.button>
+                  </button>
                 ))}
               </div>
             </section>
@@ -1159,37 +1155,27 @@ export function PromoterLayout({
                 </select>
               </div>
               <div className="grid grid-cols-3 gap-2.5">
-                <motion.div
-                  className="posh-metric-tile"
-                  initial={{ opacity: 0, y: 32 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ type: "spring", damping: 28, stiffness: 260, delay: 0.08 }}
-                >
+                <div
+                  className="reveal posh-metric-tile" style={{ "--reveal-i": 1 } as React.CSSProperties}>
                   <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">
                     {productionMode ? "Gross" : "Demo gross"}
                   </p>
                   <p className="mt-2 text-[18px] font-bold text-[#F5A524] tabular-nums leading-none">
                     {compactMoney.format(totalGross)}
                   </p>
-                </motion.div>
-                <motion.div
-                  className="posh-metric-tile"
-                  initial={{ opacity: 0, y: 32 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ type: "spring", damping: 28, stiffness: 260, delay: 0.135 }}
-                >
+                </div>
+                <div
+                  className="reveal posh-metric-tile" style={{ "--reveal-i": 2 } as React.CSSProperties}>
                   <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">Tickets</p>
                   <p className="mt-2 text-[18px] font-bold text-white tabular-nums leading-none">
                     {totalSold.toLocaleString()}
                   </p>
-                </motion.div>
-                <motion.button
+                </div>
+                <button
                   type="button"
                   onClick={() => setActiveTab(productionMode ? "orders" : "customers")}
-                  className="posh-metric-tile text-left hover:bg-white/[0.07] transition-colors rounded-2xl"
-                  initial={{ opacity: 0, y: 32 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  transition={{ type: "spring", damping: 28, stiffness: 260, delay: 0.19 }}
+                  className="reveal posh-metric-tile text-left hover:bg-white/[0.07] transition-colors rounded-2xl"
+                  style={{ "--reveal-i": 3 } as React.CSSProperties}
                 >
                   <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">
                     {productionMode ? "Orders" : "Contacts"}
@@ -1197,7 +1183,7 @@ export function PromoterLayout({
                   <p className="mt-2 text-[18px] font-bold text-white tabular-nums leading-none">
                     {productionMode ? orders.length : customers.length}
                   </p>
-                </motion.button>
+                </button>
               </div>
               <div className="rounded-2xl bg-[#111111] border border-white/[0.07] p-4">
                 <p className="text-[12px] font-semibold text-white/50 mb-3">Revenue Trend</p>
@@ -1260,19 +1246,15 @@ export function PromoterLayout({
               </div>
               <div className="rounded-2xl border border-white/[0.07] bg-[#111111] divide-y divide-white/[0.05]">
                 {notifications.slice(0, 3).map((n, i) => (
-                  <motion.div
+                  <div
                     key={n.id}
-                    className="p-3.5 space-y-0.5"
-                    initial={{ opacity: 0, y: 24 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ type: "spring", damping: 28, stiffness: 260, delay: i * 0.055 }}
-                  >
+                    className="reveal p-3.5 space-y-0.5" style={{ "--reveal-i": Math.min(i, 4) } as React.CSSProperties}>
                     <div className="flex items-center justify-between gap-2 text-[12px]">
                       <span className="font-semibold text-[#F0F1F5] truncate">{n.title}</span>
                       <span className="text-[11px] text-[#676C7A] shrink-0">{n.timestamp}</span>
                     </div>
                     <p className="text-[12px] text-[#8C92A0] line-clamp-2">{n.message}</p>
-                  </motion.div>
+                  </div>
                 ))}
               </div>
             </section>

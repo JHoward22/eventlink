@@ -1,9 +1,20 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MobileHeader, MobileScreen } from "./MobileShell";
 
 describe("MobileScreen", () => {
+  // The header reacts once per animation frame; run frames right away so each scroll is checked.
+  beforeEach(() => {
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("slides the header away without changing its layout height and restores it after a clear upward scroll", () => {
     const { container } = render(
       <MobileScreen header={<MobileHeader title="Events" />}>

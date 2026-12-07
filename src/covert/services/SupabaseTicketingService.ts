@@ -876,9 +876,13 @@ export class SupabaseTicketingService implements TicketingService {
   }
 
   async bootstrap(): Promise<TicketingSnapshot> {
-    await this.assertSchema();
-    const events = await this.queryEvents();
-    const { data: sessionData } = await requireSupabase().auth.getSession();
+    // Independent first steps run together instead of one after another (the version check still
+    // blocks everything below, which may depend on it).
+    const [, events, { data: sessionData }] = await Promise.all([
+      this.assertSchema(),
+      this.queryEvents(),
+      requireSupabase().auth.getSession(),
+    ]);
     const staffSurface =
       window.location.pathname.startsWith("/app") || window.location.pathname.startsWith("/scan");
     const commerceSurface =
@@ -901,11 +905,17 @@ export class SupabaseTicketingService implements TicketingService {
           ? this.queryAccess()
           : Promise.resolve(NO_ACCESS),
       ]);
-    // Build customer event attendance history from orders
+    // Build customer event attendance history from orders: one pass to group orders by email, so
+    // thousands of fans and orders don't mean millions of comparisons at startup.
+    const ordersByEmail = new Map<string, typeof commerce.orders>();
+    for (const order of commerce.orders) {
+      if (!order.customerEmail) continue;
+      const list = ordersByEmail.get(order.customerEmail);
+      if (list) list.push(order);
+      else ordersByEmail.set(order.customerEmail, [order]);
+    }
     const enrichedCustomers = customers.map((customer) => {
-      const customerOrders = commerce.orders.filter(
-        (o) => o.customerEmail && o.customerEmail === customer.email,
-      );
+      const customerOrders = ordersByEmail.get(customer.email) ?? [];
       const history = customerOrders.map((o) => ({
         eventId: o.eventId,
         eventName: o.eventName,
@@ -917,13 +927,15 @@ export class SupabaseTicketingService implements TicketingService {
     });
 
     // Synthesize notifications from live data
-    const readIds: string[] = (() => {
-      try {
-        return JSON.parse(localStorage.getItem("covert-notif-read") || "[]");
-      } catch {
-        return [];
-      }
-    })();
+    const readIds = new Set<string>(
+      (() => {
+        try {
+          return JSON.parse(localStorage.getItem("covert-notif-read") || "[]");
+        } catch {
+          return [];
+        }
+      })(),
+    );
     const now = Date.now();
     const synthesizedNotifications: Notification[] = [
       ...commerce.orders
@@ -934,7 +946,7 @@ export class SupabaseTicketingService implements TicketingService {
           title: `New sale: ${o.eventName}`,
           message: `${o.customerName} · $${o.total.toFixed(2)}`,
           timestamp: o.createdAt,
-          isRead: readIds.includes(`order-${o.id}`),
+          isRead: readIds.has(`order-${o.id}`),
         })),
       ...cancellationRequests
         .filter((r) => r.status === "requested")
@@ -944,7 +956,7 @@ export class SupabaseTicketingService implements TicketingService {
           title: "Refund request",
           message: r.reason || "No reason given",
           timestamp: r.createdAt,
-          isRead: readIds.includes(`refund-${r.id}`),
+          isRead: readIds.has(`refund-${r.id}`),
         })),
       ...events
         .filter((e) => {
@@ -959,7 +971,7 @@ export class SupabaseTicketingService implements TicketingService {
             title: `Low inventory: ${e.name}`,
             message: `${capacity - e.ticketsSold} tickets remaining`,
             timestamp: new Date().toISOString(),
-            isRead: readIds.includes(`inv-${e.id}`),
+            isRead: readIds.has(`inv-${e.id}`),
           };
         }),
     ].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
