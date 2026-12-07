@@ -13,6 +13,8 @@ export const PromoterRailContext = createContext<RailNavContextValue | null>(nul
 
 export const MOBILE_HEADER_HEIGHT_CLASS = "h-[62px] md:h-[68px]";
 export const MOBILE_HEADER_FRAME_CLASS = `safe-top flex ${MOBILE_HEADER_HEIGHT_CLASS} shrink-0 items-center justify-between gap-3 px-3 sm:px-5 lg:px-6`;
+const HEADER_HIDE_SCROLL_THRESHOLD = 50;
+const HEADER_HIDE_MIN_SCROLL_RANGE = 120;
 
 export const hapticFeedback = (
   type: "light" | "medium" | "heavy" | "success" | "warning" | "error" = "light",
@@ -152,7 +154,10 @@ export function MobileScreen({
     if (!main) return;
     const onScroll = () => {
       const y = main.scrollTop;
-      if (y > lastScrollY.current && y > 50) {
+      const scrollRange = main.scrollHeight - main.clientHeight;
+      const canHideHeader = scrollRange >= HEADER_HIDE_MIN_SCROLL_RANGE;
+
+      if (canHideHeader && y > lastScrollY.current && y > HEADER_HIDE_SCROLL_THRESHOLD) {
         setHeaderHidden(true);
       } else {
         setHeaderHidden(false);

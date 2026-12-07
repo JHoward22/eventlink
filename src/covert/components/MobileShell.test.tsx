@@ -19,11 +19,39 @@ describe("MobileScreen", () => {
 
     if (!main) return;
 
+    Object.defineProperties(main, {
+      clientHeight: { configurable: true, value: 200 },
+      scrollHeight: { configurable: true, value: 600 },
+    });
+
     main.scrollTop = 80;
     fireEvent.scroll(main);
     expect(headerShell).toHaveClass("h-0");
 
     main.scrollTop = 60;
+    fireEvent.scroll(main);
+    expect(headerShell).toHaveClass("h-[62px]", "md:h-[68px]");
+  });
+
+  it("keeps the header visible when the page has too little scroll range", () => {
+    const { container } = render(
+      <MobileScreen header={<MobileHeader title="Settings" />}>
+        <section>Settings</section>
+      </MobileScreen>,
+    );
+
+    const main = container.querySelector("main");
+    const headerShell = screen.getByRole("banner").parentElement?.parentElement;
+
+    expect(main).not.toBeNull();
+    if (!main) return;
+
+    Object.defineProperties(main, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, value: 590 },
+    });
+
+    main.scrollTop = 80;
     fireEvent.scroll(main);
     expect(headerShell).toHaveClass("h-[62px]", "md:h-[68px]");
   });
