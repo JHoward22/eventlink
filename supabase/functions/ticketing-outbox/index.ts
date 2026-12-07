@@ -1,0 +1,415 @@
+import {
+  corsHeaders,
+  errorResponse,
+  json,
+  serviceClient,
+} from "../_shared/http.ts";
+import { publicPart, sha256, signCredential } from "../_shared/credentials.ts";
+import { escapeHtml, providerName, sendEmail, sendSms, textToHtml } from "../_shared/delivery.ts";
+import QRCode from "npm:qrcode@1.5.4";
+
+type Admin = ReturnType<typeof serviceClient>;
+type Recipient = {
+  id?: string;
+  fanId: string;
+  channel: "email" | "sms";
+  destination: string;
+  variables: Record<string, string>;
+};
+
+const publicAppUrl = () =>
+  (Deno.env.get("TICKETING_PUBLIC_APP_URL") || "").trim().replace(/\/$/, "");
+
+/** Fills {{merge_fields}} for one person. Unknown fields become empty, never the raw token. */
+export function renderTemplate(template: string, variables: Record<string, string>) {
+  return template.replace(/\{\{\s*([a-z_]+)\s*\}\}/gi, (_match, key: string) =>
+    String(variables[key.toLowerCase()] ?? ""),
+  );
+}
+
+function variablesFor(recipient: Recipient) {
+  const base = publicAppUrl();
+  return {
+    ...recipient.variables,
+    ticket_link: base ? `${base}/tickets` : "",
+    event_link: base && recipient.variables.event_slug ? `${base}/events/${recipient.variables.event_slug}` : "",
+  };
+}
+
+async function sendMessage(
+  recipient: Recipient,
+  subject: string,
+  template: string,
+  meta: Record<string, unknown>,
+) {
+  const variables = variablesFor(recipient);
+  const message = renderTemplate(template, variables);
+  if (recipient.channel === "sms") return await sendSms(recipient.destination, message, meta);
+  return await sendEmail({
+    to: recipient.destination,
+    subject: renderTemplate(subject, variables) || "An update from Covert Tickets",
+    text: message,
+    html: textToHtml(message),
+    relay: meta,
+  });
+}
+
+async function dispatchCampaign(admin: Admin, campaignId: string) {
+  const batch = await admin.rpc("ticketing_campaign_dispatch_batch", { p_campaign: campaignId });
+  if (batch.error) throw batch.error;
+  const campaign = batch.data.campaign;
+  if (!["queued", "sending"].includes(campaign.status)) return { delivered: 0, failed: 0 };
+  await admin.from("ticketing_campaigns").update({ status: "sending", updated_at: new Date().toISOString() }).eq("id", campaignId);
+  let delivered = 0;
+  let failed = 0;
+  for (const recipient of (batch.data.recipients || []) as Recipient[]) {
+    try {
+      const provider = await sendMessage(recipient, campaign.subject || "", campaign.message, {
+        campaignId,
+        eventId: campaign.eventId,
+      });
+      await admin.from("ticketing_delivery_attempts").insert({
+        organization_id: campaign.organizationId,
+        campaign_id: campaignId,
+        recipient_id: recipient.id,
+        fan_id: recipient.fanId,
+        channel: recipient.channel,
+        provider,
+        status: "accepted",
+      });
+      await admin.from("ticketing_campaign_recipients").update({ status: "sent", updated_at: new Date().toISOString() }).eq("id", recipient.id);
+      delivered += 1;
+    } catch (error) {
+      const message = error instanceof Error ? error.message.slice(0, 1000) : "Campaign delivery failed";
+      await admin.from("ticketing_delivery_attempts").insert({
+        organization_id: campaign.organizationId,
+        campaign_id: campaignId,
+        recipient_id: recipient.id,
+        fan_id: recipient.fanId,
+        channel: recipient.channel,
+        provider: "none",
+        status: "failed",
+        error_message: message,
+      });
+      await admin.from("ticketing_campaign_recipients").update({ status: "failed", updated_at: new Date().toISOString() }).eq("id", recipient.id);
+      failed += 1;
+    }
+  }
+  const totals = await admin.from("ticketing_campaign_recipients").select("status").eq("campaign_id", campaignId);
+  const rows = totals.data || [];
+  const sent = rows.filter((row) => row.status === "sent" || row.status === "delivered").length;
+  const failedTotal = rows.filter((row) => row.status === "failed").length;
+  await admin.from("ticketing_campaigns").update({
+    status: failedTotal > 0 && sent === 0 ? "failed" : "sent",
+    delivered_count: sent,
+    failed_count: failedTotal,
+    sent_at: new Date().toISOString(),
+    last_error: failedTotal > 0 ? `${failedTotal} of ${rows.length} deliveries failed` : null,
+    updated_at: new Date().toISOString(),
+  }).eq("id", campaignId);
+  return { delivered, failed };
+}
+
+/** Sends one automation run. People already sent on an earlier attempt are left out by the
+ * database, so a retry after a partial failure never messages anyone twice. */
+async function dispatchAutomation(admin: Admin, runId: string) {
+  const begin = await admin.rpc("ticketing_begin_automation_run", { p_run: runId });
+  if (begin.error) throw begin.error;
+  const run = begin.data;
+  if (run.status !== "processing") return { delivered: 0, failed: 0 };
+  let delivered = 0;
+  let failed = 0;
+  let lastError = "";
+  for (const recipient of (run.recipients || []) as Recipient[]) {
+    try {
+      const provider = await sendMessage(recipient, run.subject || "", run.template, {
+        automationRunId: runId,
+        trigger: run.triggerKind,
+        eventId: run.eventId,
+      });
+      await admin.from("ticketing_delivery_attempts").insert({
+        organization_id: run.organizationId,
+        automation_run_id: runId,
+        fan_id: recipient.fanId,
+        channel: recipient.channel,
+        provider,
+        status: "accepted",
+      });
+      delivered += 1;
+    } catch (error) {
+      lastError = error instanceof Error ? error.message.slice(0, 1000) : "Automation delivery failed";
+      await admin.from("ticketing_delivery_attempts").insert({
+        organization_id: run.organizationId,
+        automation_run_id: runId,
+        fan_id: recipient.fanId,
+        channel: recipient.channel,
+        provider: "none",
+        status: "failed",
+        error_message: lastError,
+      });
+      failed += 1;
+    }
+  }
+  const finish = await admin.rpc("ticketing_finish_automation_run", {
+    p_run: runId,
+    p_delivered: delivered,
+    p_failed: failed,
+    p_error: lastError || null,
+  });
+  if (finish.error) throw finish.error;
+  return { delivered, failed };
+}
+
+type Entitlement = { code: string; name: string; entitlement_kind: string };
+
+type Pass = {
+  id: string;
+  eventId: string;
+  attendeeName: string;
+  admissionNumber: number;
+  credential: string;
+  entitlements: { code: string; name: string; kind: string; quantity: number }[];
+};
+
+/** The tickets email: one scannable QR code per ticket, attached inline so it works offline. */
+async function orderEmail(
+  admin: Admin,
+  order: { email: string; orderId: string; eventId: string; buyerName: string; passes: Pass[] },
+) {
+  const { data: workspace } = await admin
+    .from("event_workspaces")
+    .select("data")
+    .eq("id", order.eventId)
+    .maybeSingle();
+  const details = (workspace?.data || {}) as Record<string, unknown>;
+  const eventName = String(details.name || "your event");
+  const venue = String(details.venue || details.venueName || "");
+  const when = String(details.date || details.startDate || "");
+  const link = publicAppUrl() ? `${publicAppUrl()}/tickets` : "";
+  const firstName = order.buyerName.split(" ")[0] || "there";
+  const attachments = await Promise.all(
+    order.passes.map(async (pass, index) => ({
+      filename: `ticket-${index + 1}.png`,
+      content: (await QRCode.toDataURL(pass.credential, { margin: 1, width: 360, errorCorrectionLevel: "M" })).split(",")[1]!,
+      contentId: `ticket-${index + 1}`,
+      contentType: "image/png",
+    })),
+  );
+  const lines = order.passes.map(
+    (pass, index) =>
+      `Ticket ${index + 1}: ${pass.attendeeName || order.buyerName} (#${pass.admissionNumber})` +
+      (pass.entitlements.length ? ` · ${pass.entitlements.map((e) => e.name).join(", ")}` : ""),
+  );
+  const text = [
+    `Hi ${firstName},`,
+    "",
+    `You're going to ${eventName}${venue ? ` at ${venue}` : ""}${when ? ` on ${when}` : ""}.`,
+    `Show the QR code${order.passes.length > 1 ? "s" : ""} attached to this email at the door.`,
+    "",
+    ...lines,
+    "",
+    link ? `Your tickets are also here: ${link}` : "",
+    `Order ${order.orderId}`,
+  ].join("\n");
+  const cards = order.passes
+    .map(
+      (pass, index) => `
+      <div style="border:1px solid #e5e5e5;border-radius:14px;padding:16px;margin:0 0 14px;text-align:center">
+        <p style="margin:0 0 4px;font-weight:700">${escapeHtml(pass.attendeeName || order.buyerName)}</p>
+        <p style="margin:0 0 12px;color:#666;font-size:13px">Ticket ${index + 1} · Admission #${pass.admissionNumber}${
+          pass.entitlements.length ? ` · ${escapeHtml(pass.entitlements.map((e) => e.name).join(", "))}` : ""
+        }</p>
+        <img src="cid:ticket-${index + 1}" width="220" height="220" alt="Ticket ${index + 1} QR code" style="display:block;margin:0 auto" />
+      </div>`,
+    )
+    .join("");
+  const html = `
+    <div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;max-width:520px;margin:0 auto;color:#111">
+      <h1 style="font-size:22px;margin:0 0 6px">You're going to ${escapeHtml(eventName)}</h1>
+      <p style="margin:0 0 18px;color:#555">${escapeHtml([venue, when].filter(Boolean).join(" · "))}</p>
+      <p style="margin:0 0 18px">Hi ${escapeHtml(firstName)}, show ${order.passes.length > 1 ? "these codes" : "this code"} at the door.</p>
+      ${cards}
+      ${link ? `<p style="margin:18px 0"><a href="${escapeHtml(link)}" style="background:#F5A524;color:#111;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:700">View my tickets</a></p>` : ""}
+      <p style="color:#999;font-size:12px">Order ${escapeHtml(order.orderId)}</p>
+    </div>`;
+  return {
+    to: order.email,
+    subject: `Your tickets for ${eventName}`,
+    text,
+    html,
+    attachments,
+    relay: {
+      template: "covert-ticket-delivery",
+      data: { orderId: order.orderId, eventId: order.eventId, passes: order.passes },
+    },
+  };
+}
+
+Deno.serve(async (request) => {
+  if (request.method === "OPTIONS")
+    return new Response("ok", { headers: corsHeaders });
+  try {
+    const token = request.headers.get("x-ticketing-dispatch-token");
+    if (!token || token !== Deno.env.get("TICKETING_OUTBOX_DISPATCH_TOKEN"))
+      throw new Error("Access denied");
+    const admin = serviceClient();
+    const jobs = await admin.rpc("ticketing_claim_outbox", { p_limit: 25 });
+    if (jobs.error) throw jobs.error;
+    let succeeded = 0;
+    let failed = 0;
+    for (const job of jobs.data || []) {
+      try {
+        if (job.job_kind === "campaign_dispatch" || job.job_kind === "automation_dispatch") {
+          const isCampaign = job.job_kind === "campaign_dispatch";
+          const id = String((isCampaign ? job.payload?.campaignId : job.payload?.automationRunId) || "");
+          if (!id) throw new Error(`${job.job_kind} job is missing its id`);
+          const result = isCampaign ? await dispatchCampaign(admin, id) : await dispatchAutomation(admin, id);
+          if (result.failed > 0) throw new Error(`${result.failed} deliveries failed; retrying`);
+          await admin.from("ticketing_outbox_jobs").update({
+            status: "succeeded", locked_at: null, last_error: null, updated_at: new Date().toISOString(),
+          }).eq("id", job.id);
+          succeeded += 1;
+          continue;
+        }
+        if (job.job_kind !== "deliver_order" || !job.order_id)
+          throw new Error(`Unsupported outbox job ${job.job_kind}`);
+        if (providerName("email") === "none") throw new Error("Email delivery is not configured");
+        const privateJwk = JSON.parse(Deno.env.get("TICKETING_CREDENTIAL_PRIVATE_JWK") || "") as JsonWebKey;
+        const keyId = Deno.env.get("TICKETING_CREDENTIAL_KEY_ID") || "";
+        if (!keyId || !privateJwk.d) throw new Error("Ticket credential signing is not configured");
+        await admin.from("ticketing_credential_keys").upsert({
+          id: keyId, public_jwk: publicPart(privateJwk), algorithm: "ES256", status: "active",
+        });
+        const [orderResponse, ticketsResponse] = await Promise.all([
+          admin
+            .from("ticketing_orders")
+            .select("id,event_id,purchaser_snapshot,created_at")
+            .eq("id", job.order_id)
+            .single(),
+          admin
+            .from("ticketing_tickets")
+            .select(
+              "id,event_id,attendee_name,admission_number,status,credential_payload,ticketing_order_items(ticketing_products(ticketing_product_entitlements(quantity,ticketing_entitlements(code,name,entitlement_kind))))",
+            )
+            .eq("order_id", job.order_id),
+        ]);
+        if (orderResponse.error) throw orderResponse.error;
+        if (ticketsResponse.error) throw ticketsResponse.error;
+        const now = Math.floor(Date.now() / 1000);
+        const passes: Pass[] = [];
+        for (const ticket of ticketsResponse.data || []) {
+          let credential = ticket.credential_payload as string | null;
+          if (!credential) {
+            const nonce = crypto.randomUUID();
+            const proposed = await signCredential(
+              {
+                v: 1,
+                kid: keyId,
+                eventId: ticket.event_id,
+                ticketId: ticket.id,
+                nonce,
+                iat: now,
+                exp: now + 60 * 60 * 24 * 180,
+              },
+              privateJwk,
+            );
+            const update = await admin
+              .from("ticketing_tickets")
+              .update({
+                credential_nonce_hash: await sha256(nonce),
+                credential_payload: proposed,
+              })
+              .eq("id", ticket.id)
+              .is("credential_payload", null)
+              .select("credential_payload")
+              .maybeSingle();
+            if (update.error) throw update.error;
+            if (update.data?.credential_payload)
+              credential = update.data.credential_payload;
+            else {
+              const raced = await admin
+                .from("ticketing_tickets")
+                .select("credential_payload")
+                .eq("id", ticket.id)
+                .single();
+              if (raced.error || !raced.data.credential_payload)
+                throw raced.error || new Error("Credential issuance failed");
+              credential = raced.data.credential_payload;
+            }
+          }
+          // A to-one embed is an object at runtime; the untyped client calls it an array.
+          const one = <T,>(value: T | T[] | null | undefined) =>
+            Array.isArray(value) ? value[0] : value;
+          const links =
+            one(one(ticket.ticketing_order_items)?.ticketing_products)
+              ?.ticketing_product_entitlements || [];
+          const entitlements = (links as {
+            quantity: number;
+            ticketing_entitlements: Entitlement | Entitlement[];
+          }[]).map((link) => {
+            const entitlement = one(link.ticketing_entitlements)!;
+            return {
+              code: entitlement.code,
+              name: entitlement.name,
+              kind: entitlement.entitlement_kind,
+              quantity: link.quantity,
+            };
+          }
+          );
+          passes.push({
+            id: ticket.id,
+            eventId: ticket.event_id,
+            attendeeName: ticket.attendee_name,
+            admissionNumber: ticket.admission_number,
+            credential: credential!,
+            entitlements,
+          });
+        }
+        const email = String(
+          orderResponse.data.purchaser_snapshot?.email || "",
+        );
+        if (!email.includes("@"))
+          throw new Error("Order has no deliverable email");
+        await sendEmail(
+          await orderEmail(admin, {
+            email,
+            orderId: job.order_id,
+            eventId: orderResponse.data.event_id,
+            buyerName: String(orderResponse.data.purchaser_snapshot?.name || ""),
+            passes,
+          }),
+        );
+        await admin
+          .from("ticketing_outbox_jobs")
+          .update({
+            status: "succeeded",
+            locked_at: null,
+            last_error: null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", job.id);
+        succeeded += 1;
+      } catch (error) {
+        const message =
+          error instanceof Error
+            ? error.message.slice(0, 1000)
+            : "Delivery failed";
+        await admin
+          .from("ticketing_outbox_jobs")
+          .update({
+            status: "failed",
+            locked_at: null,
+            last_error: message,
+            available_at: new Date(Date.now() + 5 * 60 * 1000).toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", job.id);
+        failed += 1;
+      }
+    }
+    await admin.rpc("ticketing_refresh_operational_alerts");
+    return json({ claimed: (jobs.data || []).length, succeeded, failed });
+  } catch (error) {
+    return errorResponse(error);
+  }
+});

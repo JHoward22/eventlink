@@ -30,3 +30,7 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Supabase CLI local state (contains account details)
+supabase/.temp/
+supabase/.branches/

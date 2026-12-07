@@ -11,6 +11,13 @@ import {
   type VipInquiryInput,
 } from "../domain/contracts";
 import type {
+  AudienceDefinition,
+  AudiencePreview,
+  FinanceOverview,
+  FinanceSummary,
+  PlatformFeeSettings,
+  PlatformOverview,
+  RefundOrderInput,
   AutomationRule,
   Campaign,
   CancellationRequest,
@@ -27,6 +34,7 @@ import type {
 } from "../types";
 import type {
   CheckoutResult,
+  FinanceRange,
   ScanOutcome,
   TicketingService,
   TicketingSnapshot,
@@ -37,8 +45,14 @@ import {
   crmRowSchema,
   eventCatalogRowSchema,
   eventSummaryRowSchema,
+  financeOverviewSchema,
+  financeSummarySchema,
   freeOrderResultSchema,
   operationalStatusRowSchema,
+  paidCheckoutStatusSchema,
+  platformOverviewSchema,
+  providerCheckoutSchema,
+  refundResultSchema,
   poolRowSchema,
   productRowSchema,
   releaseRowSchema,
@@ -58,17 +72,23 @@ import {
   signScannerRequest,
 } from "./offlineScanner";
 
-const EXPECTED_SCHEMA_VERSION = 3;
+/** Oldest database this build can run against. Newer features switch on when the database has them. */
+const MIN_SCHEMA_VERSION = 3;
+/** Messaging fixes (audiences, automations that fire, system messages). */
+const MESSAGING_SCHEMA_VERSION = 5;
+/** Stripe payments, refunds, Finances and the platform console. */
+const PAYMENTS_SCHEMA_VERSION = 6;
 
 const emptySnapshot = (): TicketingSnapshot => ({
-  version: EXPECTED_SCHEMA_VERSION,
+  version: MIN_SCHEMA_VERSION,
+  schemaVersion: MIN_SCHEMA_VERSION,
+  access: { finance: false, platformAdmin: false },
   events: [],
   customers: [],
   tickets: [],
   orders: [],
   campaigns: [],
   automations: [],
-  payouts: [],
   crew: [],
   notifications: [],
   auditEvents: [],
@@ -86,7 +106,6 @@ const emptySnapshot = (): TicketingSnapshot => ({
     sms: "mock",
     offline: typeof navigator !== "undefined" && !navigator.onLine,
   },
-  availableBalance: 0,
 });
 
 const eventCategory = (value: string | null): Event["category"] => {
@@ -97,13 +116,48 @@ const eventCategory = (value: string | null): Event["category"] => {
   return "4th Rope Wrestling";
 };
 
+const toPayoutRecord = (row: {
+  id: string;
+  amount_minor: number;
+  currency: string;
+  method: "standard" | "instant";
+  status: "pending" | "in_transit" | "paid" | "failed" | "canceled";
+  arrival_date?: string | null;
+  failure_message?: string | null;
+  created_at: string;
+}) => ({
+  id: row.id,
+  amount: row.amount_minor / 100,
+  currency: row.currency,
+  method: row.method,
+  status: row.status,
+  createdAt: row.created_at,
+  ...(row.arrival_date ? { arrivalDate: row.arrival_date } : {}),
+  ...(row.failure_message ? { failureMessage: row.failure_message } : {}),
+});
+
 const unavailable = (feature: string): never => {
   throw new Error(`${feature} is disabled in the first production phase.`);
 };
 
+/** Edge functions answer errors as JSON { error }; surface that text instead of "non-2xx status code". */
+async function edgeError(error: unknown): Promise<Error> {
+  const context = (error as { context?: Response }).context;
+  if (context && typeof context.json === "function") {
+    const payload = await context
+      .clone()
+      .json()
+      .catch(() => null);
+    if (payload && typeof payload.error === "string") return new Error(payload.error);
+  }
+  // Database errors and anything else keep their original shape and message.
+  return error as Error;
+}
+
 export class SupabaseTicketingService implements TicketingService {
   readonly mode = "supabase" as const;
   private snapshot = emptySnapshot();
+  private schemaVersion = MIN_SCHEMA_VERSION;
 
   static create(): TicketingService {
     requireSupabase();
@@ -114,11 +168,47 @@ export class SupabaseTicketingService implements TicketingService {
     const { data, error } = await requireSupabase().rpc("get_ticketing_schema_version");
     if (error) throw error;
     const version = schemaVersionSchema.parse(data);
-    if (version !== EXPECTED_SCHEMA_VERSION) {
+    if (version < MIN_SCHEMA_VERSION) {
       throw new Error(
-        `Incompatible ticketing schema. Expected ${EXPECTED_SCHEMA_VERSION}, received ${version}.`,
+        `Incompatible ticketing schema. Expected at least ${MIN_SCHEMA_VERSION}, received ${version}.`,
       );
     }
+    this.schemaVersion = version;
+  }
+
+  /** Stops a feature cleanly when the shared database hasn't been upgraded for it yet. */
+  private requireSchema(min: number, feature: string) {
+    if (this.schemaVersion < min) {
+      throw new Error(
+        `${feature} needs the latest database update. Apply the Covert OS ticketing migrations first.`,
+      );
+    }
+  }
+
+  private async invoke<T>(fn: string, body: Record<string, unknown>, schema: z.ZodType<T>): Promise<T> {
+    const response = await requireSupabase().functions.invoke(fn, { body });
+    if (response.error) throw await edgeError(response.error);
+    return schema.parse(response.data);
+  }
+
+  private async rpc<T>(fn: string, args: Record<string, unknown>, schema: z.ZodType<T>): Promise<T> {
+    const client = requireSupabase();
+    const call = client.rpc.bind(client) as unknown as (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { data, error } = await call(fn, args);
+    if (error) throw new Error(error.message);
+    return schema.parse(data);
+  }
+
+  private async queryAccess(): Promise<TicketingSnapshot["access"]> {
+    if (this.schemaVersion < PAYMENTS_SCHEMA_VERSION) return { finance: false, platformAdmin: false };
+    const [finance, platformAdmin] = await Promise.all([
+      this.rpc("ticketing_finance_org", {}, z.string().nullable()).catch(() => null),
+      this.rpc("ticketing_is_platform_admin", {}, z.boolean()).catch(() => false),
+    ]);
+    return { finance: Boolean(finance), platformAdmin };
   }
 
   /** Paginated event-domain query. This intentionally does not load fans, commerce or door data. */
@@ -138,7 +228,7 @@ export class SupabaseTicketingService implements TicketingService {
         .select("*")
         .order("event_date", { ascending: true })
         .range(page * pageSize, page * pageSize + pageSize - 1);
-      if (response.error) throw response.error;
+      if (response.error) throw await edgeError(response.error);
       rows = response.data || [];
     } else {
       const rpc = client.rpc.bind(client) as unknown as (
@@ -149,8 +239,8 @@ export class SupabaseTicketingService implements TicketingService {
         rpc("ticketing_public_catalog", { p_slug: null }),
         rpc("ticketing_public_archive", { p_slug: null }),
       ]);
-      if (liveResponse.error) throw liveResponse.error;
-      if (archiveResponse.error) throw archiveResponse.error;
+      if (liveResponse.error) throw await edgeError(liveResponse.error);
+      if (archiveResponse.error) throw await edgeError(archiveResponse.error);
       const live = liveResponse.data || [];
       const liveIds = new Set(
         live.map((row) => String((row as Record<string, unknown>).event_id || "")),
@@ -219,13 +309,13 @@ export class SupabaseTicketingService implements TicketingService {
           .select("product_id,label,party_size,status")
           .in("event_id", ids),
       ]);
-      if (summaryResponse.error) throw summaryResponse.error;
-      if (productResponse.error) throw productResponse.error;
-      if (poolResponse.error) throw poolResponse.error;
-      if (policyResponse.error) throw policyResponse.error;
-      if (releaseResponse.error) throw releaseResponse.error;
-      if (promoResponse.error) throw promoResponse.error;
-      if (unitResponse.error) throw unitResponse.error;
+      if (summaryResponse.error) throw await edgeError(summaryResponse.error);
+      if (productResponse.error) throw await edgeError(productResponse.error);
+      if (poolResponse.error) throw await edgeError(poolResponse.error);
+      if (policyResponse.error) throw await edgeError(policyResponse.error);
+      if (releaseResponse.error) throw await edgeError(releaseResponse.error);
+      if (promoResponse.error) throw await edgeError(promoResponse.error);
+      if (unitResponse.error) throw await edgeError(unitResponse.error);
       z.array(eventSummaryRowSchema)
         .parse(summaryResponse.data || [])
         .forEach((row) => summaries.set(row.event_id, row));
@@ -402,15 +492,14 @@ export class SupabaseTicketingService implements TicketingService {
       .from("ticketing_orders")
       .select(
         `
-      id,event_id,status,payment_status,currency,subtotal_minor,discount_minor,fee_minor,tax_minor,total_minor,
-      purchaser_snapshot,channel,created_at,
+      *,
       ticketing_order_items(id,product_id,product_snapshot,quantity,unit_price_minor,line_total_minor),
       ticketing_tickets(id,order_item_id,event_id,status,admission_number,attendee_name,issued_at)
     `,
       )
       .order("created_at", { ascending: false })
       .range(page * pageSize, page * pageSize + pageSize - 1);
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     const rowSchema = z.object({
       id: z.string(),
       event_id: z.string(),
@@ -422,6 +511,8 @@ export class SupabaseTicketingService implements TicketingService {
       fee_minor: z.coerce.number(),
       tax_minor: z.coerce.number(),
       total_minor: z.coerce.number(),
+      refunded_minor: z.coerce.number().optional().default(0),
+      fee_refunded_minor: z.coerce.number().optional().default(0),
       purchaser_snapshot: z.record(z.string(), z.unknown()),
       channel: z.string(),
       created_at: z.string(),
@@ -457,7 +548,7 @@ export class SupabaseTicketingService implements TicketingService {
         .in("ticket_id", ticketIds)
         .in("result", ["accepted", "reversed"])
         .order("occurred_at", { ascending: false });
-      if (scans.error) throw scans.error;
+      if (scans.error) throw await edgeError(scans.error);
       z.array(z.object({ ticket_id: z.string(), result: z.string(), occurred_at: z.string() }))
         .parse(scans.data || [])
         .forEach((scan) => {
@@ -511,22 +602,18 @@ export class SupabaseTicketingService implements TicketingService {
           syncStatus: "confirmed",
         });
       });
-      const paymentStatus: Order["paymentStatus"] =
-        row.payment_status === "paid"
-          ? "paid"
-          : row.payment_status === "free"
-            ? "free"
-            : row.payment_status === "refunded"
-              ? "refunded"
-              : row.payment_status === "failed"
-                ? "failed"
-                : "pending";
+      const knownPayment = ["paid", "free", "refunded", "failed", "partially_refunded", "disputed"];
+      const paymentStatus: Order["paymentStatus"] = knownPayment.includes(row.payment_status)
+        ? (row.payment_status as Order["paymentStatus"])
+        : "pending";
       const status: Order["status"] =
         row.status === "refunded"
           ? "refunded"
           : row.status === "cancelled"
             ? "cancelled"
-            : "confirmed";
+            : row.status === "partially_refunded"
+              ? "partially_refunded"
+              : "confirmed";
       const channel: Order["channel"] =
         row.channel === "comp" ? "comp" : row.channel === "door" ? "door" : "online";
       return {
@@ -544,6 +631,8 @@ export class SupabaseTicketingService implements TicketingService {
         discount: row.discount_minor / 100,
         serviceFee: (row.fee_minor + row.tax_minor) / 100,
         total: row.total_minor / 100,
+        refundedAmount: row.refunded_minor / 100,
+        feeRefunded: row.fee_refunded_minor / 100,
         createdAt: row.created_at,
         lineItems: row.ticketing_order_items.map((item) => ({
           id: item.id,
@@ -564,7 +653,7 @@ export class SupabaseTicketingService implements TicketingService {
       .from("ticketing_scanner_devices")
       .select("id,user_id,name,status,last_seen_at,revoked_at,created_at")
       .order("created_at", { ascending: false });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     return z
       .array(
         z.object({
@@ -594,7 +683,7 @@ export class SupabaseTicketingService implements TicketingService {
       .from("ticketing_event_assignments")
       .select("event_id,user_id,valid_from,valid_until")
       .eq("assignment_role", "scanner");
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     return z
       .array(
         z.object({
@@ -619,7 +708,7 @@ export class SupabaseTicketingService implements TicketingService {
       p_limit: 100,
       p_offset: page * 100,
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     return z.array(crmRowSchema).parse(response.data || []).map((row) => ({
       id: row.fan_id,
       version: row.profile_version,
@@ -649,7 +738,7 @@ export class SupabaseTicketingService implements TicketingService {
   async queryCampaigns(): Promise<Campaign[]> {
     const response = await requireSupabase().from("ticketing_campaigns").select("*")
       .order("created_at", { ascending: false }).limit(100);
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     return z.array(campaignRowSchema).parse(response.data || []).map((row) => ({
       id: row.id,
       name: row.name,
@@ -677,7 +766,7 @@ export class SupabaseTicketingService implements TicketingService {
   async queryAutomations(): Promise<AutomationRule[]> {
     const response = await requireSupabase().from("ticketing_automation_rules").select("*")
       .order("created_at", { ascending: false }).limit(100);
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     const triggerLabels: Record<AutomationRule["triggerKind"], string> = {
       order_confirmed: "Immediately on ticket purchase",
       event_published: "When a Covert Ops event switches to Live",
@@ -701,22 +790,23 @@ export class SupabaseTicketingService implements TicketingService {
           : `${Math.abs(Math.round(row.delay_seconds / 3600))}h ${row.delay_seconds < 0 ? "before" : "after"}`,
       channel: row.channel,
       enabled: row.enabled,
-      sentCount: 0,
+      sentCount: row.sent_count ?? 0,
       template: row.template,
       subject: row.subject || undefined,
       eventId: row.event_id || undefined,
       conditions: row.conditions,
       version: row.version,
+      ...(row.system_key ? { systemKey: row.system_key } : {}),
     }));
   }
 
   async queryRefunds(): Promise<RefundRecord[]> {
-    const response = await requireSupabase().rpc("ticketing_query_refunds", {
-      p_event: null,
-      p_limit: 100,
-      p_offset: 0,
-    });
-    if (response.error) throw response.error;
+    const history = this.schemaVersion >= PAYMENTS_SCHEMA_VERSION;
+    const response = await requireSupabase().rpc(
+      history ? "ticketing_query_refund_history" : "ticketing_query_refunds",
+      { p_event: null, p_limit: 200, p_offset: 0 },
+    );
+    if (response.error) throw await edgeError(response.error);
     return z.array(refundRowSchema).parse(response.data || []).map((row) => ({
       id: row.refund_id,
       orderId: row.order_id,
@@ -730,6 +820,10 @@ export class SupabaseTicketingService implements TicketingService {
       orderRefunded: row.order_refunded_minor / 100,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+      ...(row.fee_refund_minor != null ? { feeRefund: row.fee_refund_minor / 100 } : {}),
+      ...(row.ticket_count != null ? { ticketCount: row.ticket_count } : {}),
+      ...(row.failure_message ? { failureMessage: row.failure_message } : {}),
+      ...(row.requested_by_name ? { requestedBy: row.requested_by_name } : {}),
     }));
   }
 
@@ -742,7 +836,7 @@ export class SupabaseTicketingService implements TicketingService {
     const commerceSurface =
       Boolean(sessionData.session) && !window.location.pathname.startsWith("/scan");
     const [commerce, scannerDevices, scannerAssignments, operationalStatus, cancellationRequests,
-      customers, campaigns, automations, refunds] =
+      customers, campaigns, automations, refunds, access] =
       await Promise.all([
         commerceSurface ? this.queryOrders(events) : Promise.resolve({ orders: [], tickets: [] }),
         sessionData.session && staffSurface ? this.queryScannerDevices() : Promise.resolve([]),
@@ -755,6 +849,9 @@ export class SupabaseTicketingService implements TicketingService {
         sessionData.session && staffSurface ? this.queryCampaigns().catch(() => []) : Promise.resolve([]),
         sessionData.session && staffSurface ? this.queryAutomations().catch(() => []) : Promise.resolve([]),
         sessionData.session && staffSurface ? this.queryRefunds().catch(() => []) : Promise.resolve([]),
+        sessionData.session && staffSurface
+          ? this.queryAccess()
+          : Promise.resolve({ finance: false, platformAdmin: false }),
       ]);
     // Build customer event attendance history from orders
     const enrichedCustomers = customers.map((customer) => {
@@ -831,6 +928,8 @@ export class SupabaseTicketingService implements TicketingService {
       campaigns,
       automations,
       refunds,
+      access,
+      schemaVersion: this.schemaVersion,
       notifications: synthesizedNotifications,
     };
     return this.snapshot;
@@ -867,7 +966,7 @@ export class SupabaseTicketingService implements TicketingService {
     const response = await client.functions.invoke("ticketing-retrieve", {
       body: { token, claim: Boolean(sessionData.session) },
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     const payload = retrievedOrderSchema.parse(response.data);
     if (sessionData.session) {
       const commerce = await this.queryOrders(this.snapshot.events);
@@ -943,7 +1042,7 @@ export class SupabaseTicketingService implements TicketingService {
       p_reason: input.reason.trim(),
       p_idempotency_key: `cancel-${crypto.randomUUID()}`,
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     const result = z
       .object({ requestId: z.string().uuid(), status: z.string() })
       .parse(response.data);
@@ -956,7 +1055,7 @@ export class SupabaseTicketingService implements TicketingService {
       p_approve: input.approve,
       p_note: input.note || "",
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     z.object({
       requestId: z.string().uuid(),
       status: z.string(),
@@ -974,7 +1073,7 @@ export class SupabaseTicketingService implements TicketingService {
 
   async queryOperationalStatus(): Promise<OperationalStatus[]> {
     const response = await requireSupabase().rpc("ticketing_operational_status", { p_event: null });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     return z
       .array(operationalStatusRowSchema)
       .parse(response.data || [])
@@ -997,7 +1096,7 @@ export class SupabaseTicketingService implements TicketingService {
       .select("id,order_id,event_id,reason,status,created_at")
       .order("created_at", { ascending: false })
       .limit(100);
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     return z
       .array(
         z.object({
@@ -1020,23 +1119,6 @@ export class SupabaseTicketingService implements TicketingService {
       }));
   }
 
-  async requestRefund(input: { orderId: string; amount: number; reason: string }) {
-    const response = await requireSupabase().functions.invoke("ticketing-refund", {
-      body: {
-        action: "request",
-        orderId: input.orderId,
-        amountMinor: Math.round(input.amount * 100),
-        reason: input.reason.trim(),
-        idempotencyKey: `refund-${crypto.randomUUID()}`,
-      },
-    });
-    if (response.error) throw response.error;
-    const result = z
-      .object({ refundId: z.string().uuid(), status: z.string() })
-      .parse(response.data);
-    this.snapshot = { ...this.snapshot, refunds: await this.queryRefunds() };
-    return { snapshot: this.snapshot, refundId: result.refundId };
-  }
 
   async resetDemo() {
     return unavailable("Demo reset");
@@ -1049,7 +1131,7 @@ export class SupabaseTicketingService implements TicketingService {
     const response = await requireSupabase().functions.invoke("ticketing-manage-event", {
       body: { action: "update", event },
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, events: await this.queryEvents() };
     return this.snapshot;
   }
@@ -1060,7 +1142,7 @@ export class SupabaseTicketingService implements TicketingService {
     const response = await requireSupabase().functions.invoke("ticketing-checkout", {
       body: { action: "unlock", publicSlug: event.publicSlug, accessCode: accessCode.trim() },
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     const row = z
       .array(
         z.object({ event_id: z.string(), products: z.array(z.record(z.string(), z.unknown())) }),
@@ -1126,10 +1208,11 @@ export class SupabaseTicketingService implements TicketingService {
     const event = this.snapshot.events.find((item) => item.id === input.eventId);
     const tier = event?.tiers.find((item) => item.id === input.tierId);
     if (!event || !tier) throw new Error("The selected ticket product is no longer available.");
-    if (tier.price > 0)
-      throw new Error(
-        "Paid checkout is disabled until a payment provider is selected and approved.",
-      );
+    if (tier.price > 0) {
+      if (this.schemaVersion < PAYMENTS_SCHEMA_VERSION)
+        throw new Error("Paid checkout is not available for this event yet.");
+      return this.startPaidCheckout(input, event, tier);
+    }
 
     const client = requireSupabase();
     const mutationId = crypto.randomUUID();
@@ -1144,7 +1227,7 @@ export class SupabaseTicketingService implements TicketingService {
         promoCode: input.promoCode,
       },
     });
-    if (reserve.error) throw reserve.error;
+    if (reserve.error) throw await edgeError(reserve.error);
     const hold = reserveResultSchema.parse(reserve.data);
     const finalize = await client.functions.invoke("ticketing-checkout", {
       body: {
@@ -1154,12 +1237,12 @@ export class SupabaseTicketingService implements TicketingService {
         idempotencyKey: `order-${mutationId}`,
       },
     });
-    if (finalize.error) throw finalize.error;
+    if (finalize.error) throw await edgeError(finalize.error);
     const confirmed = freeOrderResultSchema.parse(finalize.data);
     const retrieval = await client.functions.invoke("ticketing-retrieve", {
       body: { token: confirmed.retrievalToken },
     });
-    if (retrieval.error) throw retrieval.error;
+    if (retrieval.error) throw await edgeError(retrieval.error);
     const payload = retrievedOrderSchema.parse(retrieval.data);
 
     const tickets: TicketRecord[] = payload.tickets.map((ticket) => ({
@@ -1225,12 +1308,362 @@ export class SupabaseTicketingService implements TicketingService {
     return { snapshot: this.snapshot, tickets, order };
   }
 
+  /** Reserve, then hand the buyer to Stripe Checkout. The order is created by the verified webhook. */
+  private async startPaidCheckout(
+    input: CheckoutInput,
+    event: Event,
+    tier: Event["tiers"][number],
+  ): Promise<CheckoutResult> {
+    const client = requireSupabase();
+    const mutationId = crypto.randomUUID();
+    const reserve = await client.functions.invoke("ticketing-checkout", {
+      body: {
+        action: "reserve",
+        eventId: input.eventId,
+        items: [{ productId: input.tierId, quantity: input.quantity }],
+        idempotencyKey: `hold-${mutationId}`,
+        holdMinutes: 12,
+        accessCode: input.accessCode || tier.accessCode,
+        promoCode: input.promoCode,
+      },
+    });
+    if (reserve.error) throw await edgeError(reserve.error);
+    const hold = reserveResultSchema.parse(reserve.data);
+    if (hold.totalMinor <= 0) {
+      throw new Error("This order came to $0 after discounts. Refresh and try again.");
+    }
+    const orderKey = `order-${mutationId}`;
+    const session = await this.invoke(
+      "ticketing-checkout",
+      {
+        action: "create-provider-checkout",
+        holdId: hold.holdId,
+        customer: { ...input.customerInfo, marketingConsent: input.marketingConsent },
+        idempotencyKey: orderKey,
+        returnUrl: `${window.location.origin}/tickets`,
+        cancelUrl: `${window.location.origin}/events/${encodeURIComponent(event.id)}`,
+      },
+      providerCheckoutSchema,
+    );
+    try {
+      // The return page proves it started this checkout with the key, so keep it for this tab only.
+      sessionStorage.setItem(`covert-checkout:${session.sessionId}`, orderKey);
+    } catch {
+      // Without storage the buyer still gets their tickets by email.
+    }
+    return { snapshot: this.snapshot, tickets: [], order: undefined as unknown as Order, redirectUrl: session.redirectUrl };
+  }
+
+  async confirmPaidCheckout(sessionId: string) {
+    let key: string | null = null;
+    try {
+      key = sessionStorage.getItem(`covert-checkout:${sessionId}`);
+    } catch {
+      key = null;
+    }
+    if (!key) throw new Error("Payment received. Your tickets are on the way by email.");
+    const status = await this.invoke(
+      "ticketing-checkout",
+      { action: "checkout-status", sessionId, idempotencyKey: key },
+      paidCheckoutStatusSchema,
+    );
+    if (status.status === "confirmed" && status.retrievalToken) {
+      const snapshot = await this.claimOrder(status.retrievalToken);
+      try {
+        sessionStorage.removeItem(`covert-checkout:${sessionId}`);
+      } catch {
+        // ignore
+      }
+      return { status: "confirmed" as const, snapshot };
+    }
+    return { status: status.status === "expired" ? ("expired" as const) : ("pending" as const), snapshot: this.snapshot };
+  }
+
+  async getFeeConfig(eventId: string) {
+    if (this.schemaVersion < PAYMENTS_SCHEMA_VERSION) return { bps: 0, fixed: 0, paidCheckout: false };
+    const data = await this.rpc(
+      "ticketing_public_fee_config",
+      { p_event: eventId },
+      z
+        .object({
+          bps: z.coerce.number(),
+          fixedMinor: z.coerce.number(),
+          capMinor: z.coerce.number().nullable(),
+          paidCheckout: z.boolean(),
+        })
+        .nullable(),
+    );
+    if (!data) return { bps: 0, fixed: 0, paidCheckout: false };
+    return {
+      bps: data.bps,
+      fixed: data.fixedMinor / 100,
+      ...(data.capMinor != null ? { cap: data.capMinor / 100 } : {}),
+      paidCheckout: data.paidCheckout,
+    };
+  }
+
+  async previewAudience(definition: AudienceDefinition, channel: "sms" | "email" | "both"): Promise<AudiencePreview> {
+    if (this.schemaVersion < MESSAGING_SCHEMA_VERSION) {
+      // Older databases ignore the audience and send to every subscriber; say so honestly.
+      const reachable = this.snapshot.customers.filter((c) =>
+        channel === "sms" ? c.smsOptIn : channel === "email" ? c.emailOptIn : c.smsOptIn || c.emailOptIn,
+      ).length;
+      return { email: reachable, sms: reachable, unique: reachable, matched: this.snapshot.customers.length };
+    }
+    return this.rpc(
+      "ticketing_preview_audience",
+      { p_definition: definition, p_channel: channel },
+      z.object({
+        email: z.coerce.number(),
+        sms: z.coerce.number(),
+        unique: z.coerce.number(),
+        matched: z.coerce.number(),
+      }),
+    );
+  }
+
+  async refundOrder(input: RefundOrderInput) {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Refunds");
+    const result = await this.invoke(
+      "ticketing-refund",
+      {
+        action: "refund",
+        orderId: input.orderId,
+        ...(input.amount != null ? { amountMinor: Math.round(input.amount * 100) } : {}),
+        ticketIds: input.ticketIds || [],
+        refundFees: input.refundFees,
+        reason: input.reason.trim(),
+        requestId: input.requestId,
+        idempotencyKey: `refund-${crypto.randomUUID()}`,
+      },
+      refundResultSchema,
+    );
+    await this.reloadCommerce();
+    return { snapshot: this.snapshot, refundId: result.refundId, status: result.status };
+  }
+
+  private async reloadCommerce() {
+    const [commerce, refunds, cancellationRequests] = await Promise.all([
+      this.queryOrders(this.snapshot.events),
+      this.queryRefunds(),
+      this.queryCancellationRequests(),
+    ]);
+    this.snapshot = { ...this.snapshot, ...commerce, refunds, cancellationRequests };
+  }
+
+  private toFinanceOverview(data: z.infer<typeof financeOverviewSchema>): FinanceOverview {
+    return {
+      stripeMode: data.stripeMode,
+      configured: data.configured,
+      account: {
+        status: data.account.status,
+        stripeAccount: data.account.stripeAccount || undefined,
+        chargesEnabled: data.account.chargesEnabled,
+        payoutsEnabled: data.account.payoutsEnabled,
+        detailsSubmitted: data.account.detailsSubmitted,
+        requirementsDue: data.account.requirementsDue,
+        disabledReason: data.account.disabledReason || undefined,
+        bankName: data.account.bankName || undefined,
+        bankLast4: data.account.bankLast4 || undefined,
+        instantEligible: data.account.instantEligible,
+        currency: data.account.currency,
+      },
+      balance: {
+        available: data.balance.availableMinor / 100,
+        pending: data.balance.pendingMinor / 100,
+        instantAvailable: data.balance.instantAvailableMinor / 100,
+        currency: data.balance.currency,
+      },
+      payouts: data.payouts.map(toPayoutRecord),
+      fee: {
+        bps: data.fee.bps,
+        fixed: data.fee.fixedMinor / 100,
+        ...(data.fee.capMinor != null ? { cap: data.fee.capMinor / 100 } : {}),
+      },
+    };
+  }
+
+  async getFinanceOverview(): Promise<FinanceOverview> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Finances");
+    return this.toFinanceOverview(
+      await this.invoke("ticketing-finance", { action: "overview" }, financeOverviewSchema),
+    );
+  }
+
+  async getFinanceSummary(range: FinanceRange): Promise<FinanceSummary> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Finances");
+    const data = await this.rpc(
+      "ticketing_finance_summary",
+      { p_from: range.from || null, p_to: range.to || null, p_event: range.eventId || null },
+      financeSummarySchema,
+    );
+    const names = new Map(this.snapshot.events.map((e) => [e.id, e.name]));
+    return {
+      gross: data.grossMinor,
+      fees: data.feesMinor,
+      refunds: data.refundsMinor,
+      net: data.netMinor,
+      card: data.cardMinor,
+      cash: data.cashMinor,
+      orders: data.orders,
+      disputed: data.disputed,
+      daily: data.daily.map((d) => ({ date: d.day, gross: d.grossMinor, refunds: d.refundsMinor })),
+      events: data.events.map((e) => ({
+        eventId: e.eventId,
+        name: names.get(e.eventId) || e.eventId,
+        gross: e.grossMinor,
+        refunds: e.refundsMinor,
+        orders: e.orders,
+      })),
+    };
+  }
+
+  async startPayoutOnboarding(): Promise<string> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Payouts");
+    const data = await this.invoke(
+      "ticketing-finance",
+      { action: "onboard", returnUrl: `${window.location.origin}/app/finances` },
+      z.object({ url: z.string().url() }),
+    );
+    return data.url;
+  }
+
+  async openPayoutDashboard(): Promise<string> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Payouts");
+    const data = await this.invoke("ticketing-finance", { action: "manage" }, z.object({ url: z.string().url() }));
+    return data.url;
+  }
+
+  async requestPayout(input: { amount: number; method: "standard" | "instant" }): Promise<FinanceOverview> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Payouts");
+    return this.toFinanceOverview(
+      await this.invoke(
+        "ticketing-finance",
+        {
+          action: "payout",
+          amountMinor: Math.round(input.amount * 100),
+          method: input.method,
+          idempotencyKey: `payout-${crypto.randomUUID()}`,
+        },
+        financeOverviewSchema,
+      ),
+    );
+  }
+
+  private toPlatformOverview(data: z.infer<typeof platformOverviewSchema>): PlatformOverview {
+    const s = data.overview.settings;
+    return {
+      settings: {
+        bps: s.service_fee_bps,
+        fixed: s.service_fee_fixed_minor / 100,
+        ...(s.service_fee_cap_minor != null ? { cap: s.service_fee_cap_minor / 100 } : {}),
+        currency: s.currency,
+        stripeMode: s.stripe_mode,
+        version: s.version,
+      },
+      configured: data.configured,
+      balance: {
+        available: data.balance.availableMinor / 100,
+        pending: data.balance.pendingMinor / 100,
+        instantAvailable: data.balance.instantAvailableMinor / 100,
+        currency: data.balance.currency,
+      },
+      fees: {
+        fees: data.fees.feesMinor,
+        feesRefunded: data.fees.feesRefundedMinor,
+        netFees: data.fees.netFeesMinor,
+        byOrganization: data.fees.byOrganization.map((o) => ({
+          organizationId: o.organizationId,
+          name: o.name,
+          fees: o.feesMinor,
+          orders: o.orders,
+        })),
+        byEvent: data.fees.byEvent.map((e) => ({
+          eventId: e.eventId,
+          name: e.name || e.eventId,
+          fees: e.feesMinor,
+          orders: e.orders,
+        })),
+      },
+      organizations: data.overview.organizations.map((o) => ({
+        organizationId: o.organizationId,
+        name: o.name,
+        status: !o.stripeAccount
+          ? "not_connected"
+          : o.chargesEnabled && o.payoutsEnabled
+            ? "ready"
+            : o.requirementsDue.length
+              ? "restricted"
+              : "onboarding",
+        ...(o.feeOverrideBps != null ? { feeOverrideBps: o.feeOverrideBps } : {}),
+      })),
+      webhookFailures: data.overview.webhookFailures,
+      payouts: data.overview.payouts.map(toPayoutRecord),
+    };
+  }
+
+  async getPlatformOverview(range: FinanceRange): Promise<PlatformOverview> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "The platform console");
+    return this.toPlatformOverview(
+      await this.invoke(
+        "ticketing-platform-admin",
+        { action: "overview", from: range.from, to: range.to },
+        platformOverviewSchema,
+      ),
+    );
+  }
+
+  async updatePlatformFees(settings: PlatformFeeSettings): Promise<PlatformOverview> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "The platform console");
+    return this.toPlatformOverview(
+      await this.invoke(
+        "ticketing-platform-admin",
+        {
+          action: "update-fees",
+          bps: Math.round(settings.bps),
+          fixedMinor: Math.round(settings.fixed * 100),
+          capMinor: settings.cap != null ? Math.round(settings.cap * 100) : null,
+          stripeMode: settings.stripeMode,
+          version: settings.version,
+        },
+        platformOverviewSchema,
+      ),
+    );
+  }
+
+  async setOrganizationFeeOverride(organizationId: string, bps: number | null): Promise<PlatformOverview> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "The platform console");
+    return this.toPlatformOverview(
+      await this.invoke(
+        "ticketing-platform-admin",
+        { action: "org-fee", organizationId, bps },
+        platformOverviewSchema,
+      ),
+    );
+  }
+
+  async requestPlatformPayout(input: { amount: number; method: "standard" | "instant" }): Promise<PlatformOverview> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "The platform console");
+    return this.toPlatformOverview(
+      await this.invoke(
+        "ticketing-platform-admin",
+        {
+          action: "payout",
+          amountMinor: Math.round(input.amount * 100),
+          method: input.method,
+          idempotencyKey: `platform-payout-${crypto.randomUUID()}`,
+        },
+        platformOverviewSchema,
+      ),
+    );
+  }
+
   async submitVipInquiry(rawInput: VipInquiryInput): Promise<TicketingSnapshot> {
     const input = vipInquirySchema.parse(rawInput);
     const response = await requireSupabase().functions.invoke("ticketing-vip-inquiry", {
       body: input,
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     return this.snapshot;
   }
 
@@ -1264,7 +1697,7 @@ export class SupabaseTicketingService implements TicketingService {
     const response = await requireSupabase().functions.invoke("ticketing-scan", {
       body: { ...input, deviceId, offline: false, clientEventRef, occurredAt, deviceSignature },
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     const result = z
       .object({
         result: z.string(),
@@ -1430,7 +1863,7 @@ export class SupabaseTicketingService implements TicketingService {
         deviceSignature,
       },
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     z.object({ result: z.literal("reversed"), ticketId: z.string() }).parse(response.data);
     this.snapshot = {
       ...this.snapshot,
@@ -1445,7 +1878,7 @@ export class SupabaseTicketingService implements TicketingService {
     const response = await requireSupabase().functions.invoke("ticketing-device", {
       body: { action: "revoke", deviceId },
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     this.snapshot = {
       ...this.snapshot,
       scannerDevices: this.snapshot.scannerDevices.map((device) =>
@@ -1471,7 +1904,7 @@ export class SupabaseTicketingService implements TicketingService {
       p_valid_from: input.validFrom || null,
       p_valid_until: input.validUntil || null,
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, scannerAssignments: await this.queryScannerAssignments() };
     return this.snapshot;
   }
@@ -1503,7 +1936,7 @@ export class SupabaseTicketingService implements TicketingService {
         idempotencyKey: `door-${mutationId}`,
       },
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     const issued = staffOrderResultSchema.parse(response.data);
     const records: TicketRecord[] = issued.tickets.map((ticket) => ({
       id: ticket.id,
@@ -1561,7 +1994,7 @@ export class SupabaseTicketingService implements TicketingService {
       p_table_number: customer.tableNumber ?? null,
       p_preferences: {},
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, customers: await this.queryCustomers() };
     return this.snapshot;
   }
@@ -1617,14 +2050,15 @@ export class SupabaseTicketingService implements TicketingService {
         eventId: campaign.eventId,
         name: campaign.name,
         channel: campaign.channel,
-        audienceDefinition: campaign.audienceDefinition || { kind: campaign.segment, label: campaign.segment },
+        // Older saved drafts may carry a free-text segment; anything unknown means everyone subscribed.
+        audienceDefinition: campaign.audienceDefinition || { kind: "all_subscribers", label: campaign.segment },
         subject: campaign.subject || "",
         message: campaign.message,
         status: "draft",
         idempotencyKey: `campaign-${crypto.randomUUID()}`,
       },
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     const saved = z.object({ id: z.string().uuid() }).passthrough().parse(response.data);
     if (campaign.status === "scheduled" || campaign.status === "queued" || campaign.status === "sent") {
       const schedule = await requireSupabase().rpc("ticketing_schedule_campaign", {
@@ -1633,7 +2067,7 @@ export class SupabaseTicketingService implements TicketingService {
           ? new Date(campaign.scheduledFor).toISOString()
           : new Date().toISOString(),
       });
-      if (schedule.error) throw schedule.error;
+      if (schedule.error) throw await edgeError(schedule.error);
     }
     this.snapshot = { ...this.snapshot, campaigns: await this.queryCampaigns() };
     return this.snapshot;
@@ -1643,13 +2077,13 @@ export class SupabaseTicketingService implements TicketingService {
       p_campaign: id,
       p_scheduled_at: new Date().toISOString(),
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, campaigns: await this.queryCampaigns() };
     return this.snapshot;
   }
   async deleteCampaign(id: string) {
     const response = await requireSupabase().rpc("ticketing_cancel_campaign", { p_campaign: id });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, campaigns: await this.queryCampaigns() };
     return this.snapshot;
   }
@@ -1677,7 +2111,7 @@ export class SupabaseTicketingService implements TicketingService {
         enabled: next.enabled,
       },
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, automations: await this.queryAutomations() };
     return this.snapshot;
   }
@@ -1695,18 +2129,15 @@ export class SupabaseTicketingService implements TicketingService {
         enabled: rule.enabled,
       },
     });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, automations: await this.queryAutomations() };
     return this.snapshot;
   }
   async deleteAutomation(id: string) {
     const response = await requireSupabase().rpc("ticketing_delete_automation", { p_rule: id });
-    if (response.error) throw response.error;
+    if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, automations: await this.queryAutomations() };
     return this.snapshot;
-  }
-  async initiatePayout(_method: "Standard" | "Instant") {
-    return unavailable("Payouts");
   }
   async addCrew(_member: { name: string; role: string; phone: string }) {
     return unavailable("Staff administration; manage staff in Covert OS");

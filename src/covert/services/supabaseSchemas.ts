@@ -55,6 +55,11 @@ export const automationRowSchema = z.object({
   template: z.string(),
   enabled: z.boolean(),
   version: z.coerce.number(),
+  sent_count: z.coerce.number().optional(),
+  system_key: z
+    .enum(["refund_receipt", "event_cancelled", "event_rescheduled", "event_changed"])
+    .nullable()
+    .optional(),
 });
 
 export const refundRowSchema = z.object({
@@ -70,6 +75,10 @@ export const refundRowSchema = z.object({
   order_total_minor: z.coerce.number(),
   order_refunded_minor: z.coerce.number(),
   purchaser_snapshot: z.record(z.string(), z.unknown()),
+  fee_refund_minor: z.coerce.number().nullable().optional(),
+  ticket_count: z.coerce.number().nullable().optional(),
+  failure_message: z.string().nullable().optional(),
+  requested_by_name: z.string().nullable().optional(),
 });
 
 export const eventCatalogRowSchema = z.object({
@@ -193,6 +202,125 @@ export const reserveResultSchema = z.object({
   subtotalMinor: z.coerce.number().optional(),
   discountMinor: z.coerce.number().optional(),
   currency: z.string(),
+});
+
+export const providerCheckoutSchema = z.object({
+  redirectUrl: z.string().url(),
+  sessionId: z.string(),
+});
+
+export const paidCheckoutStatusSchema = z.object({
+  status: z.enum(["pending", "confirmed", "expired"]),
+  orderId: z.string().optional(),
+  retrievalToken: z.string().optional(),
+});
+
+const minor = z.coerce.number().nullable().optional().transform((v) => (v ?? 0) / 100);
+
+export const payoutRowSchema = z.object({
+  id: z.string(),
+  amount_minor: z.coerce.number(),
+  currency: z.string(),
+  method: z.enum(["standard", "instant"]),
+  status: z.enum(["pending", "in_transit", "paid", "failed", "canceled"]),
+  arrival_date: z.string().nullable().optional(),
+  failure_message: z.string().nullable().optional(),
+  created_at: z.string(),
+});
+
+export const financeOverviewSchema = z.object({
+  stripeMode: z.enum(["off", "test", "live"]),
+  configured: z.boolean(),
+  account: z.object({
+    status: z.enum(["not_connected", "onboarding", "restricted", "ready"]),
+    stripeAccount: z.string().nullable().optional(),
+    chargesEnabled: z.boolean(),
+    payoutsEnabled: z.boolean(),
+    detailsSubmitted: z.boolean(),
+    requirementsDue: z.array(z.string()).default([]),
+    disabledReason: z.string().nullable().optional(),
+    bankName: z.string().nullable().optional(),
+    bankLast4: z.string().nullable().optional(),
+    instantEligible: z.boolean(),
+    currency: z.string(),
+  }),
+  balance: z.object({
+    availableMinor: z.coerce.number(),
+    pendingMinor: z.coerce.number(),
+    instantAvailableMinor: z.coerce.number(),
+    currency: z.string(),
+  }),
+  payouts: z.array(payoutRowSchema),
+  fee: z.object({
+    bps: z.coerce.number(),
+    fixedMinor: z.coerce.number(),
+    capMinor: z.coerce.number().nullable().optional(),
+  }),
+});
+
+export const financeSummarySchema = z.object({
+  grossMinor: minor,
+  feesMinor: minor,
+  refundsMinor: minor,
+  netMinor: minor,
+  cardMinor: minor,
+  cashMinor: minor,
+  orders: z.coerce.number(),
+  disputed: z.coerce.number(),
+  daily: z.array(z.object({ day: z.string(), grossMinor: minor, refundsMinor: minor })),
+  events: z.array(
+    z.object({ eventId: z.string(), grossMinor: minor, refundsMinor: minor, orders: z.coerce.number() }),
+  ),
+});
+
+export const refundResultSchema = z.object({
+  refundId: z.string().uuid(),
+  status: z.string(),
+  amountMinor: z.coerce.number().optional(),
+});
+
+export const platformOverviewSchema = z.object({
+  configured: z.boolean(),
+  balance: z.object({
+    availableMinor: z.coerce.number(),
+    pendingMinor: z.coerce.number(),
+    instantAvailableMinor: z.coerce.number(),
+    currency: z.string(),
+  }),
+  overview: z.object({
+    settings: z.object({
+      service_fee_bps: z.coerce.number(),
+      service_fee_fixed_minor: z.coerce.number(),
+      service_fee_cap_minor: z.coerce.number().nullable(),
+      currency: z.string(),
+      stripe_mode: z.enum(["off", "test", "live"]),
+      version: z.coerce.number(),
+    }),
+    organizations: z.array(
+      z.object({
+        organizationId: z.string(),
+        name: z.string(),
+        feeOverrideBps: z.coerce.number().nullable().optional(),
+        stripeAccount: z.string().nullable().optional(),
+        chargesEnabled: z.boolean(),
+        payoutsEnabled: z.boolean(),
+        requirementsDue: z.array(z.unknown()).default([]),
+      }),
+    ),
+    webhookFailures: z.coerce.number(),
+    payouts: z.array(payoutRowSchema),
+  }),
+  fees: z.object({
+    feesMinor: minor,
+    feesRefundedMinor: minor,
+    netFeesMinor: minor,
+    byOrganization: z.array(
+      z.object({ organizationId: z.string(), name: z.string(), feesMinor: minor, orders: z.coerce.number() }),
+    ),
+    byEvent: z.array(
+      z.object({ eventId: z.string(), name: z.string().nullable(), feesMinor: minor, orders: z.coerce.number() }),
+    ),
+  }),
 });
 
 export const freeOrderResultSchema = z.object({

@@ -23,6 +23,14 @@ import {
   SEED_TICKETS,
 } from "../seedData";
 import type {
+  AudienceDefinition,
+  AudiencePreview,
+  FinanceOverview,
+  FinanceSummary,
+  PayoutRecord,
+  PlatformFeeSettings,
+  PlatformOverview,
+  RefundOrderInput,
   AuditEvent,
   AutomationRule,
   Campaign,
@@ -35,8 +43,10 @@ import type {
   TicketRecord,
 } from "../types";
 import { clearMockSnapshot, readMockSnapshot, writeMockSnapshot } from "./mockStore";
+import { serviceFeeFor } from "../fees";
 import type {
   CheckoutResult,
+  FinanceRange,
   ScanOutcome,
   TicketingService,
   TicketingSnapshot,
@@ -45,6 +55,29 @@ import type {
 const nowIso = () => new Date().toISOString();
 const shortTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const money = (value: number) => Math.round(value * 100) / 100;
+const DAY_MS = 86400000;
+/** Demo stand-in for Stripe's settlement delay: sales become withdrawable after two days. */
+const SETTLE_MS = 2 * DAY_MS;
+
+interface MockFinanceState {
+  platform: PlatformFeeSettings;
+  feeOverrides: Record<string, number>;
+  payouts: PayoutRecord[];
+  platformPayouts: PayoutRecord[];
+}
+
+const defaultFinance = (): MockFinanceState => ({
+  platform: { bps: 1000, fixed: 0.99, currency: "USD", stripeMode: "test", version: 1 },
+  feeOverrides: {},
+  payouts: [],
+  platformPayouts: [],
+});
+
+const isPaidOrder = (o: Order) =>
+  ["paid", "demo-paid", "partially_refunded", "refunded", "disputed"].includes(o.paymentStatus);
+const ticketNet = (o: Order) =>
+  o.subtotal - o.discount - ((o.refundedAmount || 0) - (o.feeRefunded || 0));
+
 const uid = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 function mockSignature(value: string) {
@@ -138,6 +171,9 @@ export function createSeedSnapshot(): TicketingSnapshot {
   const tickets = seedTickets();
   return {
     version: 3,
+    schemaVersion: 6,
+    access: { finance: true, platformAdmin: true },
+    mockFinance: defaultFinance(),
     events: structuredClone(SEED_EVENTS),
     customers: structuredClone(SEED_CUSTOMERS).map((customer) => ({
       ...customer,
@@ -147,7 +183,6 @@ export function createSeedSnapshot(): TicketingSnapshot {
     orders: seedOrders(tickets),
     campaigns: structuredClone(SEED_CAMPAIGNS),
     automations: structuredClone(SEED_AUTOMATIONS),
-    payouts: [],
     crew: structuredClone(SEED_CREW),
     messages: structuredClone(SEED_MESSAGES),
     conversations: structuredClone(SEED_CONVERSATIONS),
@@ -185,7 +220,6 @@ export function createSeedSnapshot(): TicketingSnapshot {
       sms: "mock",
       offline: false,
     },
-    availableBalance: 0,
   };
 }
 
@@ -231,6 +265,10 @@ export class MockTicketingService implements TicketingService {
       this.snapshot.scannerDevices = createSeedSnapshot().scannerDevices;
     if (!this.snapshot.operationalStatus) this.snapshot.operationalStatus = [];
     if (!this.snapshot.cancellationRequests) this.snapshot.cancellationRequests = [];
+    if (!this.snapshot.mockFinance) this.snapshot.mockFinance = defaultFinance();
+    if (!this.snapshot.refunds) this.snapshot.refunds = [];
+    this.snapshot.schemaVersion = 6;
+    this.snapshot.access = { finance: true, platformAdmin: true };
     return this.snapshot;
   }
 
@@ -281,6 +319,14 @@ export class MockTicketingService implements TicketingService {
       const order = draft.orders.find((candidate) => candidate.id === input.orderId);
       if (!order) throw new Error("Order not found.");
       requestId = uid("cancel");
+      draft.cancellationRequests.unshift({
+        id: requestId,
+        orderId: order.id,
+        eventId: order.eventId,
+        reason: input.reason,
+        status: "requested",
+        createdAt: nowIso(),
+      });
       draft.auditEvents.unshift(
         audit("cancellation.requested", order.id, { reason: input.reason }),
       );
@@ -290,6 +336,8 @@ export class MockTicketingService implements TicketingService {
 
   resolveCancellation(input: { requestId: string; approve: boolean; note?: string }) {
     return this.mutate((draft) => {
+      const request = draft.cancellationRequests.find((r) => r.id === input.requestId);
+      if (request) request.status = input.approve ? "approved" : "declined";
       draft.auditEvents.unshift(
         audit(input.approve ? "cancellation.approved" : "cancellation.declined", input.requestId, {
           note: input.note || "",
@@ -298,37 +346,6 @@ export class MockTicketingService implements TicketingService {
     });
   }
 
-  async requestRefund(input: { orderId: string; amount: number; reason: string }) {
-    let refundId = "";
-    const snapshot = await this.mutate((draft) => {
-      const order = draft.orders.find((candidate) => candidate.id === input.orderId);
-      if (!order) throw new Error("Order not found.");
-      if (input.amount <= 0 || input.amount > order.total)
-        throw new Error("Enter a valid refund amount.");
-      refundId = uid("refund");
-      const now = new Date().toISOString();
-      draft.refunds.unshift({
-        id: refundId,
-        orderId: order.id,
-        eventId: order.eventId,
-        amount: input.amount,
-        reason: input.reason,
-        status: "requested",
-        purchaserName: order.customerName,
-        orderTotal: order.total,
-        orderRefunded: 0,
-        createdAt: now,
-        updatedAt: now,
-      });
-      draft.auditEvents.unshift(
-        audit("refund.requested", order.id, {
-          amount: input.amount,
-          reason: input.reason,
-        }),
-      );
-    });
-    return { snapshot, refundId };
-  }
 
   createEvent(event: Event) {
     return this.mutate((draft) => {
@@ -391,7 +408,15 @@ export class MockTicketingService implements TicketingService {
             ),
           )
         : 0;
-      const serviceFee = tier.price === 0 || event.isRSVPOnly ? 0 : money(subtotal * 0.08);
+      const finance = draft.mockFinance || defaultFinance();
+      const serviceFee =
+        tier.price === 0 || event.isRSVPOnly
+          ? 0
+          : serviceFeeFor(
+              { ...finance.platform, bps: finance.feeOverrides["demo-org"] ?? finance.platform.bps },
+              subtotal - discount,
+              input.quantity,
+            );
       const total = money(subtotal - discount + serviceFee);
       const customerKey = input.customerInfo.email.trim().toLowerCase();
       let customer = draft.customers.find(
@@ -861,6 +886,10 @@ export class MockTicketingService implements TicketingService {
       draft.auditEvents.unshift(audit("fan.created", customer.name));
     });
   }
+  async loadMoreCustomers() {
+    // The demo keeps every fan in memory, so there is never another page.
+    return this.bootstrap();
+  }
   updateCustomer(customer: Customer) {
     return this.mutate((draft) => {
       const index = draft.customers.findIndex((candidate) => candidate.id === customer.id);
@@ -963,10 +992,331 @@ export class MockTicketingService implements TicketingService {
       draft.automations = draft.automations.filter((candidate) => candidate.id !== id);
     });
   }
-  initiatePayout(_method: "Standard" | "Instant") {
-    return Promise.reject(
-      new Error("Payouts are unavailable in mock mode. Connect a payment provider later."),
-    );
+  async getFeeConfig(_eventId: string) {
+    const finance = (await this.current()).mockFinance || defaultFinance();
+    const bps = finance.feeOverrides["demo-org"] ?? finance.platform.bps;
+    return {
+      bps,
+      fixed: finance.platform.fixed,
+      ...(finance.platform.cap != null ? { cap: finance.platform.cap } : {}),
+      paidCheckout: finance.platform.stripeMode !== "off",
+    };
+  }
+
+  async previewAudience(
+    definition: AudienceDefinition,
+    channel: "sms" | "email" | "both",
+  ): Promise<AudiencePreview> {
+    const snap = await this.current();
+    const ticketsBy = (fn: (t: TicketRecord) => boolean) =>
+      new Set(snap.tickets.filter(fn).map((t) => t.customerId));
+    let fans = snap.customers;
+    if (definition.kind === "event_ticket_holders") {
+      const ids = ticketsBy(
+        (t) =>
+          t.eventId === definition.event_id &&
+          (definition.include_refunded || t.status === "valid") &&
+          (definition.checked_in == null || Boolean(t.checkedIn) === definition.checked_in),
+      );
+      fans = fans.filter((c) => ids.has(c.id));
+    } else if (definition.kind === "past_attendees") {
+      const ids = ticketsBy((t) => Boolean(t.checkedIn));
+      fans = fans.filter((c) => ids.has(c.id));
+    } else if (definition.kind === "repeat_buyers") {
+      fans = fans.filter((c) => c.totalTickets >= (definition.min_orders || 2));
+    } else if (definition.kind === "fan_ids") {
+      fans = fans.filter((c) => definition.fan_ids.includes(c.id));
+    }
+    const email = channel === "sms" ? 0 : fans.filter((c) => c.emailOptIn).length;
+    const sms = channel === "email" ? 0 : fans.filter((c) => c.smsOptIn).length;
+    const unique = fans.filter((c) =>
+      channel === "sms" ? c.smsOptIn : channel === "email" ? c.emailOptIn : c.smsOptIn || c.emailOptIn,
+    ).length;
+    return { email, sms, unique, matched: fans.length };
+  }
+
+  async confirmPaidCheckout(_sessionId: string) {
+    return { status: "confirmed" as const, snapshot: await this.bootstrap() };
+  }
+
+  async refundOrder(input: RefundOrderInput) {
+    let refundId = "";
+    const snapshot = await this.mutate((draft) => {
+      const order = draft.orders.find((o) => o.id === input.orderId);
+      if (!order) throw new Error("Order not found.");
+      if (!isPaidOrder(order)) throw new Error("Order has no refundable payment.");
+      if (input.reason.trim().length < 3) throw new Error("Refund reason is required.");
+      const net = order.subtotal - order.discount;
+      const remainingTicket = money(Math.max(ticketNet(order), 0));
+      const remainingFee = money(Math.max(order.serviceFee - (order.feeRefunded || 0), 0));
+      const tickets = (input.ticketIds || []).map((id) => {
+        const ticket = draft.tickets.find((t) => t.id === id && t.orderId === order.id);
+        if (!ticket || ticket.status !== "valid") throw new Error("Choose valid tickets from this order.");
+        return ticket;
+      });
+      const perTicket = (t: TicketRecord) => {
+        const line = order.lineItems.find((l) => l.tierName === t.tierName) || order.lineItems[0];
+        const price = line ? line.unitPrice : 0;
+        return order.subtotal > 0 ? price * (net / order.subtotal) : 0;
+      };
+      let ticketPart = tickets.length
+        ? Math.min(money(tickets.reduce((sum, t) => sum + perTicket(t), 0)), remainingTicket)
+        : money(input.amount ?? remainingTicket);
+      if (ticketPart <= 0) throw new Error("Refund amount must be positive.");
+      if (ticketPart > remainingTicket + 0.001)
+        throw new Error("Refund exceeds what is left to refund on this order.");
+      ticketPart = Math.min(ticketPart, remainingTicket);
+      const feePart =
+        input.refundFees && remainingFee > 0
+          ? ticketPart >= remainingTicket
+            ? remainingFee
+            : Math.min(remainingFee, money((order.serviceFee * ticketPart) / Math.max(net, 0.01)))
+          : 0;
+      const amount = money(ticketPart + feePart);
+      order.refundedAmount = money((order.refundedAmount || 0) + amount);
+      order.feeRefunded = money((order.feeRefunded || 0) + feePart);
+      const fully = ticketNet(order) <= 0.001;
+      order.status = order.refundedAmount >= order.total ? "refunded" : "partially_refunded";
+      order.paymentStatus = order.status;
+      const revoke = tickets.length
+        ? tickets
+        : fully
+          ? draft.tickets.filter((t) => t.orderId === order.id && t.status === "valid")
+          : [];
+      revoke.forEach((t) => {
+        t.status = "refunded";
+        const event = draft.events.find((e) => e.id === t.eventId);
+        const tier = event?.tiers.find((tr) => tr.name === t.tierName);
+        if (tier) tier.sold = Math.max(0, tier.sold - 1);
+        if (event) event.ticketsSold = Math.max(0, event.ticketsSold - 1);
+      });
+      if (input.requestId) {
+        const request = draft.cancellationRequests.find((r) => r.id === input.requestId);
+        if (request) request.status = "approved";
+        if (fully) order.status = "cancelled";
+      }
+      refundId = uid("refund");
+      const now = nowIso();
+      draft.refunds.unshift({
+        id: refundId,
+        orderId: order.id,
+        eventId: order.eventId,
+        amount,
+        reason: input.reason.trim(),
+        status: "succeeded",
+        providerReference: `demo_re_${refundId.slice(-6)}`,
+        purchaserName: order.customerName,
+        orderTotal: order.total,
+        orderRefunded: order.refundedAmount,
+        createdAt: now,
+        updatedAt: now,
+        feeRefund: feePart,
+        ticketCount: revoke.length,
+        requestedBy: "Demo Operator",
+      });
+      draft.auditEvents.unshift(audit("refund.succeeded", order.id, { amount, demo: true }));
+    });
+    return { snapshot, refundId, status: "succeeded" };
+  }
+
+  private financeFor(snap: TicketingSnapshot): FinanceOverview {
+    const finance = snap.mockFinance || defaultFinance();
+    const now = Date.now();
+    let available = 0;
+    let pending = 0;
+    snap.orders.filter(isPaidOrder).forEach((o) => {
+      const amount = ticketNet(o);
+      if (now - new Date(o.createdAt).getTime() >= SETTLE_MS) available += amount;
+      else pending += amount;
+    });
+    const withdrawn = finance.payouts
+      .filter((p) => p.status !== "failed" && p.status !== "canceled")
+      .reduce((sum, p) => sum + p.amount, 0);
+    return {
+      stripeMode: finance.platform.stripeMode,
+      configured: true,
+      account: {
+        status: "ready",
+        stripeAccount: "acct_demo",
+        chargesEnabled: true,
+        payoutsEnabled: true,
+        detailsSubmitted: true,
+        requirementsDue: [],
+        bankName: "Demo Bank",
+        bankLast4: "6789",
+        instantEligible: true,
+        currency: "USD",
+      },
+      balance: {
+        available: money(Math.max(available - withdrawn, 0)),
+        pending: money(pending),
+        instantAvailable: money(Math.max(available - withdrawn, 0)),
+        currency: "USD",
+      },
+      payouts: structuredClone(finance.payouts),
+      fee: { bps: finance.platform.bps, fixed: finance.platform.fixed, ...(finance.platform.cap != null ? { cap: finance.platform.cap } : {}) },
+    };
+  }
+
+  async getFinanceOverview() {
+    await this.wait();
+    return this.financeFor(await this.current());
+  }
+
+  async getFinanceSummary(range: FinanceRange): Promise<FinanceSummary> {
+    const snap = await this.current();
+    const from = range.from ? new Date(range.from).getTime() : -Infinity;
+    const to = range.to ? new Date(range.to).getTime() : Infinity;
+    const scoped = snap.orders.filter((o) => {
+      const at = new Date(o.createdAt).getTime();
+      return isPaidOrder(o) && at >= from && at < to && (!range.eventId || o.eventId === range.eventId);
+    });
+    const daily = new Map<string, { gross: number; refunds: number }>();
+    const events = new Map<string, { name: string; gross: number; refunds: number; orders: number }>();
+    let gross = 0, fees = 0, refunds = 0, card = 0, cash = 0;
+    scoped.forEach((o) => {
+      const g = o.subtotal - o.discount;
+      const r = (o.refundedAmount || 0) - (o.feeRefunded || 0);
+      gross += g; fees += o.serviceFee; refunds += r;
+      if (o.channel === "online") card += g; else cash += g;
+      const day = o.createdAt.slice(0, 10);
+      const d = daily.get(day) || { gross: 0, refunds: 0 };
+      d.gross += g; d.refunds += r; daily.set(day, d);
+      const e = events.get(o.eventId) || { name: o.eventName, gross: 0, refunds: 0, orders: 0 };
+      e.gross += g; e.refunds += r; e.orders += 1; events.set(o.eventId, e);
+    });
+    return {
+      gross: money(gross), fees: money(fees), refunds: money(refunds), net: money(gross - refunds),
+      card: money(card), cash: money(cash), orders: scoped.length,
+      disputed: scoped.filter((o) => o.paymentStatus === "disputed").length,
+      daily: [...daily.entries()].sort().map(([date, v]) => ({ date, gross: money(v.gross), refunds: money(v.refunds) })),
+      events: [...events.entries()].map(([eventId, v]) => ({ eventId, ...v, gross: money(v.gross), refunds: money(v.refunds) })),
+    };
+  }
+
+  async startPayoutOnboarding(): Promise<string> {
+    throw new Error("Demo mode: the payout account is already connected.");
+  }
+
+  async openPayoutDashboard(): Promise<string> {
+    throw new Error("Demo mode: Stripe's dashboard opens here once Stripe is connected.");
+  }
+
+  async requestPayout(input: { amount: number; method: "standard" | "instant" }) {
+    const snapshot = await this.mutate((draft) => {
+      const overview = this.financeFor(draft);
+      if (input.amount <= 0) throw new Error("Enter an amount to withdraw.");
+      if (input.amount > overview.balance.available + 0.001)
+        throw new Error("That's more than your available balance.");
+      draft.mockFinance.payouts.unshift({
+        id: uid("po"),
+        amount: money(input.amount),
+        currency: "USD",
+        method: input.method,
+        status: input.method === "instant" ? "paid" : "in_transit",
+        arrivalDate: new Date(Date.now() + (input.method === "instant" ? 0 : 2 * DAY_MS)).toISOString().slice(0, 10),
+        createdAt: nowIso(),
+      });
+      draft.auditEvents.unshift(audit("payout.requested", `$${input.amount}`, { method: input.method, demo: true }));
+    });
+    return this.financeFor(snapshot);
+  }
+
+  private platformFor(snap: TicketingSnapshot, range: FinanceRange = {}): PlatformOverview {
+    const finance = snap.mockFinance || defaultFinance();
+    const from = range.from ? new Date(range.from).getTime() : -Infinity;
+    const to = range.to ? new Date(range.to).getTime() : Infinity;
+    const online = snap.orders.filter((o) => isPaidOrder(o) && o.channel === "online");
+    const scoped = online.filter((o) => {
+      const at = new Date(o.createdAt).getTime();
+      return at >= from && at < to;
+    });
+    const fees = scoped.reduce((s, o) => s + o.serviceFee, 0);
+    const refunded = scoped.reduce((s, o) => s + (o.feeRefunded || 0), 0);
+    const byEvent = new Map<string, { name: string; fees: number; orders: number }>();
+    scoped.forEach((o) => {
+      const e = byEvent.get(o.eventId) || { name: o.eventName, fees: 0, orders: 0 };
+      e.fees += o.serviceFee - (o.feeRefunded || 0); e.orders += 1; byEvent.set(o.eventId, e);
+    });
+    const now = Date.now();
+    let available = 0, pending = 0;
+    online.forEach((o) => {
+      const net = o.serviceFee - (o.feeRefunded || 0);
+      if (now - new Date(o.createdAt).getTime() >= SETTLE_MS) available += net; else pending += net;
+    });
+    const withdrawn = finance.platformPayouts
+      .filter((p) => p.status !== "failed" && p.status !== "canceled")
+      .reduce((s, p) => s + p.amount, 0);
+    return {
+      settings: structuredClone(finance.platform),
+      configured: true,
+      balance: {
+        available: money(Math.max(available - withdrawn, 0)),
+        pending: money(pending),
+        instantAvailable: money(Math.max(available - withdrawn, 0)),
+        currency: "USD",
+      },
+      fees: {
+        fees: money(fees),
+        feesRefunded: money(refunded),
+        netFees: money(fees - refunded),
+        byOrganization: [{ organizationId: "demo-org", name: "Covert Operations (demo)", fees: money(fees - refunded), orders: scoped.length }],
+        byEvent: [...byEvent.entries()].map(([eventId, v]) => ({ eventId, name: v.name, fees: money(v.fees), orders: v.orders })),
+      },
+      organizations: [
+        {
+          organizationId: "demo-org",
+          name: "Covert Operations (demo)",
+          status: "ready",
+          ...(finance.feeOverrides["demo-org"] != null ? { feeOverrideBps: finance.feeOverrides["demo-org"] } : {}),
+        },
+      ],
+      webhookFailures: 0,
+      payouts: structuredClone(finance.platformPayouts),
+    };
+  }
+
+  async getPlatformOverview(range: FinanceRange) {
+    await this.wait();
+    return this.platformFor(await this.current(), range);
+  }
+
+  async updatePlatformFees(settings: PlatformFeeSettings) {
+    const snapshot = await this.mutate((draft) => {
+      const current = draft.mockFinance.platform;
+      if (settings.version !== current.version)
+        throw new Error("Fee settings changed elsewhere; refresh and try again.");
+      if (settings.bps < 0 || settings.bps > 3000) throw new Error("The percentage must be between 0% and 30%.");
+      draft.mockFinance.platform = { ...settings, version: current.version + 1 };
+    });
+    return this.platformFor(snapshot);
+  }
+
+  async setOrganizationFeeOverride(organizationId: string, bps: number | null) {
+    const snapshot = await this.mutate((draft) => {
+      if (bps == null) delete draft.mockFinance.feeOverrides[organizationId];
+      else draft.mockFinance.feeOverrides[organizationId] = bps;
+    });
+    return this.platformFor(snapshot);
+  }
+
+  async requestPlatformPayout(input: { amount: number; method: "standard" | "instant" }) {
+    const snapshot = await this.mutate((draft) => {
+      const overview = this.platformFor(draft);
+      if (input.amount <= 0) throw new Error("Enter an amount to withdraw.");
+      if (input.amount > overview.balance.available + 0.001)
+        throw new Error("That's more than your available fee balance.");
+      draft.mockFinance.platformPayouts.unshift({
+        id: uid("po"),
+        amount: money(input.amount),
+        currency: "USD",
+        method: input.method,
+        status: input.method === "instant" ? "paid" : "in_transit",
+        arrivalDate: new Date(Date.now() + (input.method === "instant" ? 0 : 2 * DAY_MS)).toISOString().slice(0, 10),
+        createdAt: nowIso(),
+      });
+    });
+    return this.platformFor(snapshot);
   }
   addCrew(member: { name: string; role: string; phone: string }) {
     return this.mutate((draft) => {

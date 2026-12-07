@@ -33,6 +33,9 @@ import {
 } from "./MobileShell";
 import { hasSupabaseConfig, requireSupabase } from "../integrations/supabase/client";
 import { Drawer } from "vaul";
+import { getTicketingService } from "../services";
+import type { FeeConfig } from "../services/TicketingService";
+import { serviceFeeFor } from "../fees";
 
 export function CustomerLayout({
   events,
@@ -41,6 +44,7 @@ export function CustomerLayout({
   onPurchaseComplete,
   onUnlockEvent,
   onClaimOrder,
+  onConfirmPaidCheckout,
   onRequestCancellation,
   onRequestVipTable,
   userProfile,
@@ -63,6 +67,7 @@ export function CustomerLayout({
   }) => Promise<TicketRecord>;
   onUnlockEvent: (eventId: string, accessCode: string) => Promise<void>;
   onClaimOrder: (token: string) => Promise<void>;
+  onConfirmPaidCheckout?: (sessionId: string) => Promise<"pending" | "confirmed" | "expired">;
   onRequestCancellation: (orderId: string, reason: string) => Promise<string>;
   onRequestVipTable: (payload: {
     eventId: string;
@@ -139,6 +144,58 @@ export function CustomerLayout({
       setClaimBusy(false);
     }
   };
+
+  // Back from Stripe Checkout: wait for the verified webhook to create the order, then show tickets.
+  const [paidReturn, setPaidReturn] = useState<null | "waiting" | "slow">(null);
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const outcome = params.get("checkout");
+    if (!outcome) return;
+    const sessionId = params.get("session_id") || "";
+    params.delete("checkout");
+    params.delete("session_id");
+    const query = params.toString();
+    window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    if (outcome === "cancelled") {
+      showToast("Checkout cancelled. You weren't charged.");
+      return;
+    }
+    if (outcome !== "success" || !sessionId || !onConfirmPaidCheckout) return;
+    let stopped = false;
+    setPaidReturn("waiting");
+    setFanNav("tickets");
+    setFilter("tickets");
+    const poll = async (attempt: number) => {
+      if (stopped) return;
+      try {
+        const status = await onConfirmPaidCheckout(sessionId);
+        if (status === "confirmed") {
+          setPaidReturn(null);
+          showToast("Payment confirmed. Your tickets are ready.");
+          return;
+        }
+        if (status === "expired") {
+          setPaidReturn(null);
+          showToast("That checkout expired before payment finished. You weren't charged.");
+          return;
+        }
+      } catch (error) {
+        setPaidReturn(null);
+        showToast(error instanceof Error ? error.message : "Payment received. Your tickets are on the way by email.");
+        return;
+      }
+      if (attempt >= 20) {
+        setPaidReturn("slow");
+        return;
+      }
+      window.setTimeout(() => void poll(attempt + 1), attempt < 5 ? 1500 : 3000);
+    };
+    void poll(0);
+    return () => {
+      stopped = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (retrievalStarted || !window.location.pathname.startsWith("/passes")) return;
@@ -373,6 +430,18 @@ export function CustomerLayout({
   return (
     <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
       <div className="space-y-8">
+        {paidReturn && (
+          <div className="flex items-center gap-3 rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.07] p-4" role="status">
+            {paidReturn === "waiting" && (
+              <div className="size-5 shrink-0 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
+            )}
+            <p className="text-[13px] text-[#F0F1F5]">
+              {paidReturn === "waiting"
+                ? "Payment received. Getting your tickets ready…"
+                : "Payment received. Your tickets are taking a little longer; they'll also arrive by email."}
+            </p>
+          </div>
+        )}
         {filter !== "tickets" && filteredEvents[0] && (
           <button
             type="button"
@@ -1365,10 +1434,24 @@ function CheckoutView({
   };
 
   const subtotal = tier.price * quantity;
-  const serviceFee = event.isRSVPOnly ? 0 : Math.round(subtotal * 0.08 * 100) / 100;
-  const total = Math.max(0, subtotal - discount + serviceFee);
   const isRSVP = event.isRSVPOnly || tier.price === 0;
-  const paidSalesUnavailable = productionCheckout && !isRSVP;
+  const [feeConfig, setFeeConfig] = useState<FeeConfig | null>(null);
+  useEffect(() => {
+    if (isRSVP) return;
+    let cancelled = false;
+    getTicketingService()
+      .getFeeConfig(event.id)
+      .then((config) => !cancelled && setFeeConfig(config))
+      .catch(() => !cancelled && setFeeConfig({ bps: 0, fixed: 0, paidCheckout: false }));
+    return () => {
+      cancelled = true;
+    };
+  }, [event.id, isRSVP]);
+  // Display only: the server computes the fee on the hold and that is what Stripe charges.
+  const serviceFee = isRSVP || !feeConfig ? 0 : serviceFeeFor(feeConfig, subtotal - discount, quantity);
+  const total = Math.max(0, subtotal - discount + serviceFee);
+  const paidSalesUnavailable = productionCheckout && !isRSVP && feeConfig !== null && !feeConfig.paidCheckout;
+  const feeLoading = !isRSVP && feeConfig === null;
 
   const applyPromo = () => {
     const clean = promoCode.trim().toUpperCase();
@@ -1415,6 +1498,7 @@ function CheckoutView({
   const canConfirm =
     !isSubmitting &&
     !paidSalesUnavailable &&
+    !feeLoading &&
     accountChoice !== null &&
     agreed &&
     customerInfo.name.trim().length > 1 &&
@@ -1462,10 +1546,14 @@ function CheckoutView({
             {isSubmitting
               ? "Processing..."
               : paidSalesUnavailable
-                ? "Paid checkout not connected"
+                ? "Card payments not open yet"
                 : isRSVP
                   ? "Confirm RSVP"
-                  : `Complete demo checkout · $${total.toFixed(2)}`}
+                  : feeLoading
+                    ? "Loading price…"
+                    : productionCheckout
+                      ? `Continue to payment · $${total.toFixed(2)}`
+                      : `Complete demo checkout · $${total.toFixed(2)}`}
           </Button>
         </div>
       }
@@ -1553,15 +1641,24 @@ function CheckoutView({
                   </div>
                   <div>
                     {productionCheckout ? (
-                      <>
-                        <h3 className="text-[14px] font-bold text-[#F2F3F6]">
-                          Paid sales are not enabled yet
-                        </h3>
-                        <p className="text-[12px] leading-relaxed text-[#A0A5B1] mt-1">
-                          This event can be configured now, but paid checkout remains locked until
-                          an approved payment provider is connected.
-                        </p>
-                      </>
+                      paidSalesUnavailable ? (
+                        <>
+                          <h3 className="text-[14px] font-bold text-[#F2F3F6]">
+                            Card payments aren't open for this event yet
+                          </h3>
+                          <p className="text-[12px] leading-relaxed text-[#A0A5B1] mt-1">
+                            The organizer is still setting up payments. Check back soon.
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <h3 className="text-[14px] font-bold text-[#F2F3F6]">Secure payment with Stripe</h3>
+                          <p className="text-[12px] leading-relaxed text-[#A0A5B1] mt-1">
+                            Next you'll pay on Stripe's secure page (card, Apple Pay or Google Pay).
+                            Your tickets are held for you while you pay.
+                          </p>
+                        </>
+                      )
                     ) : (
                       <>
                         <h3 className="text-[14px] font-bold text-[#F2F3F6]">
@@ -1735,10 +1832,12 @@ function CheckoutView({
                   <span>-${discount.toFixed(2)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-[#8C92A0] tabular-nums">
-                <span>Service Fee</span>
-                <span>${serviceFee.toFixed(2)}</span>
-              </div>
+              {!isRSVP && (
+                <div className="flex justify-between text-[#8C92A0] tabular-nums">
+                  <span>Service fee</span>
+                  <span>${serviceFee.toFixed(2)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-[16px] font-bold text-[#F0F1F5] pt-1 tabular-nums">
                 <span>Total</span>
                 <span>${total.toFixed(2)}</span>

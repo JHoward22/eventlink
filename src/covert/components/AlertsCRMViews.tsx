@@ -23,8 +23,13 @@ import {
   Zap,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { AutomationRule, Campaign, Customer, Event, TicketRecord } from "../types";
+import { AudienceDefinition, AutomationRule, Campaign, Customer, Event, TicketRecord } from "../types";
 import { Button, Card, MobileHeader, MobileScreen, hapticFeedback } from "./MobileShell";
+import { AudiencePicker } from "./AudiencePicker";
+import { AutomationSettingsView } from "./AutomationSettingsView";
+import { MessageComposer, type MessageChannel } from "./MessageComposer";
+import { audienceLabel } from "../messaging";
+import { getTicketingService } from "../services";
 
 function deriveLifecycleStage(c: Customer): NonNullable<Customer["lifecycleStage"]> {
   if (c.lifecycleStage) return c.lifecycleStage;
@@ -34,111 +39,87 @@ function deriveLifecycleStage(c: Customer): NonNullable<Customer["lifecycleStage
   return "Lead";
 }
 
-const ALERT_RECIPES = [
+const BLAST_RECIPES: {
+  id: string;
+  label: string;
+  channel: MessageChannel;
+  subject: string;
+  body: string;
+  audience: "event" | "all";
+}[] = [
   {
     id: "doors",
-    label: "Show Night Doors",
-    channel: "sms" as const,
-    suggestedSegment: "This Show Buyers",
-    subject: "Tonight: Doors & Check-In Info for {{event_name}}",
-    body: "Hey {{first_name}} — doors open tonight for {{event_name}} at {{venue}}. Have your QR pass ready on your phone for fast entry.",
+    label: "Doors tonight",
+    channel: "sms",
+    audience: "event",
+    subject: "Tonight: {{event_name}}",
+    body: "Hey {{first_name}}, doors open tonight for {{event_name}} at {{venue}} ({{event_time}}). Have your QR pass ready: {{ticket_link}}",
   },
   {
-    id: "low-tix",
-    label: "Low Ticket Push",
-    channel: "sms" as const,
-    suggestedSegment: "All Contacts",
-    subject: "Final Passes Remaining — {{event_name}}",
-    body: "{{first_name}}, less than 15% of floor passes remain for {{event_name}} at {{venue}}. Lock yours in now: {{ticket_link}}",
-  },
-  {
-    id: "vip-up",
-    label: "VIP Upgrade",
-    channel: "both" as const,
-    suggestedSegment: "VIP & Ringside",
-    subject: "VIP Ringside Upgrade Available — {{event_name}}",
-    body: "Hey {{first_name}}, limited Front Row VIP & Ringside passes just opened for {{event_name}}. Upgrade here: {{ticket_link}}",
+    id: "last-call",
+    label: "Last chance",
+    channel: "sms",
+    audience: "all",
+    subject: "Final tickets for {{event_name}}",
+    body: "{{first_name}}, the last tickets for {{event_name}} at {{venue}} are going fast: {{event_link}}",
   },
   {
     id: "presale",
-    label: "Presale Drop",
-    channel: "both" as const,
-    suggestedSegment: "All Contacts",
-    subject: "Covert Ops Presale Access: {{event_name}}",
-    body: "Early access is live for {{event_name}} at {{venue}}. Claim your tickets before public release: {{ticket_link}}",
+    label: "Presale drop",
+    channel: "both",
+    audience: "all",
+    subject: "Early access: {{event_name}}",
+    body: "Early access is live for {{event_name}} at {{venue}} on {{event_date}}. Get yours before the public sale: {{event_link}}",
   },
   {
-    id: "post",
-    label: "Post-Show Thanks",
-    channel: "email" as const,
-    suggestedSegment: "This Show Buyers",
-    subject: "Thank You from Covert Operations · {{event_name}}",
-    body: "Appreciate you pulling up to {{event_name}}, {{first_name}}. Watch for next week’s priority ticket drop: {{ticket_link}}",
+    id: "update",
+    label: "Show update",
+    channel: "both",
+    audience: "event",
+    subject: "Update for {{event_name}}",
+    body: "Hi {{first_name}}, a quick update about {{event_name}}: ",
+  },
+  {
+    id: "thanks",
+    label: "Thank you",
+    channel: "email",
+    audience: "event",
+    subject: "Thanks for coming to {{event_name}}",
+    body: "Thanks for pulling up to {{event_name}}, {{first_name}}. Watch for the next drop: {{event_link}}",
   },
 ];
 
-const FRIENDLY_TOKENS = [
-  { token: "{{first_name}}", label: "First Name" },
-  { token: "{{event_name}}", label: "Show Name" },
-  { token: "{{venue}}", label: "Venue" },
-  { token: "{{ticket_link}}", label: "Ticket Link" },
-];
-
-const AUTO_TOKENS = [
-  { token: "{{first_name}}", label: "First Name" },
-  { token: "{{event_name}}", label: "Show Name" },
-  { token: "{{venue}}", label: "Venue" },
-  { token: "{{event_time}}", label: "Doors Time" },
-  { token: "{{ticket_code}}", label: "Ticket Code" },
-  { token: "{{ticket_link}}", label: "Ticket Link" },
-];
-
-const TRIGGER_OPTIONS = [
-  "Immediately on ticket purchase",
-  "24 hours before doors open",
-  "2 hours before doors open",
-  "When a Covert Ops event switches to Live",
-  "12 hours after event check-in closes",
-];
-
-const TIMING_PRESETS = ["Instant", "2h before doors", "24h before doors", "12h after show"];
-
-const triggerKindFor = (trigger: string): AutomationRule["triggerKind"] => {
-  if (trigger.includes("ticket purchase")) return "order_confirmed";
-  if (trigger.includes("24 hours") || trigger.includes("2 hours")) return "before_doors";
-  if (trigger.includes("switches to Live")) return "event_published";
-  if (trigger.includes("after")) return "after_event";
-  return "event_changed";
+const inAnHour = () => {
+  const d = new Date(Date.now() + 3600000);
+  d.setMinutes(0, 0, 0);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
 };
 
-const delaySecondsFor = (label: string) => {
-  if (label.includes("24h before")) return -86400;
-  if (label.includes("2h before")) return -7200;
-  if (label.includes("12h after")) return 43200;
-  return 0;
+const CAMPAIGN_STATUS: Record<Campaign["status"], { label: string; tone: string }> = {
+  draft: { label: "Draft", tone: "bg-white/[0.06] text-white/50" },
+  scheduled: { label: "Scheduled", tone: "bg-[#F5A524]/12 text-[#F5A524]" },
+  queued: { label: "Queued", tone: "bg-sky-400/10 text-sky-300" },
+  sending: { label: "Sending", tone: "bg-sky-400/10 text-sky-300" },
+  sent: { label: "Sent", tone: "bg-emerald-400/10 text-emerald-300" },
+  cancelled: { label: "Cancelled", tone: "bg-white/[0.06] text-white/40" },
+  failed: { label: "Failed", tone: "bg-red-500/10 text-red-300" },
 };
 
-function renderLiveTemplate(
-  template: string,
-  params: {
-    firstName: string;
-    event?: Event;
-    ticketUrl: string;
-  },
-): string {
-  return template
-    .replace(/\{\{first_name\}\}/g, params.firstName)
-    .replace(/\{\{event_name\}\}/g, params.event?.name || "Covert Operations Live")
-    .replace(/\{\{venue\}\}/g, params.event?.venue || "Main Arena")
-    .replace(/\{\{event_time\}\}/g, params.event?.time || "7:30 PM")
-    .replace(/\{\{ticket_code\}\}/g, "CO-4819")
-    .replace(/\{\{ticket_link\}\}/g, params.ticketUrl);
-}
+const formatWhen = (value?: string) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+};
 
+/**
+ * Messages: Blasts (send once, now or later, to an audience you pick) and Automations
+ * (rules that send on their own when something happens). Both use the same composer.
+ */
 export function AlertsHubView({
   customers,
   events,
-  tickets = [],
   campaigns,
   onSendCampaign,
   onDispatchCampaign,
@@ -156,11 +137,11 @@ export function AlertsHubView({
   events: Event[];
   tickets?: TicketRecord[];
   campaigns: Campaign[];
-  onSendCampaign: (c: Campaign) => void;
+  onSendCampaign: (c: Campaign) => Promise<void> | void;
   onDispatchCampaign?: (id: string) => Promise<void>;
   onDeleteCampaign?: (id: string) => Promise<void>;
   automations: AutomationRule[];
-  onToggleAutomation: (id: string) => void;
+  onToggleAutomation: (id: string) => Promise<void> | void;
   onUpdateAutomation?: (id: string, patch: Partial<AutomationRule>) => Promise<void>;
   onCreateAutomation?: (rule: Omit<AutomationRule, "id" | "sentCount">) => Promise<void>;
   onDeleteAutomation?: (id: string) => Promise<void>;
@@ -168,1044 +149,361 @@ export function AlertsHubView({
   showToast: (m: string) => void;
   bottomNav?: React.ReactNode;
 }) {
-  const [subTab, setSubTab] = useState<"compose" | "automations" | "history">("compose");
-  const [activeRecipeId, setActiveRecipeId] = useState<string>("low-tix");
-  const [channel, setChannel] = useState<"sms" | "email" | "both">("sms");
-  const [segment, setSegment] = useState<string>("All Contacts");
-  const [selectedEventId, setSelectedEventId] = useState<string>(
-    events.find((e) => e.status === "Live")?.id || events[0]?.id || "",
+  const [tab, setTab] = useState<"blasts" | "automations">(() =>
+    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "automations"
+      ? "automations"
+      : "blasts",
   );
-  const [campaignName, setCampaignName] = useState("");
-  const [showCustomName, setShowCustomName] = useState(false);
+  const service = useMemo(() => getTicketingService(), []);
+  const selectable = events.filter((e) => !e.isTemplate);
+  const defaultEvent = selectable.find((e) => e.status === "Live" && !e.isPast) || selectable[0];
+
+  const [recipeId, setRecipeId] = useState<string>("");
+  const [eventId, setEventId] = useState(defaultEvent?.id || "");
+  const [audience, setAudience] = useState<AudienceDefinition>(
+    defaultEvent ? { kind: "event_ticket_holders", event_id: defaultEvent.id } : { kind: "all_subscribers" },
+  );
+  const [channel, setChannel] = useState<MessageChannel>("sms");
   const [subject, setSubject] = useState("");
-  const [message, setMessage] = useState(ALERT_RECIPES[1].body);
-  const [deliveryMode, setDeliveryMode] = useState<"now" | "schedule">("now");
-  const [scheduledDateTime, setScheduledDateTime] = useState("2026-12-10T18:00");
+  const [message, setMessage] = useState("");
+  const [name, setName] = useState("");
+  const [when, setWhen] = useState<"now" | "later">("now");
+  const [scheduledAt, setScheduledAt] = useState(inAnHour);
+  const [reachable, setReachable] = useState<number | null>(null);
+  const [sending, setSending] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
-  const [editingAutoId, setEditingAutoId] = useState<string | null>(null);
-  const [autoDraft, setAutoDraft] = useState<{
-    name: string;
-    trigger: string;
-    delayLabel: string;
-    channel: "sms" | "email" | "both";
-    template: string;
-  }>({
-    name: "",
-    trigger: TRIGGER_OPTIONS[0],
-    delayLabel: "Instant",
-    channel: "sms",
-    template: "",
-  });
-  const [showNewAutoModal, setShowNewAutoModal] = useState(false);
-  const [newAuto, setNewAuto] = useState({
-    name: "",
-    trigger: TRIGGER_OPTIONS[2],
-    delayLabel: "2h before doors",
-    channel: "sms" as "sms" | "email" | "both",
-    template:
-      "Hey {{first_name}}, doors for {{event_name}} at {{venue}} open in 2 hours ({{event_time}}). Keep your QR pass handy!",
-  });
+  const event = selectable.find((e) => e.id === eventId);
+  const sampleName = customers[0]?.name.split(" ")[0] || "Jordan";
+  const activeCount = automations.filter((a) => a.enabled && !a.systemKey).length;
+  const scheduled = campaigns.filter((c) => c.status === "scheduled" || c.status === "queued" || c.status === "sending" || c.status === "draft");
+  const history = campaigns.filter((c) => !scheduled.includes(c));
 
-  const summarySentinelRef = useRef<HTMLDivElement>(null);
-  const [summaryScrolled, setSummaryScrolled] = useState(false);
-  useEffect(() => {
-    const el = summarySentinelRef.current;
-    if (!el) return;
-    const obs = new IntersectionObserver(([e]) => { if (e) setSummaryScrolled(!e.isIntersecting); }, { threshold: 0 });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
+  const pickEvent = (id: string) => {
+    setEventId(id);
+    if (audience.kind === "event_ticket_holders") setAudience({ ...audience, event_id: id });
+  };
 
-  const smsOptInTotal = customers.filter((c) => c.smsOptIn).length;
-  const emailOptInTotal = customers.filter((c) => c.emailOptIn).length;
-  const activeWorkflowsCount = automations.filter((a) => a.enabled).length;
-
-  const eventBuyerIds = useMemo(() => {
-    const map: Record<string, Set<string>> = {};
-    tickets.forEach((tk) => {
-      if (!map[tk.eventId]) map[tk.eventId] = new Set();
-      map[tk.eventId].add(tk.customerId);
-    });
-    return map;
-  }, [tickets]);
-
-  const activeEvent = events.find((e) => e.id === selectedEventId) || events[0];
-
-  const segmentMatches: Record<string, Customer[]> = useMemo(
-    () => ({
-      "All Contacts": customers,
-      "This Show Buyers": customers.filter((c) => eventBuyerIds[selectedEventId]?.has(c.id)),
-      "VIP & Ringside": customers.filter(
-        (c) =>
-          c.tags.includes("VIP") ||
-          c.tags.includes("Ringside") ||
-          deriveLifecycleStage(c) === "VIP",
-      ),
-      "4th Rope Fans": customers.filter((c) => c.tags.includes("4th Rope")),
-      "Westside Gunn": customers.filter((c) => c.tags.includes("Westside Gunn")),
-      "Repeat Buyers": customers.filter((c) => c.totalTickets >= 2 || c.tags.includes("Repeat")),
-    }),
-    [customers, eventBuyerIds, selectedEventId],
-  );
-
-  const segmentOptions = Object.entries(segmentMatches).map(([label, list]) => {
-    const reachable = list.filter((c) => {
-      if (channel === "sms") return c.smsOptIn;
-      if (channel === "email") return c.emailOptIn;
-      return c.smsOptIn || c.emailOptIn;
-    });
-    return {
-      label,
-      totalCount: list.length,
-      reachableCount: reachable.length,
-      sampleFirstName: reachable[0]?.name.split(" ")[0] || list[0]?.name.split(" ")[0] || "Marcus",
-    };
-  });
-
-  const activeSegment = segmentOptions.find((s) => s.label === segment) || segmentOptions[0];
-  const resolvedTicketUrl = activeEvent
-    ? `${typeof window !== "undefined" ? window.location.origin : ""}/events/${encodeURIComponent(activeEvent.id)}`
-    : typeof window !== "undefined"
-      ? `${window.location.origin}/tickets`
-      : "/tickets";
-
-  const renderedPreview = renderLiveTemplate(message, {
-    firstName: activeSegment.sampleFirstName,
-    event: activeEvent,
-    ticketUrl: resolvedTicketUrl,
-  });
-
-  const renderedSubject = subject.trim()
-    ? renderLiveTemplate(subject, {
-        firstName: activeSegment.sampleFirstName,
-        event: activeEvent,
-        ticketUrl: resolvedTicketUrl,
-      })
-    : "";
-
-  const smsSegments = Math.max(1, Math.ceil(renderedPreview.length / 160));
-
-  const applyRecipe = (recipe: (typeof ALERT_RECIPES)[number]) => {
-    setActiveRecipeId(recipe.id);
+  const applyRecipe = (recipe: (typeof BLAST_RECIPES)[number]) => {
+    setRecipeId(recipe.id);
     setChannel(recipe.channel);
-    setSegment(recipe.suggestedSegment);
     setSubject(recipe.subject);
     setMessage(recipe.body);
-    setCampaignName(recipe.label);
+    setName(recipe.label);
+    setAudience(recipe.audience === "event" && eventId ? { kind: "event_ticket_holders", event_id: eventId } : { kind: "all_subscribers" });
     hapticFeedback("light");
   };
 
-  const handleSend = () => {
-    if (!message.trim() || activeSegment.reachableCount === 0) return;
-    if ((channel === "email" || channel === "both") && !subject.trim()) {
-      showToast("Add an email subject line first.");
-      return;
-    }
-    const isScheduled = deliveryMode === "schedule";
-    const autoLabel =
-      campaignName.trim() ||
-      `${activeEvent ? `${activeEvent.name} · ` : ""}${segment} (${channel.toUpperCase()})`;
-
-    const newCampaign: Campaign = {
-      id: `cmp-${Date.now()}`,
-      name: autoLabel,
-      channel,
-      segment:
-        segment === "This Show Buyers" && activeEvent ? `Buyers: ${activeEvent.name}` : segment,
-      subject: channel === "sms" ? undefined : renderedSubject || subject.trim(),
-      message: renderedPreview.trim(),
-      recipientCount: activeSegment.reachableCount,
-      sentAt: isScheduled ? `Scheduled · ${scheduledDateTime.replace("T", " ")}` : "Just now",
-      deliveryRate: isScheduled ? "Pending" : "100%",
-      engagementRate: isScheduled ? "Scheduled" : "Delivered",
-      status: isScheduled ? "scheduled" : "sent",
-      scheduledFor: isScheduled ? scheduledDateTime : undefined,
-    };
-    onSendCampaign(newCampaign);
-    hapticFeedback("success");
-    showToast(
-      isScheduled
-        ? `Alert scheduled for ${newCampaign.recipientCount} opted-in contacts.`
-        : `${channel.toUpperCase()} alert sent to ${newCampaign.recipientCount} opted-in contacts.`,
-    );
-    setCampaignName("");
-    setShowCustomName(false);
-    setDeliveryMode("now");
-    setSubTab("history");
+  const reset = () => {
+    setRecipeId("");
+    setSubject("");
+    setMessage("");
+    setName("");
+    setWhen("now");
+    setScheduledAt(inAnHour());
   };
 
-  const insertToken = (token: string, setter: React.Dispatch<React.SetStateAction<string>>) => {
-    setter((prev) => `${prev}${prev.endsWith(" ") || prev === "" ? "" : " "}${token}`);
+  const scheduleIso = when === "later" ? new Date(scheduledAt).toISOString() : new Date().toISOString();
+  const scheduleInPast = when === "later" && new Date(scheduledAt).getTime() < Date.now() - 60000;
+  const needsSubject = channel !== "sms" && !subject.trim();
+  const canSend = !sending && message.trim().length > 0 && !needsSubject && (reachable ?? 0) > 0 && !scheduleInPast;
+
+  const send = async () => {
+    if (!canSend) return;
+    setSending(true);
+    const label = audienceLabel(audience, selectable);
+    const campaign: Campaign = {
+      id: `cmp-${Date.now()}`,
+      name: name.trim() || `${event && audience.kind === "event_ticket_holders" ? `${event.name} · ` : ""}${label}`,
+      channel,
+      segment: label,
+      ...(audience.kind === "event_ticket_holders" ? { eventId: audience.event_id } : event ? { eventId: event.id } : {}),
+      audienceDefinition: { ...audience, label },
+      ...(channel === "sms" ? {} : { subject: subject.trim() }),
+      message: message.trim(),
+      recipientCount: reachable ?? 0,
+      sentAt: when === "later" ? scheduleIso : new Date().toISOString(),
+      deliveryRate: "Pending",
+      engagementRate: when === "later" ? "Scheduled" : "Sending",
+      status: when === "later" ? "scheduled" : "sent",
+      scheduledFor: scheduleIso,
+    };
+    try {
+      await onSendCampaign(campaign);
+      hapticFeedback("success");
+      showToast(
+        when === "later"
+          ? `Scheduled for ${formatWhen(scheduleIso)} · ${reachable} ${reachable === 1 ? "person" : "people"}.`
+          : `Sending to ${reachable} ${reachable === 1 ? "person" : "people"}.`,
+      );
+      reset();
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : "Couldn't send this message.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const duplicate = (c: Campaign) => {
+    setChannel(c.channel);
+    setSubject(c.subject || "");
+    setMessage(c.message);
+    setName(`${c.name} (copy)`);
+    const def = c.audienceDefinition as AudienceDefinition | undefined;
+    if (def && ["all_subscribers", "event_ticket_holders", "past_attendees", "repeat_buyers", "fan_ids"].includes(def.kind)) {
+      setAudience(def);
+      if (def.kind === "event_ticket_holders") setEventId(def.event_id);
+    }
+    window.scrollTo?.({ top: 0, behavior: "smooth" });
+    showToast("Copied into the composer.");
+  };
+
+  const act = async (id: string, fn: () => Promise<void>, done: string) => {
+    setBusyId(id);
+    try {
+      await fn();
+      showToast(done);
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : "That didn't work. Try again.");
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const campaignRow = (c: Campaign) => {
+    const status = CAMPAIGN_STATUS[c.status] || CAMPAIGN_STATUS.draft;
+    return (
+      <Card key={c.id} className="space-y-2">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="truncate text-[14px] font-semibold text-[#F0F1F5]">{c.name}</p>
+            <p className="mt-0.5 text-[11px] text-[#8C92A0]">
+              {c.channel === "both" ? "SMS + Email" : c.channel.toUpperCase()} · {c.segment}
+            </p>
+          </div>
+          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${status.tone}`}>{status.label}</span>
+        </div>
+        <p className="line-clamp-2 text-[12px] leading-relaxed text-[#C8CDD8]">{c.message}</p>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2 text-[11px] text-[#8C92A0]">
+          <span className="tabular-nums">
+            {c.status === "scheduled" ? `Sends ${formatWhen(c.scheduledFor)}` : formatWhen(c.sentAt)}
+            {c.recipientCount ? ` · ${c.recipientCount} recipients` : ""}
+            {c.deliveredCount ? ` · ${c.deliveredCount} delivered` : ""}
+            {c.failedCount ? ` · ${c.failedCount} failed` : ""}
+          </span>
+          <span className="flex items-center gap-3">
+            {(c.status === "draft" || c.status === "scheduled") && onDispatchCampaign && (
+              <button
+                type="button"
+                disabled={busyId === c.id}
+                onClick={() => void act(c.id, () => onDispatchCampaign(c.id), "Sending now.")}
+                className="flex items-center gap-1 font-semibold text-[#F5A524]"
+              >
+                <Send size={12} /> Send now
+              </button>
+            )}
+            {c.status === "scheduled" && onDeleteCampaign && (
+              <button
+                type="button"
+                aria-label={`Cancel ${c.name}`}
+                disabled={busyId === c.id}
+                onClick={() => void act(c.id, () => onDeleteCampaign(c.id), "Scheduled message cancelled.")}
+                className="flex items-center gap-1 font-semibold text-[#F87171]"
+              >
+                <X size={12} /> Cancel
+              </button>
+            )}
+            <button type="button" onClick={() => duplicate(c)} className="flex items-center gap-1 font-semibold text-[#9499A6] hover:text-[#F0F1F5]">
+              <Copy size={12} /> Duplicate
+            </button>
+          </span>
+        </div>
+        {c.lastError && <p className="text-[11px] text-[#F87171]">{c.lastError}</p>}
+      </Card>
+    );
   };
 
   return (
     <MobileScreen
-      header={
-        <MobileHeader
-          title="Outreach & Alerts"
-          subtitle="Blasts, automated workflows & logs"
-          onBack={onBack}
-        />
-      }
+      header={<MobileHeader title="Messages" subtitle="Blasts and automations" onBack={onBack} />}
       bottomBar={bottomNav}
     >
-      <div className="space-y-5">
-        {/* Outreach Summary Strip */}
-        <div className="grid grid-cols-3 divide-x divide-white/[0.07] bg-[#13151B] border border-white/[0.07] rounded-2xl">
-          <div className="px-3 md:px-5 py-2.5 md:py-3.5">
-            <p className="text-[11px] md:text-[12px] text-[#8C92A0]">SMS Reach</p>
-            <p className="text-[16px] md:text-[20px] font-bold text-[#F0F1F5] tabular-nums mt-0.5">
-              {smsOptInTotal}
-              <span className="text-[11px] font-normal text-[#676C7A]"> / {customers.length}</span>
-            </p>
-          </div>
-          <div className="px-3 md:px-5 py-2.5 md:py-3.5">
-            <p className="text-[11px] md:text-[12px] text-[#8C92A0]">Email Reach</p>
-            <p className="text-[16px] md:text-[20px] font-bold text-[#F0F1F5] tabular-nums mt-0.5">
-              {emailOptInTotal}
-              <span className="text-[11px] font-normal text-[#676C7A]"> / {customers.length}</span>
-            </p>
-          </div>
-          <div className="px-3 md:px-5 py-2.5 md:py-3.5">
-            <p className="text-[11px] md:text-[12px] text-[#8C92A0]">Active Auto-Alerts</p>
-            <p className="text-[16px] md:text-[20px] font-bold text-[#F5A524] tabular-nums mt-0.5">
-              {activeWorkflowsCount}
-              <span className="text-[11px] font-normal text-[#676C7A]">
-                {" "}
-                / {automations.length}
-              </span>
-            </p>
-          </div>
-        </div>
-
-        {/* Sentinel: fires when summary strip scrolls out of view */}
-        <div ref={summarySentinelRef} style={{ height: 1 }} />
-
-        {/* Section Navigation — sticky after summary strip scrolls away */}
-        <div
-          data-mobile-header-lock
-          className={`sticky top-0 z-10 -mx-4 px-4 pb-3 pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-all ${summaryScrolled ? "bg-black border-b border-white/[0.07]" : "bg-transparent"}`}
-        >
-          <div className="posh-segment">
+      <div className="mx-auto max-w-[760px] space-y-5">
+        <div data-mobile-header-lock className="sticky top-0 z-10 -mx-4 bg-black px-4 pb-3 pt-2">
+          <div className="posh-segment" role="tablist">
             {[
-              { id: "compose", label: "Send Alert" },
-              { id: "automations", label: `Auto-Alerts (${activeWorkflowsCount})` },
-              { id: "history", label: `History (${campaigns.length})` },
-            ].map((tab) => (
+              { id: "blasts", label: "Blasts" },
+              { id: "automations", label: `Automations${activeCount ? ` (${activeCount} on)` : ""}` },
+            ].map((t) => (
               <button
-                key={tab.id}
+                key={t.id}
                 type="button"
+                role="tab"
+                aria-selected={tab === t.id}
                 onClick={() => {
                   hapticFeedback("light");
-                  setSubTab(tab.id as "compose" | "automations" | "history");
+                  setTab(t.id as "blasts" | "automations");
                 }}
-                className={subTab === tab.id ? "is-active" : ""}
+                className={tab === t.id ? "is-active" : ""}
               >
-                {tab.label}
+                {t.label}
               </button>
             ))}
           </div>
-
-          {subTab === "automations" && onCreateAutomation && (
-            <Button
-              variant="gold"
-              className="min-h-[40px] px-4 text-[12px] w-full sm:w-auto shrink-0"
-              onClick={() => setShowNewAutoModal(true)}
-            >
-              <Plus size={15} />
-              New Auto-Alert
-            </Button>
-          )}
+          <p className="mt-2 text-[12px] text-[#8C92A0]">
+            {tab === "blasts"
+              ? "A blast goes out once, now or at a time you pick, to the people you choose."
+              : "Automations send themselves to one person at a time when something happens, like a purchase or an upcoming show."}
+          </p>
         </div>
 
-        {/* TAB 1: STREAMLINED CAMPAIGN COMPOSER */}
-        {subTab === "compose" && (
+        {tab === "automations" && onCreateAutomation && onUpdateAutomation && onDeleteAutomation ? (
+          <AutomationSettingsView
+            embedded
+            automations={automations}
+            events={selectable}
+            onToggleAutomation={onToggleAutomation}
+            onUpdateAutomation={onUpdateAutomation}
+            onCreateAutomation={onCreateAutomation}
+            onDeleteAutomation={onDeleteAutomation}
+          />
+        ) : (
           <div className="space-y-5">
-            {/* Step 1: 1-Click Goal Recipes */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-[#8C92A0]">
-                    1. Pick a Quick Recipe (auto-fills below)
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setActiveRecipeId("blank");
-                      setSubject("");
-                      setMessage("");
-                      setCampaignName("");
-                    }}
-                    className="text-[11px] font-semibold text-[#8C92A0] hover:text-[#F0F1F5]"
-                  >
-                    Start Blank
-                  </button>
-                </div>
-                <div className="flex gap-2 overflow-x-auto md:flex-wrap no-scrollbar pb-0.5">
-                  {ALERT_RECIPES.map((recipe) => {
-                    const selected = activeRecipeId === recipe.id;
-                    return (
-                      <button
-                        key={recipe.id}
-                        type="button"
-                        onClick={() => applyRecipe(recipe)}
-                        className={`min-h-[36px] px-3 rounded-xl border text-[12px] font-semibold whitespace-nowrap shrink-0 transition-colors ${
-                          selected
-                            ? "bg-[#F5A524]/15 border-[#F5A524]/60 text-[#F5A524]"
-                            : "bg-[#13151B] border-white/[0.08] text-[#C8CDD8] hover:border-white/20"
-                        }`}
-                      >
-                        {recipe.label}
-                      </button>
-                    );
-                  })}
-                </div>
+            <div className="space-y-2">
+              <div className="flex items-center justify-between">
+                <span className="text-[12px] font-semibold text-[#8C92A0]">Start from</span>
+                <button type="button" onClick={reset} className="text-[11px] font-semibold text-[#8C92A0] hover:text-[#F0F1F5]">
+                  Blank
+                </button>
               </div>
-
-              {/* Step 2: Show, Audience & Channel */}
-              <Card className="space-y-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold text-[#8C92A0] block">
-                      2. Show / Ticket Link
-                    </label>
-                    <select
-                      value={activeEvent?.id || ""}
-                      onChange={(e) => setSelectedEventId(e.target.value)}
-                      className="co-input py-2.5 text-[13px]"
-                    >
-                      {events.map((ev) => (
-                        <option key={ev.id} value={ev.id}>
-                          {ev.name} ({ev.status})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1.5">
-                    <label className="text-[11px] font-semibold text-[#8C92A0] block">
-                      Channel
-                    </label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {[
-                        { id: "sms", label: "SMS", icon: MessageSquare },
-                        { id: "email", label: "Email", icon: Mail },
-                        { id: "both", label: "Both", icon: Send },
-                      ].map((opt) => (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          onClick={() => setChannel(opt.id as "sms" | "email" | "both")}
-                          className={`min-h-[42px] px-2 rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap ${
-                            channel === opt.id
-                              ? "bg-[#232734] text-[#F5A524] border-[#F5A524]/50"
-                              : "bg-[#0B0C10] text-[#8C92A0] border-white/[0.08] hover:text-[#F0F1F5]"
-                          }`}
-                        >
-                          <opt.icon size={13} />
-                          {opt.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Audience Selection */}
-                <div className="space-y-2 pt-1 border-t border-white/[0.06]">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[11px] font-semibold text-[#8C92A0]">Audience</span>
-                    <span className="text-[12px] font-semibold text-[#34D399] tabular-nums">
-                      {activeSegment.reachableCount} opted-in fans will receive this
-                    </span>
-                  </div>
-                  <select
-                    value={segment}
-                    onChange={(e) => setSegment(e.target.value)}
-                    className="co-input py-2.5 text-[13px]"
+              <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5 md:flex-wrap">
+                {BLAST_RECIPES.map((recipe) => (
+                  <button
+                    key={recipe.id}
+                    type="button"
+                    aria-pressed={recipeId === recipe.id}
+                    onClick={() => applyRecipe(recipe)}
+                    className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-[12px] font-semibold transition-colors ${
+                      recipeId === recipe.id
+                        ? "border-[#F5A524]/60 bg-[#F5A524]/15 text-[#F5A524]"
+                        : "border-white/[0.08] bg-[#13151B] text-[#C8CDD8] hover:border-white/20"
+                    }`}
                   >
-                    {segmentOptions.map((seg) => (
-                      <option key={seg.label} value={seg.label}>
-                        {seg.label} ({seg.reachableCount} opted-in)
+                    {recipe.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <Card className="space-y-4">
+              {selectable.length > 0 && (
+                <label className="block space-y-1.5">
+                  <span className="block text-[11px] font-semibold text-[#8C92A0]">About which event</span>
+                  <select value={eventId} onChange={(e) => pickEvent(e.target.value)} className="co-input py-2.5 text-[13px]">
+                    {selectable.map((ev) => (
+                      <option key={ev.id} value={ev.id}>
+                        {ev.name} ({ev.status})
                       </option>
                     ))}
                   </select>
-                </div>
-
-                {/* Delivery Timing */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1 border-t border-white/[0.06]">
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setDeliveryMode("now")}
-                      className={`min-h-[40px] rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                        deliveryMode === "now"
-                          ? "bg-[#232734] border-white/[0.15] text-[#F0F1F5]"
-                          : "bg-[#0B0C10] border-white/[0.07] text-[#8C92A0]"
-                      }`}
-                    >
-                      <Send size={13} />
-                      Send Now
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDeliveryMode("schedule")}
-                      className={`min-h-[40px] rounded-xl border text-[12px] font-semibold flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                        deliveryMode === "schedule"
-                          ? "bg-[#232734] border-[#F5A524]/50 text-[#F5A524]"
-                          : "bg-[#0B0C10] border-white/[0.07] text-[#8C92A0]"
-                      }`}
-                    >
-                      <CalendarClock size={13} />
-                      Schedule
-                    </button>
-                  </div>
-
-                  {deliveryMode === "schedule" ? (
-                    <input
-                      type="datetime-local"
-                      value={scheduledDateTime}
-                      onChange={(e) => setScheduledDateTime(e.target.value)}
-                      className="co-input py-2 text-[13px] tabular-nums"
-                    />
-                  ) : (
-                    <div className="flex items-center text-[12px] text-[#8C92A0] px-1">
-                      Sends immediately upon confirmation
-                    </div>
-                  )}
-                </div>
-              </Card>
-
-              {/* Step 3: Message Copy */}
-              <Card className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-[#8C92A0]">3. Message Copy</span>
-                  <span className="text-[11px] text-[#8C92A0] tabular-nums">
-                    {renderedPreview.length} chars · {smsSegments} SMS{" "}
-                    {smsSegments === 1 ? "part" : "parts"}
-                  </span>
-                </div>
-
-                {(channel === "email" || channel === "both") && (
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-[#8C92A0] block">Email Subject Line</label>
-                    <input
-                      value={subject}
-                      onChange={(e) => setSubject(e.target.value)}
-                      placeholder="e.g. Tonight at Buffalo RiverWorks — Doors & VIP Entry"
-                      className="co-input py-2.5 text-[13px]"
-                    />
-                  </div>
-                )}
-
-                <textarea
-                  value={message}
-                  onChange={(e) => setMessage(e.target.value)}
-                  rows={4}
-                  placeholder="Write your announcement..."
-                  className="co-input resize-none text-[13px] leading-relaxed"
+                  <span className="block text-[10px] text-[#676C7A]">Fills in the event name, venue, date and links.</span>
+                </label>
+              )}
+              <div className="border-t border-white/[0.06] pt-3">
+                <AudiencePicker
+                  value={audience}
+                  onChange={(next) => {
+                    setAudience(next);
+                    if (next.kind === "event_ticket_holders") setEventId(next.event_id);
+                  }}
+                  events={selectable}
+                  channel={channel}
+                  onPreview={(def, ch) => service.previewAudience(def, ch)}
+                  onReachable={setReachable}
                 />
-
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex flex-wrap gap-1.5">
-                    {FRIENDLY_TOKENS.map((item) => (
-                      <button
-                        key={item.token}
-                        type="button"
-                        onClick={() => insertToken(item.token, setMessage)}
-                        className="px-2.5 py-1 rounded-lg bg-[#0B0C10] border border-white/[0.08] text-[11px] font-medium text-[#C8CDD8] hover:border-[#F5A524]/50 hover:text-[#F0F1F5] whitespace-nowrap"
-                      >
-                        + {item.label}
-                      </button>
-                    ))}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowCustomName((v) => !v)}
-                    className="text-[11px] font-semibold text-[#8C92A0] hover:text-[#F5A524]"
-                  >
-                    {showCustomName ? "Hide log title" : "+ Custom log title"}
-                  </button>
-                </div>
-
-                {showCustomName && (
-                  <input
-                    value={campaignName}
-                    onChange={(e) => setCampaignName(e.target.value)}
-                    placeholder="Internal log name (auto-named if left blank)"
-                    className="co-input py-2 text-[13px]"
-                  />
-                )}
-              </Card>
-
-            {/* Live Fan Preview & Send */}
-            <div className="space-y-4">
-              <div className="rounded-2xl bg-[#101218] border border-white/[0.08] p-4 md:p-5 space-y-3">
-                <div className="flex items-center justify-between text-[11px] text-[#8C92A0]">
-                  <span className="font-semibold text-[#F5A524]">
-                    Live Fan Preview ·{" "}
-                    {channel === "email" ? "Email" : channel === "both" ? "SMS & Email" : "SMS"}
-                  </span>
-                  <span>Shown as: {activeSegment.sampleFirstName}</span>
-                </div>
-
-                {channel !== "sms" && (
-                  <div className="pb-2 border-b border-white/[0.06]">
-                    <p className="text-[11px] text-[#676C7A]">Subject</p>
-                    <p className="text-[13px] font-semibold text-[#F0F1F5] mt-0.5">
-                      {renderedSubject || "Add an email subject line..."}
-                    </p>
-                  </div>
-                )}
-
-                <div className="bg-[#1C212E] text-[#ECEEF2] rounded-2xl rounded-tl-sm px-4 py-3 text-[13px] leading-relaxed break-words">
-                  {renderedPreview || "Your preview appears here as you type..."}
-                </div>
-
-                <div className="pt-2 border-t border-white/[0.06] space-y-1 text-[12px] text-[#8C92A0] tabular-nums">
-                  <div className="flex justify-between">
-                    <span>Recipients</span>
-                    <span className="font-semibold text-[#F0F1F5]">
-                      {activeSegment.reachableCount} opted-in · {segment}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span>Timing</span>
-                    <span className="font-semibold text-[#F0F1F5]">
-                      {deliveryMode === "schedule"
-                        ? scheduledDateTime.replace("T", " ")
-                        : "Send immediately"}
-                    </span>
-                  </div>
-                </div>
-
-                <Button
-                  variant="gold"
-                  disabled={activeSegment.reachableCount === 0 || !message.trim()}
-                  className="w-full mt-1"
-                  onClick={handleSend}
-                >
-                  {deliveryMode === "schedule" ? <CalendarClock size={16} /> : <Send size={16} />}
-                  {activeSegment.reachableCount === 0
-                    ? "No Opted-In Contacts Match"
-                    : deliveryMode === "schedule"
-                      ? `Schedule for ${activeSegment.reachableCount} Contacts`
-                      : `Send Alert to ${activeSegment.reachableCount} Contacts`}
-                </Button>
               </div>
-            </div>
-          </div>
-        )}
+            </Card>
 
-        {/* TAB 2: STREAMLINED AUTO-ALERTS (WORKFLOWS) */}
-        {subTab === "automations" && (
-          <div className="space-y-4">
-            <p className="text-[13px] text-[#8C92A0] leading-relaxed">
-              Toggle automatic fan alerts on or off, or customize timing and copy. Every message
-              renders live using your show details.
-            </p>
+            <Card>
+              <MessageComposer
+                channel={channel}
+                onChannel={setChannel}
+                subject={subject}
+                onSubject={setSubject}
+                message={message}
+                onMessage={setMessage}
+                sampleEvent={event}
+                sampleName={sampleName}
+              />
+            </Card>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-              {automations.map((rule) => {
-                const isEditing = editingAutoId === rule.id;
-                const liveSample = renderLiveTemplate(
-                  isEditing ? autoDraft.template : rule.template,
-                  {
-                    firstName: customers[0]?.name.split(" ")[0] || "Marcus",
-                    event: activeEvent,
-                    ticketUrl: resolvedTicketUrl,
-                  },
-                );
-
-                return (
-                  <Card key={rule.id} className="space-y-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <Zap
-                            size={15}
-                            className={
-                              rule.enabled ? "text-[#F5A524] shrink-0" : "text-[#676C7A] shrink-0"
-                            }
-                          />
-                          <p className="font-bold text-[15px] text-[#F0F1F5] truncate">
-                            {rule.name}
-                          </p>
-                        </div>
-                        <p className="text-[12px] text-[#8C92A0] mt-1">
-                          {rule.trigger} · {rule.delayLabel || "Instant"} ·{" "}
-                          {rule.channel === "both" ? "SMS + Email" : rule.channel.toUpperCase()}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={`Toggle ${rule.name}`}
-                        onClick={() => {
-                          hapticFeedback("medium");
-                          onToggleAutomation(rule.id);
-                        }}
-                        className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${
-                          rule.enabled ? "bg-[#34D399]" : "bg-[#2B2F3C]"
-                        }`}
-                      >
-                        <div
-                          className={`w-5 h-5 rounded-full bg-[#0B0C10] transition-transform ${
-                            rule.enabled ? "translate-x-5" : "translate-x-0"
-                          }`}
-                        />
-                      </button>
-                    </div>
-
-                    {isEditing ? (
-                      <div className="space-y-3 pt-2 border-t border-white/[0.06]">
-                        <div className="space-y-1">
-                          <label className="text-[11px] text-[#8C92A0] block">When it sends</label>
-                          <select
-                            value={autoDraft.trigger}
-                            onChange={(e) =>
-                              setAutoDraft({ ...autoDraft, trigger: e.target.value })
-                            }
-                            className="co-input py-2 text-[12px]"
-                          >
-                            {TRIGGER_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {opt}
-                              </option>
-                            ))}
-                            {!TRIGGER_OPTIONS.includes(autoDraft.trigger) && (
-                              <option value={autoDraft.trigger}>{autoDraft.trigger}</option>
-                            )}
-                          </select>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-[11px] text-[#8C92A0] block">Timing</label>
-                          <div className="flex flex-wrap gap-1.5">
-                            {TIMING_PRESETS.map((preset) => (
-                              <button
-                                key={preset}
-                                type="button"
-                                onClick={() => setAutoDraft({ ...autoDraft, delayLabel: preset })}
-                                className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap ${
-                                  autoDraft.delayLabel === preset
-                                    ? "bg-[#232734] border-[#F5A524]/50 text-[#F5A524]"
-                                    : "bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]"
-                                }`}
-                              >
-                                {preset}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label className="text-[11px] text-[#8C92A0] block">Channel</label>
-                          <div className="grid grid-cols-3 gap-1.5">
-                            {(["sms", "email", "both"] as const).map((ch) => (
-                              <button
-                                key={ch}
-                                type="button"
-                                onClick={() => setAutoDraft({ ...autoDraft, channel: ch })}
-                                className={`min-h-[36px] rounded-lg border text-[11px] font-semibold whitespace-nowrap ${
-                                  autoDraft.channel === ch
-                                    ? "bg-[#232734] border-[#F5A524]/50 text-[#F5A524]"
-                                    : "bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]"
-                                }`}
-                              >
-                                {ch === "both" ? "SMS + Email" : ch.toUpperCase()}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5">
-                          <label className="text-[11px] text-[#8C92A0] block">Message</label>
-                          <textarea
-                            value={autoDraft.template}
-                            onChange={(e) =>
-                              setAutoDraft({ ...autoDraft, template: e.target.value })
-                            }
-                            rows={3}
-                            className="co-input text-[12px] leading-relaxed resize-none"
-                          />
-                          <div className="flex flex-wrap gap-1">
-                            {AUTO_TOKENS.map((item) => (
-                              <button
-                                key={item.token}
-                                type="button"
-                                onClick={() =>
-                                  setAutoDraft((prev) => ({
-                                    ...prev,
-                                    template: `${prev.template}${prev.template.endsWith(" ") || prev.template === "" ? "" : " "}${item.token}`,
-                                  }))
-                                }
-                                className="px-2 py-1 rounded-md bg-[#0B0C10] border border-white/[0.08] text-[10px] font-medium text-[#C8CDD8] hover:border-[#F5A524]/50 whitespace-nowrap"
-                              >
-                                + {item.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="rounded-xl bg-[#0B0C10] border border-white/[0.06] p-2.5 space-y-1">
-                          <p className="text-[10px] font-semibold text-[#F5A524]">Live Sample</p>
-                          <p className="text-[12px] text-[#D5D8E2] leading-relaxed">{liveSample}</p>
-                        </div>
-
-                        <div className="flex items-center gap-2 pt-1">
-                          {onDeleteAutomation && automations.length > 1 && (
-                            <button
-                              type="button"
-                              aria-label={`Delete ${rule.name}`}
-                              onClick={async () => {
-                                await onDeleteAutomation(rule.id);
-                                setEditingAutoId(null);
-                                showToast("Auto-alert deleted.");
-                              }}
-                              className="min-w-[38px] min-h-[38px] rounded-xl bg-[#1B1E27] border border-white/[0.08] flex items-center justify-center text-[#F87171]"
-                            >
-                              <Trash2 size={14} />
-                            </button>
-                          )}
-                          <Button
-                            variant="secondary"
-                            className="flex-1 min-h-[38px] text-xs"
-                            onClick={() => setEditingAutoId(null)}
-                          >
-                            Cancel
-                          </Button>
-                          <Button
-                            variant="gold"
-                            className="flex-1 min-h-[38px] text-xs"
-                            onClick={async () => {
-                              if (onUpdateAutomation) {
-                                await onUpdateAutomation(rule.id, {
-                                  trigger: autoDraft.trigger,
-                                  delayLabel: autoDraft.delayLabel,
-                                  channel: autoDraft.channel,
-                                  template: autoDraft.template,
-                                });
-                                showToast(`${rule.name} updated.`);
-                              }
-                              setEditingAutoId(null);
-                            }}
-                          >
-                            Save
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        <div className="bg-[#0B0C10] border border-white/[0.05] rounded-xl p-3 space-y-1">
-                          <p className="text-[11px] font-semibold text-[#676C7A]">
-                            What fans receive
-                          </p>
-                          <p className="text-[13px] text-[#D5D8E2] leading-relaxed">{liveSample}</p>
-                        </div>
-                        <div className="flex items-center justify-between text-[12px] pt-1 border-t border-white/[0.06]">
-                          <div className="flex items-center gap-2 tabular-nums">
-                            <span
-                              className={
-                                rule.enabled ? "text-[#34D399] font-semibold" : "text-[#676C7A]"
-                              }
-                            >
-                              {rule.enabled ? "Active" : "Paused"}
-                            </span>
-                            <span className="text-[#676C7A]">·</span>
-                            <span className="text-[#8C92A0]">
-                              {rule.sentCount.toLocaleString()} sent
-                            </span>
-                          </div>
-                          {onUpdateAutomation && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingAutoId(rule.id);
-                                setAutoDraft({
-                                  name: rule.name,
-                                  trigger: rule.trigger,
-                                  delayLabel: rule.delayLabel || "Instant",
-                                  channel: rule.channel,
-                                  template: rule.template,
-                                });
-                              }}
-                              className="text-[12px] font-semibold text-[#F5A524] flex items-center gap-1"
-                            >
-                              <Edit3 size={12} />
-                              Customize
-                            </button>
-                          )}
-                        </div>
-                      </>
-                    )}
-                  </Card>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* TAB 3: CAMPAIGN HISTORY */}
-        {subTab === "history" && (
-          <div>
-            {campaigns.length === 0 ? (
-              <Card className="py-12 text-center space-y-2">
-                <Send size={30} className="mx-auto text-[#676C7A]" />
-                <p className="text-sm text-[#8C92A0]">No alerts sent or scheduled yet.</p>
-              </Card>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {campaigns.map((cmp) => (
-                  <Card key={cmp.id} className="space-y-2.5 flex flex-col justify-between">
-                    <div className="space-y-2">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <p className="font-bold text-[14px] text-[#F0F1F5] truncate">
-                            {cmp.name}
-                          </p>
-                          <p className="text-[12px] text-[#8C92A0] mt-0.5">
-                            {cmp.channel.toUpperCase()} · {cmp.segment} · {cmp.sentAt}
-                          </p>
-                        </div>
-                        <span
-                          className={`text-[12px] font-semibold shrink-0 flex items-center gap-1 ${
-                            cmp.status === "scheduled" ? "text-[#F5A524]" : "text-[#34D399]"
-                          }`}
-                        >
-                          {cmp.status === "scheduled" && <Clock size={12} />}
-                          {cmp.status}
-                        </span>
-                      </div>
-                      <p className="text-[13px] text-[#C4C8D4] line-clamp-2 leading-relaxed">
-                        {cmp.message}
-                      </p>
-                    </div>
-                    <div className="flex items-center justify-between pt-2 border-t border-white/[0.06] text-[12px] text-[#8C92A0] tabular-nums">
-                      <div className="flex items-center gap-2">
-                        <span>{cmp.recipientCount.toLocaleString()} recipients</span>
-                        <span>·</span>
-                        <span>{cmp.deliveryRate}</span>
-                        <span>·</span>
-                        <span className="text-[#F5A524]">{cmp.engagementRate}</span>
-                      </div>
-                      <div className="flex items-center gap-2.5">
-                        {cmp.status === "scheduled" && onDispatchCampaign && (
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              await onDispatchCampaign(cmp.id);
-                              showToast(`Dispatched "${cmp.name}" now.`);
-                            }}
-                            className="text-[11px] font-semibold text-[#34D399]"
-                          >
-                            Send Now
-                          </button>
-                        )}
-                        {cmp.status === "scheduled" && onDeleteCampaign && (
-                          <button
-                            type="button"
-                            aria-label={`Cancel ${cmp.name}`}
-                            onClick={async () => {
-                              await onDeleteCampaign(cmp.id);
-                              showToast("Scheduled alert cancelled.");
-                            }}
-                            className="text-[#F87171]"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setChannel(cmp.channel);
-                            setSubject(cmp.subject || "");
-                            setMessage(cmp.message);
-                            setCampaignName(`${cmp.name} (Copy)`);
-                            setShowCustomName(true);
-                            setSubTab("compose");
-                            showToast("Loaded into alert composer.");
-                          }}
-                          className="text-[11px] font-semibold text-[#9499A6] hover:text-[#F0F1F5] flex items-center gap-1"
-                        >
-                          <Copy size={12} />
-                          Duplicate
-                        </button>
-                      </div>
-                    </div>
-                  </Card>
+            <Card className="space-y-3">
+              <div className="grid grid-cols-2 gap-1.5">
+                {(["now", "later"] as const).map((mode) => (
+                  <button
+                    key={mode}
+                    type="button"
+                    aria-pressed={when === mode}
+                    onClick={() => setWhen(mode)}
+                    className={`flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl border text-[12px] font-semibold ${
+                      when === mode ? "border-[#F5A524]/50 bg-[#232734] text-[#F5A524]" : "border-white/[0.07] bg-[#0B0C10] text-[#8C92A0]"
+                    }`}
+                  >
+                    {mode === "now" ? <Send size={13} /> : <CalendarClock size={13} />}
+                    {mode === "now" ? "Send now" : "Schedule"}
+                  </button>
                 ))}
               </div>
+              {when === "later" && (
+                <input
+                  type="datetime-local"
+                  aria-label="Send at"
+                  value={scheduledAt}
+                  onChange={(e) => setScheduledAt(e.target.value)}
+                  className="co-input py-2 text-[13px] tabular-nums"
+                />
+              )}
+              <input
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Name for your records (optional)"
+                className="co-input py-2 text-[13px]"
+              />
+              {needsSubject && message.trim() && <p className="text-[11px] text-[#F5A524]">Add an email subject.</p>}
+              {scheduleInPast && <p className="text-[11px] text-[#F87171]">Pick a time in the future.</p>}
+              <Button variant="gold" className="w-full" disabled={!canSend} onClick={() => void send()}>
+                {when === "later" ? <CalendarClock size={16} /> : <Send size={16} />}
+                {sending
+                  ? "Sending…"
+                  : reachable === 0
+                    ? "Nobody in this audience can be reached"
+                    : reachable == null
+                      ? "Counting audience…"
+                      : when === "later"
+                        ? `Schedule for ${reachable} ${reachable === 1 ? "person" : "people"}`
+                        : `Send to ${reachable} ${reachable === 1 ? "person" : "people"}`}
+              </Button>
+            </Card>
+
+            {scheduled.length > 0 && (
+              <section className="space-y-2.5">
+                <p className="text-[13px] font-bold text-[#F5A524]">Scheduled & drafts</p>
+                {scheduled.map(campaignRow)}
+              </section>
             )}
+            <section className="space-y-2.5">
+              <p className="text-[13px] font-bold text-[#F5A524]">Sent</p>
+              {history.length === 0 ? (
+                <p className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-[12px] text-[#8C92A0]">
+                  Nothing sent yet.
+                </p>
+              ) : (
+                history.map(campaignRow)
+              )}
+            </section>
           </div>
         )}
       </div>
-
-      {/* Create New Auto-Alert Sheet / Modal */}
-      <AnimatePresence>
-        {showNewAutoModal && onCreateAutomation && (
-          <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end md:items-center justify-center p-0 md:p-4">
-            <motion.div
-              initial={{ opacity: 0, y: 20 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 20 }}
-              className="w-full md:max-w-lg bg-[#13151B] border-t md:border border-white/10 rounded-t-3xl md:rounded-2xl p-5 space-y-4 max-h-[90dvh] overflow-y-auto"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="text-[16px] font-bold text-[#F0F1F5]">New Auto-Alert</h3>
-                <button
-                  type="button"
-                  onClick={() => setShowNewAutoModal(false)}
-                  className="text-[#8C92A0] hover:text-[#F0F1F5]"
-                >
-                  <X size={18} />
-                </button>
-              </div>
-
-              <div className="space-y-3">
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-[#8C92A0] block">
-                    Rule Name
-                  </label>
-                  <input
-                    value={newAuto.name}
-                    onChange={(e) => setNewAuto({ ...newAuto, name: e.target.value })}
-                    placeholder="e.g. 2-Hour Doors Reminder"
-                    className="co-input py-2.5 text-[13px]"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#8C92A0] block">
-                      When to Send
-                    </label>
-                    <select
-                      value={newAuto.trigger}
-                      onChange={(e) => setNewAuto({ ...newAuto, trigger: e.target.value })}
-                      className="co-input py-2.5 text-[12px]"
-                    >
-                      {TRIGGER_OPTIONS.map((opt) => (
-                        <option key={opt} value={opt}>
-                          {opt}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#8C92A0] block">
-                      Channel
-                    </label>
-                    <div className="grid grid-cols-3 gap-1.5">
-                      {(["sms", "email", "both"] as const).map((ch) => (
-                        <button
-                          key={ch}
-                          type="button"
-                          onClick={() => setNewAuto({ ...newAuto, channel: ch })}
-                          className={`min-h-[40px] rounded-xl border text-[11px] font-semibold ${
-                            newAuto.channel === ch
-                              ? "bg-[#232734] border-[#F5A524]/50 text-[#F5A524]"
-                              : "bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]"
-                          }`}
-                        >
-                          {ch === "both" ? "Both" : ch.toUpperCase()}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <label className="text-[11px] font-semibold text-[#8C92A0] block">Timing</label>
-                  <div className="flex flex-wrap gap-1.5">
-                    {TIMING_PRESETS.map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setNewAuto({ ...newAuto, delayLabel: preset })}
-                        className={`px-2.5 py-1 rounded-lg border text-[11px] font-medium whitespace-nowrap ${
-                          newAuto.delayLabel === preset
-                            ? "bg-[#232734] border-[#F5A524]/50 text-[#F5A524]"
-                            : "bg-[#0B0C10] border-white/[0.08] text-[#8C92A0]"
-                        }`}
-                      >
-                        {preset}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <label className="text-[11px] font-semibold text-[#8C92A0] block">Message</label>
-                  <textarea
-                    value={newAuto.template}
-                    onChange={(e) => setNewAuto({ ...newAuto, template: e.target.value })}
-                    rows={3}
-                    className="co-input text-[12px] leading-relaxed resize-none"
-                  />
-                  <div className="flex flex-wrap gap-1">
-                    {AUTO_TOKENS.map((item) => (
-                      <button
-                        key={item.token}
-                        type="button"
-                        onClick={() =>
-                          setNewAuto((prev) => ({
-                            ...prev,
-                            template: `${prev.template}${prev.template.endsWith(" ") || prev.template === "" ? "" : " "}${item.token}`,
-                          }))
-                        }
-                        className="px-2 py-1 rounded-md bg-[#0B0C10] border border-white/[0.08] text-[10px] font-medium text-[#C8CDD8] hover:border-[#F5A524]/50 whitespace-nowrap"
-                      >
-                        + {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="rounded-xl bg-[#0B0C10] border border-white/[0.06] p-3 space-y-1">
-                  <p className="text-[10px] font-semibold text-[#F5A524]">Live Sample Preview</p>
-                  <p className="text-[12px] text-[#D5D8E2] leading-relaxed">
-                    {renderLiveTemplate(newAuto.template, {
-                      firstName: customers[0]?.name.split(" ")[0] || "Marcus",
-                      event: activeEvent,
-                      ticketUrl: resolvedTicketUrl,
-                    })}
-                  </p>
-                </div>
-              </div>
-
-              <Button
-                variant="gold"
-                disabled={!newAuto.name.trim() || !newAuto.template.trim()}
-                className="w-full"
-                onClick={async () => {
-                  await onCreateAutomation({
-                    name: newAuto.name.trim(),
-                    trigger: newAuto.trigger,
-                    triggerKind: triggerKindFor(newAuto.trigger),
-                    delayLabel: newAuto.delayLabel,
-                    delaySeconds: delaySecondsFor(newAuto.delayLabel),
-                    channel: newAuto.channel,
-                    enabled: true,
-                    template: newAuto.template.trim(),
-                  });
-                  setShowNewAutoModal(false);
-                  setNewAuto({
-                    name: "",
-                    trigger: TRIGGER_OPTIONS[2],
-                    delayLabel: "2h before doors",
-                    channel: "sms",
-                    template:
-                      "Hey {{first_name}}, doors for {{event_name}} at {{venue}} open in 2 hours ({{event_time}}). Keep your QR pass handy!",
-                  });
-                  showToast("Auto-alert rule created and enabled.");
-                }}
-              >
-                Create & Enable Auto-Alert
-              </Button>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
     </MobileScreen>
   );
 }
@@ -1390,7 +688,7 @@ export function CRMView({
         channel: blastSheet.channel,
         segment: "Direct Selection",
         audienceDefinition: { kind: "fan_ids", fan_ids: selectedIds },
-        subject: blastSheet.channel === "email" ? blastSubject.trim() || "Message from Covert" : undefined,
+        subject: blastSheet.channel === "email" ? blastSubject.trim() || "A message from Covert" : undefined,
         message: blastMessage.trim(),
         recipientCount: selectedIds.length,
         sentAt: new Date().toISOString(),
@@ -1849,30 +1147,16 @@ export function CRMView({
                     {blastSheet.channel.toUpperCase()}
                   </div>
                 </div>
-                <div className="space-y-3">
-                  {blastSheet.channel === "email" && (
-                    <input
-                      value={blastSubject}
-                      onChange={(e) => setBlastSubject(e.target.value)}
-                      placeholder="Subject line"
-                      className="co-input"
-                    />
-                  )}
-                  <textarea
-                    value={blastMessage}
-                    onChange={(e) => setBlastMessage(e.target.value)}
-                    placeholder={blastSheet.channel === "sms"
-                      ? "Type your SMS message… Use {{first_name}} for personalization."
-                      : "Type your email message…"}
-                    rows={blastSheet.channel === "sms" ? 4 : 6}
-                    className="co-input resize-none"
-                  />
-                  {blastSheet.channel === "sms" && (
-                    <p className="text-[11px] text-[#676C7A] text-right">
-                      {blastMessage.length}/160 chars
-                    </p>
-                  )}
-                </div>
+                <MessageComposer
+                  channel={blastSheet.channel}
+                  subject={blastSubject}
+                  onSubject={setBlastSubject}
+                  message={blastMessage}
+                  onMessage={setBlastMessage}
+                  sampleName={customers.find((c) => selectedIds.includes(c.id))?.name.split(" ")[0]}
+                  showPreview={false}
+                  placeholder={blastSheet.channel === "sms" ? "Type your SMS…" : "Type your email…"}
+                />
                 <div className="flex gap-2.5 pt-1">
                   <Button variant="secondary" className="flex-1" onClick={() => setBlastSheet(null)}>
                     Cancel

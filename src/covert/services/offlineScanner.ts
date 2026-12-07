@@ -48,7 +48,8 @@ async function write(store: string, value: unknown, key?: IDBValidKey) {
   const db = await openDb();
   return new Promise<void>((resolve, reject) => {
     const tx = db.transaction(store, "readwrite");
-    key === undefined ? tx.objectStore(store).put(value) : tx.objectStore(store).put(value, key);
+    if (key === undefined) tx.objectStore(store).put(value);
+    else tx.objectStore(store).put(value, key);
     tx.oncomplete = () => resolve();
     tx.onerror = () => reject(tx.error);
   });

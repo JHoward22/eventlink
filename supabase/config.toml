@@ -1,0 +1,40 @@
+project_id = "dmutcdvqcmchoqqvaftg"
+
+[functions.ticketing-vip-inquiry]
+verify_jwt = true
+
+[functions.ticketing-retrieve]
+verify_jwt = true
+
+[functions.ticketing-checkout]
+verify_jwt = true
+
+[functions.ticketing-manage-event]
+verify_jwt = true
+
+[functions.ticketing-device]
+verify_jwt = true
+
+[functions.ticketing-scan]
+verify_jwt = true
+
+[functions.ticketing-reverse-scan]
+verify_jwt = true
+
+[functions.ticketing-staff-order]
+verify_jwt = true
+
+[functions.ticketing-refund]
+verify_jwt = true
+
+[functions.ticketing-payment-webhook]
+verify_jwt = false
+
+[functions.ticketing-outbox]
+verify_jwt = false
+
+[functions.ticketing-finance]
+verify_jwt = true
+
+[functions.ticketing-platform-admin]
+verify_jwt = true

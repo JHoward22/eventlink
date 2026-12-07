@@ -1,5 +1,5 @@
 // @ts-nocheck -- ported prototype code; strict types pending
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -11,8 +11,8 @@ import {
   Notification,
   Order,
   OperationalStatus,
-  Payout,
   ProviderState,
+  RefundOrderInput,
   SecurityConfig,
   ScannerDevice,
   ScannerAssignment,
@@ -23,15 +23,32 @@ import {
   CancellationRequest,
   RefundRecord,
 } from "./types";
-import { PromoterLayout } from "./components/PromoterViews";
 import { CustomerLayout } from "./components/CustomerViews";
-import { DoorStaffLayout, ScanOutcome } from "./components/DoorViews";
+import type { ScanOutcome } from "./components/DoorViews";
 import { hapticFeedback } from "./components/MobileShell";
 import { getTicketingService, type TicketingSnapshot } from "./services";
 import { requireSupabase } from "./integrations/supabase/client";
 import { StaffSignIn } from "./components/StaffAuthGate";
-import { TicketSetupPage } from "./components/TicketSetupPage";
+// Buyers only download the storefront; staff screens (charts, scanner, PDF export) load on demand.
+const PromoterLayout = lazy(() =>
+  import("./components/PromoterViews").then((m) => ({ default: m.PromoterLayout })),
+);
+const DoorStaffLayout = lazy(() =>
+  import("./components/DoorViews").then((m) => ({ default: m.DoorStaffLayout })),
+);
+const TicketSetupPage = lazy(() =>
+  import("./components/TicketSetupPage").then((m) => ({ default: m.TicketSetupPage })),
+);
+
+function ScreenLoader() {
+  return (
+    <div className="flex flex-1 items-center justify-center bg-background">
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
+    </div>
+  );
+}
 import type { User } from "@supabase/supabase-js";
+import type { DirectMessageInput } from "./domain/contracts";
 
 const EMPTY_PROVIDER_STATE: ProviderState = {
   dataMode: "mock",
@@ -106,7 +123,6 @@ export default function App() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [automations, setAutomations] = useState<AutomationRule[]>([]);
-  const [payouts, setPayouts] = useState<Payout[]>([]);
   const [crew, setCrew] = useState<CrewMember[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
@@ -119,7 +135,10 @@ export default function App() {
     requirePin: false,
   });
   const [providerState, setProviderState] = useState<ProviderState>(EMPTY_PROVIDER_STATE);
-  const [availableBalance, setAvailableBalance] = useState<number>(0);
+  const [access, setAccess] = useState<{ finance: boolean; platformAdmin: boolean }>({
+    finance: false,
+    platformAdmin: false,
+  });
 
   const [userProfile, setUserProfile] = useState<{
     name: string;
@@ -145,7 +164,6 @@ export default function App() {
     if (data.orders) setOrders(data.orders);
     if (data.campaigns) setCampaigns(data.campaigns);
     if (data.automations) setAutomations(data.automations);
-    if (data.payouts) setPayouts(data.payouts);
     if (data.crew) setCrew(data.crew);
     if (data.notifications) setNotifications(data.notifications);
     if (data.auditEvents) setAuditEvents(data.auditEvents);
@@ -156,7 +174,7 @@ export default function App() {
     if (data.refunds) setRefunds(data.refunds);
     if (data.securityConfig) setSecurityConfig(data.securityConfig);
     if (data.providerState) setProviderState(data.providerState);
-    if (typeof data.availableBalance === "number") setAvailableBalance(data.availableBalance);
+    if (data.access) setAccess(data.access);
   };
 
   useEffect(() => {
@@ -310,8 +328,19 @@ export default function App() {
       demoPaymentResult: demoPaymentResult ?? "success",
       marketingConsent: marketingConsent ?? { email: false, sms: false },
     });
+    if (data.redirectUrl) {
+      // Paid tickets: Stripe Checkout takes over; the order is created when Stripe confirms payment.
+      window.location.assign(data.redirectUrl);
+      return new Promise<TicketRecord>(() => undefined);
+    }
     applyBootstrap(data.snapshot);
     return data.tickets[0];
+  };
+
+  const handleConfirmPaidCheckout = async (sessionId: string) => {
+    const result = await service.confirmPaidCheckout(sessionId);
+    if (result.status === "confirmed") applyBootstrap(result.snapshot);
+    return result.status;
   };
 
   const handleUnlockEvent = async (eventId: string, accessCode: string) => {
@@ -343,14 +372,14 @@ export default function App() {
     applyBootstrap(await service.resolveCancellation({ requestId, approve, note }));
   };
 
-  const handleRequestRefund = async (input: {
-    orderId: string;
-    amount: number;
-    reason: string;
-  }) => {
-    const result = await service.requestRefund(input);
+  const handleRefundOrder = async (input: RefundOrderInput) => {
+    const result = await service.refundOrder(input);
     applyBootstrap(result.snapshot);
-    return result.refundId;
+    return { status: result.status };
+  };
+
+  const handleSendDirectMessage = async (customerId: string, message: DirectMessageInput) => {
+    applyBootstrap(await service.messageCustomer(customerId, message));
   };
 
   const handleRevokeScannerDevice = async (deviceId: string) => {
@@ -463,10 +492,6 @@ export default function App() {
     applyBootstrap(await service.bulkCustomers(payload));
   };
 
-  const handleInitiatePayout = async (method: "Standard" | "Instant") => {
-    applyBootstrap(await service.initiatePayout(method));
-  };
-
   const handleAddCrew = async (member: { name: string; role: string; phone: string }) => {
     applyBootstrap(await service.addCrew(member));
   };
@@ -506,6 +531,7 @@ export default function App() {
     <div className="min-h-dvh w-full bg-background text-foreground flex flex-col">
       <div className="w-full h-dvh bg-background flex flex-col overflow-hidden relative">
         {/* Active Role Experience */}
+        <Suspense fallback={<ScreenLoader />}>
         {role === "promoter" &&
         setupEventId &&
         events.find((event) => event.id === setupEventId) ? (
@@ -526,7 +552,7 @@ export default function App() {
               setActiveTab={setActiveTab}
               events={events}
               orders={orders}
-              onRequestRefund={handleRequestRefund}
+              onRefundOrder={handleRefundOrder}
               cancellationRequests={cancellationRequests}
               refunds={refunds}
               onResolveCancellation={handleResolveCancellation}
@@ -551,9 +577,8 @@ export default function App() {
               onUpdateAutomation={handleUpdateAutomation}
               onCreateAutomation={handleCreateAutomation}
               onDeleteAutomation={handleDeleteAutomation}
-              payouts={payouts}
-              availableBalance={availableBalance}
-              onInitiatePayout={handleInitiatePayout}
+              onSendDirectMessage={handleSendDirectMessage}
+              access={access}
               crew={crew}
               onAddCrew={handleAddCrew}
               onRemoveCrew={handleRemoveCrew}
@@ -581,6 +606,7 @@ export default function App() {
             onPurchaseComplete={handlePurchaseComplete}
             onUnlockEvent={handleUnlockEvent}
             onClaimOrder={handleClaimOrder}
+            onConfirmPaidCheckout={handleConfirmPaidCheckout}
             onRequestCancellation={handleRequestCancellation}
             onRequestVipTable={handleRequestVipTable}
             userProfile={userProfile}
@@ -603,6 +629,7 @@ export default function App() {
             onExitDoorMode={() => requestRoleChange("promoter")}
           />
         )}
+        </Suspense>
 
 
         {/* Global Toast */}

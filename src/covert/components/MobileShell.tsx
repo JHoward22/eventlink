@@ -81,7 +81,7 @@ export function MobileHeader({
 }: {
   title?: string;
   subtitle?: string;
-  onBack?: () => void;
+  onBack?: (() => void) | undefined;
   rightAction?: React.ReactNode;
   transparent?: boolean;
 }) {

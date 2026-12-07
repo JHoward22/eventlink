@@ -10,8 +10,14 @@ import type {
   Notification,
   Order,
   OperationalStatus,
-  Payout,
+  AudienceDefinition,
+  AudiencePreview,
+  FinanceOverview,
+  FinanceSummary,
+  PlatformFeeSettings,
+  PlatformOverview,
   ProviderState,
+  RefundOrderInput,
   RefundRecord,
   ScanEvent,
   ScannerDevice,
@@ -28,13 +34,16 @@ import type {
 
 export interface TicketingSnapshot {
   version: number;
+  /** Version of the shared database; features newer than it stay hidden. */
+  schemaVersion: number;
+  /** finance: may see balances, withdraw and refund (owner/admin). platformAdmin: the platform owner only. */
+  access: { finance: boolean; platformAdmin: boolean };
   events: Event[];
   customers: Customer[];
   tickets: TicketRecord[];
   orders: Order[];
   campaigns: Campaign[];
   automations: AutomationRule[];
-  payouts: Payout[];
   crew: CrewMember[];
   notifications: Notification[];
   auditEvents: AuditEvent[];
@@ -46,13 +55,28 @@ export interface TicketingSnapshot {
   refunds: RefundRecord[];
   securityConfig: SecurityConfig;
   providerState: ProviderState;
-  availableBalance: number;
 }
 
 export interface CheckoutResult {
   snapshot: TicketingSnapshot;
   tickets: TicketRecord[];
   order: Order;
+  /** Paid checkout: send the buyer here (Stripe Checkout). tickets/order are empty until they return. */
+  redirectUrl?: string;
+}
+
+export interface FeeConfig {
+  bps: number;
+  fixed: number;
+  cap?: number;
+  /** False until the platform turns Stripe on and this organization can take card payments. */
+  paidCheckout: boolean;
+}
+
+export interface FinanceRange {
+  from?: string | undefined;
+  to?: string | undefined;
+  eventId?: string | undefined;
 }
 
 export interface ScanOutcome {
@@ -84,11 +108,6 @@ export interface TicketingService {
     approve: boolean;
     note?: string;
   }): Promise<TicketingSnapshot>;
-  requestRefund(input: {
-    orderId: string;
-    amount: number;
-    reason: string;
-  }): Promise<{ snapshot: TicketingSnapshot; refundId: string }>;
   submitVipInquiry(input: VipInquiryInput): Promise<TicketingSnapshot>;
   scan(input: ScanInput): Promise<{ snapshot: TicketingSnapshot; outcome: ScanOutcome }>;
   reconcileOfflineScans(): Promise<{
@@ -132,7 +151,32 @@ export interface TicketingService {
   updateAutomation(id: string, patch: Partial<AutomationRule>): Promise<TicketingSnapshot>;
   createAutomation(rule: Omit<AutomationRule, "id" | "sentCount">): Promise<TicketingSnapshot>;
   deleteAutomation(id: string): Promise<TicketingSnapshot>;
-  initiatePayout(method: "Standard" | "Instant"): Promise<TicketingSnapshot>;
+  /** The service fee checkout shows before reserving; the server recomputes it on the hold. */
+  getFeeConfig(eventId: string): Promise<FeeConfig>;
+  previewAudience(
+    definition: AudienceDefinition,
+    channel: "sms" | "email" | "both",
+  ): Promise<AudiencePreview>;
+  /** Called on the page Stripe sends the buyer back to. */
+  confirmPaidCheckout(
+    sessionId: string,
+  ): Promise<{ status: "pending" | "confirmed" | "expired"; snapshot: TicketingSnapshot }>;
+  refundOrder(
+    input: RefundOrderInput,
+  ): Promise<{ snapshot: TicketingSnapshot; refundId: string; status: string }>;
+  getFinanceOverview(): Promise<FinanceOverview>;
+  getFinanceSummary(range: FinanceRange): Promise<FinanceSummary>;
+  /** Returns the Stripe page to open (onboarding or the Express dashboard). */
+  startPayoutOnboarding(): Promise<string>;
+  openPayoutDashboard(): Promise<string>;
+  requestPayout(input: { amount: number; method: "standard" | "instant" }): Promise<FinanceOverview>;
+  getPlatformOverview(range: FinanceRange): Promise<PlatformOverview>;
+  updatePlatformFees(settings: PlatformFeeSettings): Promise<PlatformOverview>;
+  setOrganizationFeeOverride(organizationId: string, bps: number | null): Promise<PlatformOverview>;
+  requestPlatformPayout(input: {
+    amount: number;
+    method: "standard" | "instant";
+  }): Promise<PlatformOverview>;
   addCrew(member: { name: string; role: string; phone: string }): Promise<TicketingSnapshot>;
   removeCrew(id: string): Promise<TicketingSnapshot>;
   markNotificationsRead(): Promise<TicketingSnapshot>;

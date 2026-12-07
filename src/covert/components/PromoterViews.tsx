@@ -28,6 +28,7 @@ import {
   Upload,
   User,
   Users,
+  Wallet,
   X,
   XCircle,
 } from "lucide-react";
@@ -56,8 +57,9 @@ import {
   Notification,
   Order,
   OperationalStatus,
-  Payout,
+  AudienceDefinition,
   ProviderState,
+  RefundOrderInput,
   PromoCode,
   SecurityConfig,
   ScannerDevice,
@@ -79,6 +81,13 @@ import {
 import { AlertsHubView, CRMView, CustomerProfileView } from "./AlertsCRMViews";
 import { EventDetailView } from "./CustomerViews";
 import { OrdersView, ReportsView, SettingsView } from "./EnterpriseViews";
+import { AudiencePicker } from "./AudiencePicker";
+import { MessageComposer } from "./MessageComposer";
+import { FinancesView } from "./FinancesView";
+import { PlatformAdminView } from "./PlatformAdminView";
+import { audienceLabel } from "../messaging";
+import { getTicketingService } from "../services";
+import type { DirectMessageInput } from "../domain/contracts";
 
 const compactMoney = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -110,7 +119,7 @@ export function PromoterLayout({
   setActiveTab,
   events,
   orders,
-  onRequestRefund,
+  onRefundOrder,
   cancellationRequests,
   refunds,
   onResolveCancellation,
@@ -132,9 +141,8 @@ export function PromoterLayout({
   onCreateAutomation,
   onDeleteAutomation,
   onBulkCustomers,
-  payouts,
-  availableBalance,
-  onInitiatePayout,
+  onSendDirectMessage,
+  access,
   crew,
   onAddCrew,
   onRemoveCrew,
@@ -155,7 +163,7 @@ export function PromoterLayout({
   setActiveTab: (t: string) => void;
   events: Event[];
   orders: Order[];
-  onRequestRefund: (input: { orderId: string; amount: number; reason: string }) => Promise<string>;
+  onRefundOrder: (input: RefundOrderInput) => Promise<{ status: string }>;
   cancellationRequests: CancellationRequest[];
   refunds: import("../types").RefundRecord[];
   onResolveCancellation: (requestId: string, approve: boolean, note?: string) => Promise<void>;
@@ -183,9 +191,8 @@ export function PromoterLayout({
     tag?: string;
     lifecycleStage?: Customer["lifecycleStage"];
   }) => Promise<void>;
-  payouts: Payout[];
-  availableBalance: number;
-  onInitiatePayout: (method: "Standard" | "Instant") => Promise<void>;
+  onSendDirectMessage: (customerId: string, message: DirectMessageInput) => Promise<void>;
+  access: { finance: boolean; platformAdmin: boolean };
   crew: CrewMember[];
   onAddCrew: (member: { name: string; role: string; phone: string }) => Promise<void>;
   onRemoveCrew: (id: string) => Promise<void>;
@@ -282,8 +289,9 @@ export function PromoterLayout({
   const navItems = [
     { id: "home", label: "Home", icon: Home },
     { id: "events", label: "Events", icon: Calendar },
-    { id: "alerts", label: "Campaigns", icon: Megaphone },
+    { id: "alerts", label: "Messages", icon: Megaphone },
     { id: "reports", label: "Reports", icon: BarChart3 },
+    ...(access.finance ? [{ id: "finances", label: "Finances", icon: Wallet }] : []),
     { id: "ops", label: "Settings", icon: Settings },
   ];
 
@@ -318,10 +326,20 @@ export function PromoterLayout({
     },
     {
       label: "Reports",
-      hint: "Sales, attendance and exports",
+      hint: "Sales, refunds, attendance and exports",
       icon: BarChart3,
       run: () => setActiveTab("reports"),
     },
+    ...(access.finance
+      ? [
+          {
+            label: "Finances",
+            hint: "Balance, withdraw and refunds",
+            icon: Wallet,
+            run: () => setActiveTab("finances"),
+          },
+        ]
+      : []),
     {
       label: "Fan preview",
       hint: "Review the public ticket experience",
@@ -670,7 +688,7 @@ export function PromoterLayout({
           productionMode={productionMode}
           cancellationRequests={cancellationRequests.filter((r) => r.eventId === viewingEvent.id)}
           onResolveCancellation={onResolveCancellation}
-          onRequestRefund={onRequestRefund}
+          onRefundOrder={access.finance ? onRefundOrder : undefined}
         />
       );
     }
@@ -727,13 +745,43 @@ export function PromoterLayout({
       return (
         <OrdersView
           orders={orders}
+          tickets={tickets}
           cancellationRequests={cancellationRequests}
           refunds={refunds}
           onResolveCancellation={onResolveCancellation}
-          onRequestRefund={onRequestRefund}
+          onRefundOrder={onRefundOrder}
+          canRefund={access.finance}
           bottomNav={bottomNav}
         />
       );
+    }
+
+    if (activeTab === "finances") {
+      if (!access.finance) {
+        return (
+          <MobileScreen header={<MobileHeader title="Finances" />} bottomBar={bottomNav}>
+            <p className="mx-auto max-w-[480px] py-16 text-center text-[14px] text-white/50">
+              Only your organization's owner or admin can see balances, withdraw or refund.
+            </p>
+          </MobileScreen>
+        );
+      }
+      return (
+        <FinancesView
+          events={liveEvents}
+          orders={orders}
+          tickets={tickets}
+          cancellationRequests={cancellationRequests}
+          onRefundOrder={onRefundOrder}
+          onResolveCancellation={onResolveCancellation}
+          showToast={showToast}
+          bottomNav={bottomNav}
+        />
+      );
+    }
+
+    if (activeTab === "platform" && access.platformAdmin) {
+      return <PlatformAdminView showToast={showToast} bottomNav={bottomNav} onBack={() => setActiveTab("ops")} />;
     }
 
     if (activeTab === "reports") {
@@ -742,6 +790,7 @@ export function PromoterLayout({
           events={liveEvents}
           orders={orders}
           tickets={tickets}
+          refunds={refunds}
           auditEvents={auditEvents}
           bottomNav={bottomNav}
         />
@@ -770,17 +819,11 @@ export function PromoterLayout({
       return (
         <SettingsView
           providerState={providerState}
-          events={liveEvents}
-          orders={orders}
-          refunds={refunds}
-          cancellationRequests={cancellationRequests}
           automations={automations}
-          onToggleAutomation={onToggleAutomation}
-          onUpdateAutomation={onUpdateAutomation}
-          onCreateAutomation={onCreateAutomation}
-          onDeleteAutomation={onDeleteAutomation}
-          onResolveCancellation={onResolveCancellation}
-          onRequestRefund={onRequestRefund}
+          access={access}
+          onViewMessages={() => setActiveTab("alerts")}
+          onViewFinances={() => setActiveTab("finances")}
+          onViewPlatform={() => setActiveTab("platform")}
           onResetDemo={onResetDemo}
           onPreviewStore={onPreviewCustomerStore}
           onOpenScanner={onEnterDoorMode}
@@ -1042,7 +1085,7 @@ export function PromoterLayout({
                     action: () => { if (productionMode) setActiveTab("events"); else { setEditingEvent(null); setSubPage("create-event"); } }
                   },
                   { label: "Door Scanner", icon: Scan, action: onEnterDoorMode },
-                  { label: productionMode ? "Orders" : "SMS & Email", icon: productionMode ? ShoppingBag : Megaphone, action: () => setActiveTab(productionMode ? "orders" : "alerts") },
+                  { label: productionMode ? "Orders" : "Messages", icon: productionMode ? ShoppingBag : Megaphone, action: () => setActiveTab(productionMode ? "orders" : "alerts") },
                   { label: "Reports", icon: BarChart3, action: () => setActiveTab("reports") },
                 ].map(({ label, icon: Icon, action }, i) => (
                   <motion.button
@@ -2095,7 +2138,7 @@ function EventManagementView({
   showToast,
   cancellationRequests,
   onResolveCancellation,
-  onRequestRefund,
+  onRefundOrder,
 }: {
   event: Event;
   tickets: TicketRecord[];
@@ -2118,7 +2161,7 @@ function EventManagementView({
   productionMode?: boolean;
   cancellationRequests: CancellationRequest[];
   onResolveCancellation: (requestId: string, approve: boolean, note?: string) => Promise<void>;
-  onRequestRefund: (input: { orderId: string; amount: number; reason: string }) => Promise<string>;
+  onRefundOrder?: (input: RefundOrderInput) => Promise<{ status: string }>;
 }) {
   type MgmtTab = "overview" | "analytics" | "attendees" | "tickets" | "orders" | "marketing" | "team" | "settings";
   const [tab, setTab] = useState<MgmtTab>("overview");
@@ -2131,8 +2174,14 @@ function EventManagementView({
 
   const [smsDrawerOpen, setSmsDrawerOpen] = useState(false);
   const [smsBlastTab, setSmsBlastTab] = useState<"new" | "past">("new");
-  const [smsAudience, setSmsAudience] = useState<"all" | "vip" | "not-scanned">("all");
+  const [blastChannel, setBlastChannel] = useState<"sms" | "email" | "both">("sms");
+  const [blastAudience, setBlastAudience] = useState<AudienceDefinition>({
+    kind: "event_ticket_holders",
+    event_id: event.id,
+  });
+  const [blastSubject, setBlastSubject] = useState("");
   const [smsMessage, setSmsMessage] = useState("");
+  const [blastReach, setBlastReach] = useState<number | null>(null);
   const [smsSending, setSmsSending] = useState(false);
 
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
@@ -2176,7 +2225,7 @@ function EventManagementView({
       ws.setDate(d.getDate() - d.getDay());
       const key = ws.toLocaleDateString("en-US", { month: "short", day: "numeric" });
       const prev = weekMap.get(key) ?? { sales: 0, tickets: 0 };
-      weekMap.set(key, { sales: prev.sales + o.total, tickets: prev.tickets + (o.quantity ?? 1) });
+      weekMap.set(key, { sales: prev.sales + o.total, tickets: prev.tickets + (o.lineItems?.reduce((sum, item) => sum + item.quantity, 0) || 1) });
     });
     return [...weekMap.entries()].slice(-8).map(([name, v]) => ({ name, ...v }));
   })();
@@ -2187,12 +2236,7 @@ function EventManagementView({
 
   const eventCampaigns = campaigns.filter((c) => c.eventId === event.id);
 
-  const audienceCount =
-    smsAudience === "all"
-      ? tickets.length
-      : smsAudience === "vip"
-        ? tickets.filter((t) => t.tierName.toLowerCase().includes("vip")).length
-        : tickets.filter((t) => !t.checkedIn).length;
+  const audienceCount = blastReach ?? 0;
 
   const filteredAttendees = tickets.filter((t) => {
     const q = attendeeQuery.trim().toLowerCase();
@@ -2222,25 +2266,36 @@ function EventManagementView({
 
   const handleSendSms = async () => {
     if (!smsMessage.trim() || audienceCount === 0) return;
+    if (blastChannel !== "sms" && !blastSubject.trim()) {
+      showToast("Add an email subject first.");
+      return;
+    }
     setSmsSending(true);
     try {
+      const label = audienceLabel(blastAudience, [event]);
       const campaign: Campaign = {
         id: `cmp-${Date.now()}`,
-        name: `${event.name} SMS`,
-        channel: "sms",
-        segment: smsAudience === "all" ? "All Contacts" : smsAudience === "vip" ? "VIP" : "Not Checked In",
+        name: `${event.name} · ${blastChannel === "both" ? "SMS + Email" : blastChannel.toUpperCase()}`,
+        channel: blastChannel,
+        segment: label,
         eventId: event.id,
-        message: smsMessage,
+        audienceDefinition: { ...blastAudience, label },
+        ...(blastChannel === "sms" ? {} : { subject: blastSubject.trim() }),
+        message: smsMessage.trim(),
         status: "sent",
         sentAt: new Date().toISOString(),
+        scheduledFor: new Date().toISOString(),
         recipientCount: audienceCount,
-        deliveryRate: "0.97",
-        engagementRate: "0.22",
+        deliveryRate: "Pending",
+        engagementRate: "Sending",
       };
-      onSendCampaign(campaign);
-      showToast(`SMS sent to ${audienceCount} attendees.`);
+      await onSendCampaign(campaign);
+      showToast(`Sending to ${audienceCount} ${audienceCount === 1 ? "person" : "people"}.`);
       setSmsMessage("");
+      setBlastSubject("");
       setSmsDrawerOpen(false);
+    } catch (cause) {
+      showToast(cause instanceof Error ? cause.message : "Couldn't send this message.");
     } finally {
       setSmsSending(false);
     }
@@ -2763,7 +2818,7 @@ function EventManagementView({
                                 onClick={() => {
                                   const next = guestList.filter((_, j) => j !== i);
                                   setGuestList(next);
-                                  try { localStorage.setItem(`guestlist-${event.id}`, JSON.stringify(next)); } catch {}
+                                  try { localStorage.setItem(`guestlist-${event.id}`, JSON.stringify(next)); } catch { /* storage unavailable */ }
                                 }}
                                 className="text-[11px] text-white/30 hover:text-[#F87171] transition-colors"
                               >
@@ -2816,7 +2871,7 @@ function EventManagementView({
                         if (!guestName.trim()) return;
                         const next = [...guestList, { name: guestName.trim(), note: guestNote.trim() }];
                         setGuestList(next);
-                        try { localStorage.setItem(`guestlist-${event.id}`, JSON.stringify(next)); } catch {}
+                        try { localStorage.setItem(`guestlist-${event.id}`, JSON.stringify(next)); } catch { /* storage unavailable */ }
                         setGuestDrawerOpen(false);
                       }}
                       className="w-full py-3 rounded-xl bg-[#F5A524] text-black text-[14px] font-bold disabled:opacity-40 transition-opacity"
@@ -2834,9 +2889,11 @@ function EventManagementView({
             <div className="-mx-4">
               <OrdersView
                 orders={orders}
+                tickets={tickets}
                 cancellationRequests={cancellationRequests}
                 onResolveCancellation={onResolveCancellation}
-                onRequestRefund={onRequestRefund}
+                onRefundOrder={onRefundOrder}
+                canRefund={Boolean(onRefundOrder)}
                 bottomNav={null}
               />
             </div>
@@ -2847,19 +2904,12 @@ function EventManagementView({
             <div className="space-y-3">
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[14px] font-bold text-white">SMS Blast</p>
-                  <p className="text-[12px] text-white/40 mt-0.5">Send a text to your attendees</p>
+                  <p className="text-[14px] font-bold text-white">Message attendees</p>
+                  <p className="text-[12px] text-white/40 mt-0.5">Text or email this event's ticket holders</p>
                 </div>
                 <button type="button" onClick={() => { setSmsDrawerOpen(true); setSmsBlastTab("new"); }} className="shrink-0 min-h-[38px] px-4 rounded-full bg-[#F5A524] text-black text-[13px] font-bold">
-                  Send SMS
+                  New message
                 </button>
-              </div>
-              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3 opacity-50">
-                <div>
-                  <p className="text-[14px] font-bold text-white">Email Blast</p>
-                  <p className="text-[12px] text-white/40 mt-0.5">Coming soon</p>
-                </div>
-                <span className="text-[12px] text-white/35 font-semibold">Soon</span>
               </div>
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3 opacity-50">
                 <div>
@@ -3034,39 +3084,41 @@ function EventManagementView({
           <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-[#111111] border-t border-white/[0.1] rounded-t-[20px] pb-8 max-h-[85vh] flex flex-col focus:outline-none">
             <div className="mx-auto mt-3 mb-4 h-1 w-10 rounded-full bg-white/20 shrink-0" />
             <div className="px-4 overflow-y-auto flex-1">
-              <h3 className="text-[17px] font-bold text-white mb-4">SMS Blast</h3>
+              <h3 className="text-[17px] font-bold text-white mb-4">Message attendees</h3>
               <div className="posh-segment mb-4">
-                <button type="button" onClick={() => setSmsBlastTab("new")} className={smsBlastTab === "new" ? "is-active" : ""}>New SMS</button>
+                <button type="button" onClick={() => setSmsBlastTab("new")} className={smsBlastTab === "new" ? "is-active" : ""}>New</button>
                 <button type="button" onClick={() => setSmsBlastTab("past")} className={smsBlastTab === "past" ? "is-active" : ""}>
-                  Past ({eventCampaigns.filter((c) => c.channel === "sms").length})
+                  Past ({eventCampaigns.length})
                 </button>
               </div>
 
               {smsBlastTab === "new" && (
                 <div className="space-y-4">
-                  <div>
-                    <p className="text-[12px] font-semibold text-white/40 mb-2">Audience</p>
-                    <select
-                      value={smsAudience}
-                      onChange={(e) => setSmsAudience(e.target.value as typeof smsAudience)}
-                      className="co-input text-[14px]"
-                    >
-                      <option value="all">All Attendees ({tickets.length})</option>
-                      <option value="vip">VIP Only ({tickets.filter((t) => t.tierName.toLowerCase().includes("vip")).length})</option>
-                      <option value="not-scanned">Not Scanned ({tickets.filter((t) => !t.checkedIn).length})</option>
-                    </select>
-                  </div>
-                  <div>
-                    <div className="flex items-center justify-between mb-2">
-                      <p className="text-[12px] font-semibold text-white/40">Message</p>
-                      <span className="text-[11px] text-white/30 tabular-nums">{smsMessage.length}/160</span>
-                    </div>
-                    <textarea value={smsMessage} onChange={(e) => setSmsMessage(e.target.value.slice(0, 320))} placeholder="Write your message here..." rows={4} className="co-input resize-none text-[14px]" />
-                  </div>
+                  {smsDrawerOpen && (
+                    <AudiencePicker
+                      value={blastAudience}
+                      onChange={setBlastAudience}
+                      events={[event]}
+                      channel={blastChannel}
+                      lockedEventId={event.id}
+                      onPreview={(def, ch) => getTicketingService().previewAudience(def, ch)}
+                      onReachable={setBlastReach}
+                    />
+                  )}
+                  <MessageComposer
+                    channel={blastChannel}
+                    onChannel={setBlastChannel}
+                    subject={blastSubject}
+                    onSubject={setBlastSubject}
+                    message={smsMessage}
+                    onMessage={setSmsMessage}
+                    sampleEvent={event}
+                    sampleName={tickets[0]?.customerName.split(" ")[0]}
+                  />
                   <div className="flex gap-2 pb-2">
                     <button type="button" onClick={() => setSmsDrawerOpen(false)} className="flex-1 min-h-[48px] rounded-full bg-white/[0.07] border border-white/10 text-[14px] font-semibold text-white">Cancel</button>
-                    <button type="button" disabled={!smsMessage.trim() || audienceCount === 0 || smsSending} onClick={handleSendSms} className="flex-1 min-h-[48px] rounded-full bg-[#F5A524] text-black text-[14px] font-bold disabled:opacity-40">
-                      {smsSending ? "Sending…" : `Send to ${audienceCount}`}
+                    <button type="button" disabled={!smsMessage.trim() || audienceCount === 0 || smsSending || (blastChannel !== "sms" && !blastSubject.trim())} onClick={handleSendSms} className="flex-1 min-h-[48px] rounded-full bg-[#F5A524] text-black text-[14px] font-bold disabled:opacity-40">
+                      {smsSending ? "Sending…" : blastReach == null ? "Counting…" : `Send to ${audienceCount}`}
                     </button>
                   </div>
                 </div>
@@ -3074,10 +3126,10 @@ function EventManagementView({
 
               {smsBlastTab === "past" && (
                 <div className="space-y-2 pb-4">
-                  {eventCampaigns.filter((c) => c.channel === "sms").length === 0 ? (
-                    <div className="py-10 text-center"><p className="text-[13px] text-white/35">No past SMS blasts.</p></div>
+                  {eventCampaigns.length === 0 ? (
+                    <div className="py-10 text-center"><p className="text-[13px] text-white/35">No messages sent for this event yet.</p></div>
                   ) : (
-                    eventCampaigns.filter((c) => c.channel === "sms").map((c) => (
+                    eventCampaigns.map((c) => (
                       <div key={c.id} className="rounded-xl border border-white/[0.07] bg-white/[0.03] px-4 py-3">
                         <div className="flex items-center justify-between gap-2 mb-1">
                           <p className="text-[13px] font-semibold text-white truncate">{c.name}</p>
@@ -3139,98 +3191,6 @@ function EventManagementView({
 }
 
 // --- Payouts, Team & GoHighLevel Integration Views ---
-
-function PayoutsView({
-  payouts,
-  availableBalance,
-  onInitiatePayout,
-  onBack,
-  showToast,
-}: {
-  payouts: Payout[];
-  availableBalance: number;
-  onInitiatePayout: (method: "Standard" | "Instant") => Promise<void>;
-  onBack: () => void;
-  showToast: (m: string) => void;
-}) {
-  const [submitting, setSubmitting] = useState(false);
-
-  const handleWithdraw = async (method: "Standard" | "Instant") => {
-    if (availableBalance <= 0 || submitting) return;
-    setSubmitting(true);
-    try {
-      await onInitiatePayout(method);
-      hapticFeedback("success");
-      showToast(`${method} payout of $${availableBalance.toLocaleString()} initiated.`);
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <MobileScreen
-      header={
-        <MobileHeader title="Payouts" subtitle="Stripe Connect · Covert Ops" onBack={onBack} />
-      }
-    >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-5 bg-[#151720] border border-[#F5A524]/30 text-[#F0F1F5] rounded-2xl p-6 space-y-5">
-          <div>
-            <p className="text-[12px] font-semibold text-[#8C92A0]">Available Balance</p>
-            <p className="text-4xl font-extrabold tracking-tight text-[#F5A524] tabular-nums mt-1">
-              $
-              {availableBalance.toLocaleString(undefined, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}
-            </p>
-          </div>
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              disabled={availableBalance <= 0 || submitting}
-              onClick={() => handleWithdraw("Standard")}
-              className="min-h-[46px] rounded-xl bg-[#1E222D] border border-white/[0.08] text-[#F0F1F5] font-semibold text-sm disabled:opacity-40 whitespace-nowrap"
-            >
-              Standard (ACH)
-            </button>
-            <button
-              type="button"
-              disabled={availableBalance <= 0 || submitting}
-              onClick={() => handleWithdraw("Instant")}
-              className="min-h-[46px] rounded-xl bg-[#F5A524] text-[#0B0C10] font-bold text-sm disabled:opacity-40 whitespace-nowrap"
-            >
-              Instant Transfer
-            </button>
-          </div>
-        </div>
-
-        <section className="lg:col-span-7 space-y-2.5">
-          <span className="text-[12px] font-semibold text-[#8C92A0] block">Transfer History</span>
-          <div className="space-y-2.5">
-            {payouts.map((p) => (
-              <Card key={p.id} className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="font-bold text-[16px] text-[#F0F1F5] tabular-nums">
-                    ${p.amount.toLocaleString()}
-                  </p>
-                  <p className="text-[12px] text-[#8C92A0]">
-                    {p.date} · {p.method}
-                  </p>
-                </div>
-                <span
-                  className={`text-[12px] font-semibold ${p.status === "Paid" ? "text-[#34D399]" : "text-[#F5A524]"}`}
-                >
-                  {p.status}
-                </span>
-              </Card>
-            ))}
-          </div>
-        </section>
-      </div>
-    </MobileScreen>
-  );
-}
 
 function TeamManagementView({
   crew,

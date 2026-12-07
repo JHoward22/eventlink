@@ -179,13 +179,25 @@ export interface Order {
   customerName: string;
   customerEmail: string;
   customerPhone: string;
-  status: "confirmed" | "cancelled" | "refunded";
-  paymentStatus: "free" | "paid" | "demo-paid" | "pending" | "failed" | "refunded";
+  status: "confirmed" | "cancelled" | "refunded" | "partially_refunded";
+  paymentStatus:
+    | "free"
+    | "paid"
+    | "demo-paid"
+    | "pending"
+    | "failed"
+    | "refunded"
+    | "partially_refunded"
+    | "disputed";
   channel: "online" | "door" | "comp";
   subtotal: number;
   discount: number;
   serviceFee: number;
   total: number;
+  /** Money returned to the buyer so far, service fee included when it was refunded. */
+  refundedAmount?: number;
+  /** Part of refundedAmount that was service fee. */
+  feeRefunded?: number;
   createdAt: string;
   lineItems: OrderLineItem[];
   ticketIds: string[];
@@ -310,6 +322,8 @@ export interface AutomationRule {
   eventId?: string;
   conditions?: Record<string, unknown>;
   version?: number;
+  /** Set on the always-on messages (receipts, cancellation notices). They can't be deleted or switched off. */
+  systemKey?: "refund_receipt" | "event_cancelled" | "event_rescheduled" | "event_changed";
 }
 
 export interface RefundRecord {
@@ -325,14 +339,120 @@ export interface RefundRecord {
   orderRefunded: number;
   createdAt: string;
   updatedAt: string;
+  feeRefund?: number;
+  ticketCount?: number;
+  failureMessage?: string;
+  requestedBy?: string;
 }
 
-export interface Payout {
+/** Audience a message goes to. Mirrors ticketing_resolve_audience on the server. */
+export type AudienceDefinition =
+  | { kind: "all_subscribers"; label?: string }
+  | {
+      kind: "event_ticket_holders";
+      event_id: string;
+      product_ids?: string[];
+      checked_in?: boolean | null;
+      include_refunded?: boolean;
+      label?: string;
+    }
+  | { kind: "past_attendees"; since?: string; label?: string }
+  | { kind: "repeat_buyers"; min_orders?: number; label?: string }
+  | { kind: "fan_ids"; fan_ids: string[]; label?: string };
+
+export interface AudiencePreview {
+  email: number;
+  sms: number;
+  unique: number;
+  matched: number;
+}
+
+export interface PayoutAccount {
+  status: "not_connected" | "onboarding" | "restricted" | "ready";
+  stripeAccount?: string;
+  chargesEnabled: boolean;
+  payoutsEnabled: boolean;
+  detailsSubmitted: boolean;
+  requirementsDue: string[];
+  disabledReason?: string;
+  bankName?: string;
+  bankLast4?: string;
+  instantEligible: boolean;
+  currency: string;
+}
+
+export interface PayoutRecord {
   id: string;
-  date: string;
   amount: number;
-  method: string;
-  status: "Pending" | "Paid";
+  currency: string;
+  method: "standard" | "instant";
+  status: "pending" | "in_transit" | "paid" | "failed" | "canceled";
+  arrivalDate?: string;
+  failureMessage?: string;
+  createdAt: string;
+}
+
+export interface FinanceOverview {
+  /** Payments are switched off until the platform owner sets the Stripe mode and keys. */
+  stripeMode: "off" | "test" | "live";
+  configured: boolean;
+  account: PayoutAccount;
+  balance: { available: number; pending: number; instantAvailable: number; currency: string };
+  payouts: PayoutRecord[];
+  fee: { bps: number; fixed: number; cap?: number };
+}
+
+export interface FinanceSummary {
+  gross: number;
+  fees: number;
+  refunds: number;
+  net: number;
+  card: number;
+  cash: number;
+  orders: number;
+  disputed: number;
+  daily: { date: string; gross: number; refunds: number }[];
+  events: { eventId: string; name: string; gross: number; refunds: number; orders: number }[];
+}
+
+export interface RefundOrderInput {
+  orderId: string;
+  /** Leave out to refund the ticket prices of ticketIds (or the whole order when both are empty). */
+  amount?: number;
+  ticketIds?: string[];
+  refundFees: boolean;
+  reason: string;
+  requestId?: string;
+}
+
+export interface PlatformFeeSettings {
+  bps: number;
+  fixed: number;
+  cap?: number;
+  currency: string;
+  stripeMode: "off" | "test" | "live";
+  version: number;
+}
+
+export interface PlatformOverview {
+  settings: PlatformFeeSettings;
+  configured: boolean;
+  balance: { available: number; pending: number; instantAvailable: number; currency: string };
+  fees: {
+    fees: number;
+    feesRefunded: number;
+    netFees: number;
+    byOrganization: { organizationId: string; name: string; fees: number; orders: number }[];
+    byEvent: { eventId: string; name: string; fees: number; orders: number }[];
+  };
+  organizations: {
+    organizationId: string;
+    name: string;
+    status: PayoutAccount["status"];
+    feeOverrideBps?: number;
+  }[];
+  webhookFailures: number;
+  payouts: PayoutRecord[];
 }
 
 export interface CrewMember {
