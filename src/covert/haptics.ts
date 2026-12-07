@@ -7,6 +7,9 @@
  *
  * Taps everywhere get a light tick (see installTapHaptics); scans and money actions use the
  * stronger success / warning / error patterns. People can turn it off in Settings.
+ *
+ * Covert OS runs the same module (intel-nexus/src/lib/haptics.ts) so both apps feel the same in
+ * the hand. Keep them in step.
  */
 export type HapticType =
   "light" | "medium" | "heavy" | "selection" | "success" | "warning" | "error";
