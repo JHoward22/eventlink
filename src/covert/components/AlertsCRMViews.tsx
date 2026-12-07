@@ -944,7 +944,8 @@ export function CRMView({
               <p className="text-sm text-[#8C92A0]">No contacts match this smart list.</p>
             </div>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="phone-stack overflow-x-auto">
+              {/* Phones: each fan stacks as label / value lines (.phone-stack), so nothing slides sideways. */}
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-white/[0.06] text-[11px] font-semibold text-[#676C7A] uppercase tracking-wider bg-[#101218]">
@@ -980,13 +981,13 @@ export function CRMView({
                         className="hover:bg-[#181B24] transition-colors cursor-pointer"
                       >
                         {selectMode && (
-                          <td className="py-3 pl-4 pr-2">
+                          <td data-label="" className="py-3 pl-4 pr-2">
                             <span className={isChecked ? "text-[#F5A524]" : "text-[#676C7A]"}>
                               {isChecked ? <CheckSquare size={18} /> : <Square size={18} />}
                             </span>
                           </td>
                         )}
-                        <td className="py-3 px-4">
+                        <td data-label="" className="py-3 px-4">
                           <div className="flex items-center gap-3">
                             <div
                               className={`w-8 h-8 rounded-lg flex items-center justify-center text-[11px] font-bold shrink-0 ${
@@ -1002,7 +1003,7 @@ export function CRMView({
                             </span>
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-[12px]">
+                        <td data-label="Stage" className="py-3 px-4 text-[12px]">
                           <span
                             className={
                               stage === "VIP" ? "text-[#F5A524] font-semibold" : "text-[#9499A6]"
@@ -1011,25 +1012,25 @@ export function CRMView({
                             {stage}
                           </span>
                         </td>
-                        <td className="py-3 px-4 text-[12px] text-[#C4C8D4] tabular-nums">
+                        <td data-label="Phone & Email" className="py-3 px-4 text-[12px] text-[#C4C8D4] tabular-nums">
                           <div>{customer.phone}</div>
                           <div className="text-[11px] text-[#676C7A] truncate max-w-[200px]">
                             {customer.email}
                           </div>
                         </td>
-                        <td className="py-3 px-4 text-[12px] text-[#9499A6] whitespace-nowrap">
+                        <td data-label="City" className="py-3 px-4 text-[12px] text-[#9499A6] whitespace-nowrap">
                           {customer.city || "Buffalo, NY"}
                         </td>
-                        <td className="py-3 px-4 text-[11px] text-[#8C92A0] max-w-[180px] truncate">
+                        <td data-label="Tags" className="py-3 px-4 text-[11px] text-[#8C92A0] max-w-[180px] truncate">
                           {customer.tags.join(", ") || "General"}
                         </td>
-                        <td className="py-3 px-4 text-right text-[13px] font-medium text-[#ECEEF2] tabular-nums">
+                        <td data-label="Tickets" className="py-3 px-4 text-right text-[13px] font-medium text-[#ECEEF2] tabular-nums">
                           {customer.totalTickets}
                         </td>
-                        <td className="py-3 px-4 text-right text-[13px] font-bold text-[#F5A524] tabular-nums">
+                        <td data-label="LTV" className="py-3 px-4 text-right text-[13px] font-bold text-[#F5A524] tabular-nums">
                           ${customer.ltv.toLocaleString()}
                         </td>
-                        <td className="py-3 px-4 text-right text-[11px] font-semibold whitespace-nowrap">
+                        <td data-label="Consent" className="py-3 px-4 text-right text-[11px] font-semibold whitespace-nowrap">
                           <span
                             className={
                               customer.smsOptIn || customer.emailOptIn

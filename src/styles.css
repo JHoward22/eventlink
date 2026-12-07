@@ -194,7 +194,14 @@
 
   .overflow-y-auto,
   .overflow-auto {
-    overscroll-behavior-y: contain;
+    overscroll-behavior: none;
+  }
+
+  /* Pictures and links can't be lifted and dragged around with a long press. */
+  img,
+  a {
+    -webkit-user-drag: none;
+    -webkit-touch-callout: none;
   }
 
   body {
@@ -587,4 +594,65 @@
 
 .animate-scan-line {
   animation: scan-line 2s ease-in-out infinite;
+}
+
+/*
+ * Phones: no row slides sideways. Rows of chips and tab bars wrap onto another line instead of
+ * scrolling past the screen edge, and wide tables (.phone-stack + data-label on each cell) show each
+ * row as stacked label / value lines. Unlayered, so these win over the layout utilities on phones;
+ * tablets and computers keep the normal rows and tables.
+ */
+@media (max-width: 767px) {
+  .flex.overflow-x-auto,
+  .posh-tab-bar {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+  .posh-tab-bar button {
+    padding: 0 12px;
+  }
+
+  .phone-stack {
+    overflow-x: visible;
+  }
+  .phone-stack table {
+    min-width: 0;
+    width: 100%;
+  }
+  .phone-stack thead {
+    display: none;
+  }
+  .phone-stack tbody,
+  .phone-stack tr {
+    display: block;
+  }
+  .phone-stack tr {
+    padding: 12px 16px;
+  }
+  .phone-stack td {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    max-width: none;
+    padding: 3px 0;
+    text-align: right;
+  }
+  .phone-stack td::before {
+    content: attr(data-label);
+    flex-shrink: 0;
+    font-size: 12px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, 0.45);
+    text-align: left;
+  }
+  /* The row's title (event, buyer, fan) and a selection box sit on their own line, unlabelled. */
+  .phone-stack td[data-label=""] {
+    display: block;
+    padding-bottom: 6px;
+    text-align: left;
+  }
+  .phone-stack td[data-label=""]::before {
+    content: none;
+  }
 }

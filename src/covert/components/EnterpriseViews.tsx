@@ -795,7 +795,8 @@ export function ReportsView({
               Capacity, conversion, revenue, and door performance.
             </p>
           </div>
-          <div className="overflow-x-auto">
+          {/* Phones: each row stacks as label / value lines (.phone-stack), so nothing slides sideways. */}
+          <div className="phone-stack overflow-x-auto">
             <table className="w-full min-w-[860px] text-left">
               <thead className="bg-white/[0.035] text-[13px] text-muted-foreground">
                 <tr>
@@ -819,20 +820,20 @@ export function ReportsView({
               <tbody className="divide-y divide-white/[0.06] text-[14px]">
                 {reportEvents.map((row) => (
                   <tr key={row.event.id}>
-                    <td className="px-4 py-3">
+                    <td data-label="" className="px-4 py-3">
                       <p className="font-semibold">{row.event.name}</p>
                       <p className="text-[12px] text-muted-foreground">
                         {row.event.date} · {row.event.venue}
                       </p>
                     </td>
-                    <td className="px-4 py-3 tabular-nums">{row.capacity}</td>
-                    <td className="px-4 py-3 tabular-nums">{row.orders}</td>
-                    <td className="px-4 py-3 tabular-nums">{row.event.ticketsSold}</td>
-                    <td className="px-4 py-3 tabular-nums">{row.issued}</td>
-                    <td className="px-4 py-3 tabular-nums">{row.checkedIn}</td>
-                    <td className="px-4 py-3 tabular-nums">{row.fill}%</td>
-                    <td className="px-4 py-3 tabular-nums">{row.attendance}%</td>
-                    <td className="px-4 py-3 font-semibold tabular-nums">{money(row.gross)}</td>
+                    <td data-label="Capacity" className="px-4 py-3 tabular-nums">{row.capacity}</td>
+                    <td data-label="Orders" className="px-4 py-3 tabular-nums">{row.orders}</td>
+                    <td data-label="Sold" className="px-4 py-3 tabular-nums">{row.event.ticketsSold}</td>
+                    <td data-label="Issued" className="px-4 py-3 tabular-nums">{row.issued}</td>
+                    <td data-label="Checked in" className="px-4 py-3 tabular-nums">{row.checkedIn}</td>
+                    <td data-label="Fill" className="px-4 py-3 tabular-nums">{row.fill}%</td>
+                    <td data-label="Attendance" className="px-4 py-3 tabular-nums">{row.attendance}%</td>
+                    <td data-label="Gross" className="px-4 py-3 font-semibold tabular-nums">{money(row.gross)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -859,7 +860,7 @@ export function ReportsView({
           {shownRefunds.length === 0 ? (
             <p className="px-5 py-8 text-center text-[14px] text-muted-foreground">No refunds in this range.</p>
           ) : (
-            <div className="overflow-x-auto">
+            <div className="phone-stack overflow-x-auto">
               <table className="w-full min-w-[820px] text-left">
                 <thead className="bg-white/[0.035] text-[13px] text-muted-foreground">
                   <tr>
@@ -873,25 +874,25 @@ export function ReportsView({
                 <tbody className="divide-y divide-white/[0.06] text-[14px]">
                   {shownRefunds.map((refund) => (
                     <tr key={refund.id}>
-                      <td className="px-4 py-3 text-[13px] tabular-nums">{dateTime(refund.createdAt)}</td>
-                      <td className="px-4 py-3">
+                      <td data-label="Date" className="px-4 py-3 text-[13px] tabular-nums">{dateTime(refund.createdAt)}</td>
+                      <td data-label="" className="px-4 py-3">
                         <p className="font-semibold">{refund.purchaserName}</p>
                         <p className="font-mono text-[11px] text-muted-foreground">{refund.orderId.slice(0, 8)}</p>
                       </td>
-                      <td className="px-4 py-3 text-[13px]">{events.find((e) => e.id === refund.eventId)?.name || refund.eventId}</td>
-                      <td className="px-4 py-3 tabular-nums">
+                      <td data-label="Event" className="px-4 py-3 text-[13px]">{events.find((e) => e.id === refund.eventId)?.name || refund.eventId}</td>
+                      <td data-label="Amount" className="px-4 py-3 tabular-nums">
                         <p className="font-semibold">{money(refund.amount)}</p>
                         {refund.feeRefund ? <p className="text-[11px] text-muted-foreground">incl. {money(refund.feeRefund)} fee</p> : null}
                         {refund.ticketCount ? <p className="text-[11px] text-muted-foreground">{refund.ticketCount} ticket{refund.ticketCount === 1 ? "" : "s"}</p> : null}
                       </td>
-                      <td className="px-4 py-3">
+                      <td data-label="Status" className="px-4 py-3">
                         <StatusPill tone={refund.status === "succeeded" ? "success" : refund.status === "failed" ? "danger" : "warning"}>
                           {refund.status}
                         </StatusPill>
                         {refund.failureMessage && <p className="mt-1 max-w-[180px] text-[11px] text-red-300">{refund.failureMessage}</p>}
                       </td>
-                      <td className="max-w-[220px] px-4 py-3 text-[13px] text-muted-foreground">{refund.reason}</td>
-                      <td className="px-4 py-3 text-[13px] text-muted-foreground">{refund.requestedBy || "—"}</td>
+                      <td data-label="Reason" className="max-w-[220px] px-4 py-3 text-[13px] text-muted-foreground">{refund.reason}</td>
+                      <td data-label="Issued by" className="px-4 py-3 text-[13px] text-muted-foreground">{refund.requestedBy || "—"}</td>
                     </tr>
                   ))}
                 </tbody>
