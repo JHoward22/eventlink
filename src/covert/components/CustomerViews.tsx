@@ -1120,21 +1120,37 @@ export function EventDetailView({
           </div>
         </div>
 
-        {/* Organizer section */}
-        <div className="flex items-center gap-3 py-4 border-t border-b border-white/[0.07]">
-          <div className="h-11 w-11 shrink-0 rounded-full bg-[#F5A524]/15 flex items-center justify-center">
-            <span className="text-[14px] font-bold text-[#F5A524]">C</span>
+        {/* Promo / presale code */}
+        <div className="border-t border-white/[0.07] pt-4 space-y-1.5">
+          <div className="flex gap-2">
+            <input
+              aria-label="Promo or presale access code"
+              className="co-input py-2.5 text-sm flex-1"
+              value={accessCode}
+              onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+              placeholder="Have a promo or presale code?"
+            />
+            <Button
+              variant="secondary"
+              disabled={accessBusy || accessCode.trim().length < 3}
+              onClick={async () => {
+                setAccessBusy(true);
+                setAccessError(null);
+                try {
+                  await onUnlockEvent(event.id, accessCode);
+                } catch (error) {
+                  setAccessError(
+                    error instanceof Error ? error.message : "Unable to unlock presale.",
+                  );
+                } finally {
+                  setAccessBusy(false);
+                }
+              }}
+            >
+              {accessBusy ? "Checking…" : "Apply"}
+            </Button>
           </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-[13px] font-semibold text-white">Covert Tickets</p>
-            <p className="text-[11px] text-white/40">Organizer</p>
-          </div>
-          <button
-            type="button"
-            className="shrink-0 min-h-[32px] px-4 rounded-full border border-white/20 text-[12px] font-semibold text-white/80"
-          >
-            Follow
-          </button>
+          {accessError && <p className="text-xs text-red-300">{accessError}</p>}
         </div>
 
         {/* Action rows */}
@@ -1142,7 +1158,6 @@ export function EventDetailView({
           {[
             { label: "Add to calendar", action: () => showToast("Added to calendar!") },
             { label: "Contact organizer", action: () => showToast("Contact feature coming soon.") },
-            { label: "Report event", action: () => showToast("Report submitted.") },
           ].map(({ label, action }) => (
             <button
               key={label}
@@ -1164,36 +1179,6 @@ export function EventDetailView({
           </div>
         )}
 
-        {/* Presale code */}
-        <div className="flex gap-2">
-          <input
-            aria-label="Presale access code"
-            className="co-input py-2.5 text-sm flex-1"
-            value={accessCode}
-            onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-            placeholder="Have a presale code?"
-          />
-          <Button
-            variant="secondary"
-            disabled={accessBusy || accessCode.trim().length < 3}
-            onClick={async () => {
-              setAccessBusy(true);
-              setAccessError(null);
-              try {
-                await onUnlockEvent(event.id, accessCode);
-              } catch (error) {
-                setAccessError(
-                  error instanceof Error ? error.message : "Unable to unlock presale.",
-                );
-              } finally {
-                setAccessBusy(false);
-              }
-            }}
-          >
-            {accessBusy ? "Checking…" : "Unlock"}
-          </Button>
-        </div>
-        {accessError && <p className="text-xs text-red-300">{accessError}</p>}
 
         {/* Ticket tiers */}
         <div className="space-y-2.5">
