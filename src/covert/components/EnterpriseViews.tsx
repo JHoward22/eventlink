@@ -998,6 +998,7 @@ export function SettingsView({
   onPreviewStore,
   onOpenScanner,
   onViewReports,
+  onViewCRM,
   bottomNav,
 }: {
   providerState: ProviderState;
@@ -1017,6 +1018,7 @@ export function SettingsView({
   onPreviewStore: () => void;
   onOpenScanner: () => void;
   onViewReports?: () => void;
+  onViewCRM?: () => void;
   bottomNav: React.ReactNode;
 }) {
   void scannerDevices;
@@ -1075,6 +1077,7 @@ export function SettingsView({
 
         {sectionHeader("Data & App")}
         <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          {onViewCRM && settingsRow("Customer CRM", "Fan profiles, event attendance, and contact lists", onViewCRM)}
           {onViewReports && settingsRow("Reports", "Sales summaries, payout estimates, and CSV exports", onViewReports)}
           <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05]">
             <div>

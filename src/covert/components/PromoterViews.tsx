@@ -783,6 +783,7 @@ export function PromoterLayout({
           }}
           onAddCustomer={onAddCustomer}
           onBulkAction={onBulkCustomers}
+          onSendCampaign={onSendCampaign}
           showToast={showToast}
           bottomNav={bottomNav}
         />
@@ -803,6 +804,7 @@ export function PromoterLayout({
           onPreviewStore={onPreviewCustomerStore}
           onOpenScanner={onEnterDoorMode}
           onViewReports={() => setActiveTab("reports")}
+          onViewCRM={() => setActiveTab("customers")}
           bottomNav={bottomNav}
         />
       );

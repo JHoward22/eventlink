@@ -1501,8 +1501,26 @@ export class SupabaseTicketingService implements TicketingService {
     this.snapshot = { ...this.snapshot, customers: await this.queryCustomers() };
     return this.snapshot;
   }
-  async messageCustomer(_customerId: string, _message: DirectMessageInput) {
-    return unavailable("Direct messaging");
+  async messageCustomer(customerId: string, input: DirectMessageInput): Promise<TicketingSnapshot> {
+    const customer = this.snapshot.customers.find((c) => c.id === customerId);
+    if (!customer) throw new Error("Customer not found in CRM.");
+    const campaign: Campaign = {
+      id: crypto.randomUUID(),
+      name: `Direct: ${customer.name}`,
+      channel: input.channel,
+      segment: "Direct",
+      audienceDefinition: { kind: "fan_ids", fan_ids: [customerId] },
+      subject: input.subject || "",
+      message: input.message,
+      recipientCount: 1,
+      sentAt: new Date().toISOString(),
+      deliveryRate: "",
+      engagementRate: "",
+      status: "scheduled",
+      scheduledFor: new Date().toISOString(),
+    };
+    await this.createCampaign(campaign);
+    return this.snapshot;
   }
   async bulkCustomers(_input: {
     customerIds: string[];

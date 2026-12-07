@@ -1204,6 +1204,7 @@ export function CRMView({
   onSelectCustomer,
   onAddCustomer,
   onBulkAction,
+  onSendCampaign,
   showToast,
   bottomNav,
 }: {
@@ -1216,6 +1217,7 @@ export function CRMView({
     tag?: string;
     lifecycleStage?: Customer["lifecycleStage"];
   }) => Promise<void>;
+  onSendCampaign?: (c: Campaign) => void;
   showToast: (m: string) => void;
   bottomNav: React.ReactNode;
 }) {
@@ -1227,6 +1229,10 @@ export function CRMView({
   const [showAddSheet, setShowAddSheet] = useState(false);
   const [bulkTagInput, setBulkTagInput] = useState("");
   const [showBulkTagPrompt, setShowBulkTagPrompt] = useState(false);
+  const [blastSheet, setBlastSheet] = useState<{ channel: "sms" | "email" } | null>(null);
+  const [blastMessage, setBlastMessage] = useState("");
+  const [blastSubject, setBlastSubject] = useState("");
+  const [isSendingBlast, setIsSendingBlast] = useState(false);
   const [newContact, setNewContact] = useState({
     name: "",
     phone: "",
@@ -1338,6 +1344,42 @@ export function CRMView({
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id],
     );
+  };
+
+  const handleSendBlast = async () => {
+    if (!blastSheet || !blastMessage.trim() || selectedIds.length === 0 || !onSendCampaign) return;
+    setIsSendingBlast(true);
+    try {
+      const names = customers
+        .filter((c) => selectedIds.includes(c.id))
+        .slice(0, 3)
+        .map((c) => c.name.split(" ")[0])
+        .join(", ");
+      onSendCampaign({
+        id: crypto.randomUUID(),
+        name: `Blast to ${selectedIds.length} contact${selectedIds.length !== 1 ? "s" : ""}: ${names}${selectedIds.length > 3 ? "…" : ""}`,
+        channel: blastSheet.channel,
+        segment: "Direct Selection",
+        audienceDefinition: { kind: "fan_ids", fan_ids: selectedIds },
+        subject: blastSheet.channel === "email" ? blastSubject.trim() || "Message from Covert" : undefined,
+        message: blastMessage.trim(),
+        recipientCount: selectedIds.length,
+        sentAt: new Date().toISOString(),
+        deliveryRate: "",
+        engagementRate: "",
+        status: "scheduled",
+        scheduledFor: new Date().toISOString(),
+      });
+      hapticFeedback("success");
+      showToast(`${blastSheet.channel.toUpperCase()} blast queued for ${selectedIds.length} contact${selectedIds.length !== 1 ? "s" : ""}.`);
+      setBlastMessage("");
+      setBlastSubject("");
+      setBlastSheet(null);
+      setSelectedIds([]);
+      setSelectMode(false);
+    } finally {
+      setIsSendingBlast(false);
+    }
   };
 
   const totalLTV = customers.reduce((sum, c) => sum + c.ltv, 0);
@@ -1501,7 +1543,23 @@ export function CRMView({
                 </Button>
               </div>
             ) : (
-              <div className="grid grid-cols-3 md:max-w-md gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5 md:max-w-xs">
+                <button
+                  type="button"
+                  disabled={selectedIds.length === 0 || !onSendCampaign}
+                  onClick={() => { setBlastSheet({ channel: "sms" }); setBlastMessage(""); setBlastSubject(""); }}
+                  className="min-h-[34px] rounded-lg bg-[#F5A524]/10 border border-[#F5A524]/30 text-[11px] font-semibold text-[#F5A524] disabled:opacity-40 flex items-center justify-center gap-1.5"
+                >
+                  <MessageSquare size={13} /> SMS Blast
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedIds.length === 0 || !onSendCampaign}
+                  onClick={() => { setBlastSheet({ channel: "email" }); setBlastMessage(""); setBlastSubject(""); }}
+                  className="min-h-[34px] rounded-lg bg-[#111827] border border-white/[0.08] text-[11px] font-semibold text-[#C4B5FD] disabled:opacity-40 flex items-center justify-center gap-1.5"
+                >
+                  <Mail size={13} /> Email Blast
+                </button>
                 <button
                   type="button"
                   disabled={selectedIds.length === 0}
@@ -1512,25 +1570,9 @@ export function CRMView({
                 </button>
                 <button
                   type="button"
-                  disabled={selectedIds.length === 0 || !onBulkAction}
-                  onClick={async () => {
-                    if (!onBulkAction) return;
-                    await onBulkAction({
-                      customerIds: selectedIds,
-                      action: "set-stage",
-                      lifecycleStage: "VIP",
-                    });
-                    showToast(`Updated ${selectedIds.length} fans to VIP.`);
-                  }}
-                  className="min-h-[34px] rounded-lg bg-[#12141B] border border-white/[0.08] text-[11px] font-semibold text-[#E6E8EE] disabled:opacity-40"
-                >
-                  Set VIP
-                </button>
-                <button
-                  type="button"
                   disabled={selectedIds.length === 0}
                   onClick={() => exportCSV(filtered.filter((c) => selectedIds.includes(c.id)))}
-                  className="min-h-[34px] rounded-lg bg-[#12141B] border border-white/[0.08] text-[11px] font-semibold text-[#F5A524] disabled:opacity-40"
+                  className="min-h-[34px] rounded-lg bg-[#12141B] border border-white/[0.08] text-[11px] font-semibold text-[#9499A6] disabled:opacity-40"
                 >
                   Export CSV
                 </button>
@@ -1743,6 +1785,80 @@ export function CRMView({
       </div>
 
       <AnimatePresence>
+        {/* Blast compose sheet */}
+        {blastSheet && (
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setBlastSheet(null)}
+              className="fixed inset-0 bg-black/70 backdrop-blur-sm z-40"
+            />
+            <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center pointer-events-none md:p-4">
+              <motion.div
+                initial={{ y: 40, opacity: 0 }}
+                animate={{ y: 0, opacity: 1 }}
+                exit={{ y: 40, opacity: 0 }}
+                className="pointer-events-auto w-full max-w-[520px] bg-[#13151B] border-t md:border border-white/[0.1] rounded-t-3xl md:rounded-2xl p-6 space-y-4 shadow-2xl"
+              >
+                <div className="w-10 h-1 bg-[#2D3140] rounded-full mx-auto md:hidden" />
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="text-[16px] font-bold text-[#F0F1F5]">
+                      {blastSheet.channel === "sms" ? "SMS Blast" : "Email Blast"}
+                    </h3>
+                    <p className="text-[12px] text-[#8C92A0] mt-0.5">
+                      Sending to {selectedIds.length} selected contact{selectedIds.length !== 1 ? "s" : ""}
+                    </p>
+                  </div>
+                  <div className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${blastSheet.channel === "sms" ? "bg-[#F5A524]/12 text-[#F5A524]" : "bg-[#C4B5FD]/12 text-[#C4B5FD]"}`}>
+                    {blastSheet.channel.toUpperCase()}
+                  </div>
+                </div>
+                <div className="space-y-3">
+                  {blastSheet.channel === "email" && (
+                    <input
+                      value={blastSubject}
+                      onChange={(e) => setBlastSubject(e.target.value)}
+                      placeholder="Subject line"
+                      className="co-input"
+                    />
+                  )}
+                  <textarea
+                    value={blastMessage}
+                    onChange={(e) => setBlastMessage(e.target.value)}
+                    placeholder={blastSheet.channel === "sms"
+                      ? "Type your SMS message… Use {{first_name}} for personalization."
+                      : "Type your email message…"}
+                    rows={blastSheet.channel === "sms" ? 4 : 6}
+                    className="co-input resize-none"
+                  />
+                  {blastSheet.channel === "sms" && (
+                    <p className="text-[11px] text-[#676C7A] text-right">
+                      {blastMessage.length}/160 chars
+                    </p>
+                  )}
+                </div>
+                <div className="flex gap-2.5 pt-1">
+                  <Button variant="secondary" className="flex-1" onClick={() => setBlastSheet(null)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    variant="primary"
+                    className="flex-1"
+                    disabled={!blastMessage.trim() || isSendingBlast}
+                    onClick={handleSendBlast}
+                  >
+                    <Send size={15} />
+                    {isSendingBlast ? "Sending…" : `Send to ${selectedIds.length}`}
+                  </Button>
+                </div>
+              </motion.div>
+            </div>
+          </>
+        )}
+
         {showAddSheet && (
           <>
             <motion.div
