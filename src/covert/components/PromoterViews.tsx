@@ -240,6 +240,8 @@ export function PromoterLayout({
 
   const liveEvents = events.filter((e) => !e.isTemplate);
   const greeting = (() => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; })();
+  const totalGross = liveEvents.reduce((sum, e) => sum + (e.revenue || 0), 0);
+  const totalSold = liveEvents.reduce((sum, e) => sum + (e.ticketsSold || 0), 0);
   const nextEvent =
     liveEvents.find((e) => e.status === "Live" && !e.isPast) ||
     liveEvents.find((e) => !e.isPast) ||
