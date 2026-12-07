@@ -881,6 +881,14 @@ export function PromoterLayout({
                           <p className="text-[13px] font-bold tabular-nums text-white">{ev.ticketsSold.toLocaleString()}</p>
                         </div>
                         <div>
+                          <p className="text-[10px] text-white/35 font-medium">Tickets Sold</p>
+                          <p className="text-[13px] font-bold tabular-nums text-white">{ev.ticketsSold.toLocaleString()}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-white/35 font-medium">Gross</p>
+                          <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">{compactMoney.format(ev.revenue)}</p>
+                        </div>
+                        <div>
                           <p className="text-[10px] text-white/35 font-medium">Checked In</p>
                           <p className="text-[13px] font-bold tabular-nums text-[#56D99F]">{ev.checkedIn.toLocaleString()}</p>
                         </div>
@@ -989,11 +997,15 @@ export function PromoterLayout({
                         <p className="text-[13px] font-bold tabular-nums text-white">{nextEvent.ticketsSold.toLocaleString()}</p>
                       </div>
                       <div>
+                        <p className="text-[10px] text-white/35 font-medium">Tickets Sold</p>
+                        <p className="text-[13px] font-bold tabular-nums text-white">{nextEvent.ticketsSold.toLocaleString()}</p>
+                      </div>
+                      <div>
                         <p className="text-[10px] text-white/35 font-medium">Gross</p>
                         <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">{compactMoney.format(nextEvent.revenue)}</p>
                       </div>
                       <div>
-                        <p className="text-[10px] text-white/35 font-medium">Scanned</p>
+                        <p className="text-[10px] text-white/35 font-medium">Checked In</p>
                         <p className="text-[13px] font-bold tabular-nums text-[#56D99F]">{nextEvent.checkedIn.toLocaleString()}</p>
                       </div>
                       <div className="flex-1" />

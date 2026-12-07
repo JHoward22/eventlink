@@ -1,5 +1,5 @@
 // @ts-nocheck -- ported prototype code; strict types pending
-import React, { createContext, useContext, useState } from "react";
+import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Ticket } from "lucide-react";
 import { motion } from "motion/react";
 
@@ -138,10 +138,27 @@ export function MobileScreen({
 }) {
   const rail = useContext(PromoterRailContext);
   const maxWidthClass = contentWidth === "narrow" ? "max-w-[980px]" : "max-w-[1320px]";
-
-  // When inside PromoterLayout, bottomBar is typically the 5-tab mobile nav.
-  // On md+ screens, tabletRail / desktopSidebar handle primary nav; if a page passes an action bottomBar (like CreateEventFlow CTA), show it cleanly.
   const isPromoterNavBottomBar = Boolean(rail && bottomBar && rail.mobileBottomNav === bottomBar);
+
+  const mainRef = useRef<HTMLElement>(null);
+  const lastScrollY = useRef(0);
+  const [headerHidden, setHeaderHidden] = useState(false);
+
+  useEffect(() => {
+    const main = mainRef.current;
+    if (!main) return;
+    const onScroll = () => {
+      const y = main.scrollTop;
+      if (y > lastScrollY.current && y > 50) {
+        setHeaderHidden(true);
+      } else {
+        setHeaderHidden(false);
+      }
+      lastScrollY.current = y;
+    };
+    main.addEventListener("scroll", onScroll, { passive: true });
+    return () => main.removeEventListener("scroll", onScroll);
+  }, []);
 
   return (
     <div className="w-full flex-1 min-h-0 bg-background flex overflow-hidden relative">
@@ -161,8 +178,15 @@ export function MobileScreen({
 
       {/* Active Viewport Column */}
       <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden relative z-10">
-        {header}
+        {header && (
+          <div style={{ height: "62px", overflow: "hidden", flexShrink: 0 }}>
+            <div style={{ transform: headerHidden ? "translateY(-100%)" : "translateY(0)", transition: "transform 220ms ease" }}>
+              {header}
+            </div>
+          </div>
+        )}
         <main
+          ref={mainRef as React.RefObject<HTMLElement>}
           className={`flex-1 min-h-0 ${
             fullHeight ? "flex flex-col overflow-hidden" : "overflow-y-auto no-scrollbar"
           } ${className}`}
