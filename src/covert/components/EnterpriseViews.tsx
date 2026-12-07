@@ -997,6 +997,7 @@ export function SettingsView({
   onResetDemo,
   onPreviewStore,
   onOpenScanner,
+  onViewReports,
   bottomNav,
 }: {
   providerState: ProviderState;
@@ -1015,6 +1016,7 @@ export function SettingsView({
   onResetDemo: () => Promise<void>;
   onPreviewStore: () => void;
   onOpenScanner: () => void;
+  onViewReports?: () => void;
   bottomNav: React.ReactNode;
 }) {
   void scannerDevices;
@@ -1073,6 +1075,7 @@ export function SettingsView({
 
         {sectionHeader("Data & App")}
         <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          {onViewReports && settingsRow("Reports", "Sales summaries, payout estimates, and CSV exports", onViewReports)}
           <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05]">
             <div>
               <p className="text-[14px] font-semibold text-white">Data Mode</p>

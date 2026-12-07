@@ -78,7 +78,11 @@ export default function App() {
         eventId: null,
         setupEventId: decodeURIComponent(setupMatch[1]),
       };
-    const tab = path.startsWith("/app/") ? path.slice("/app/".length).split("/")[0] : "home";
+    const tab = path.startsWith("/app/")
+      ? path.slice("/app/".length).split("/")[0]
+      : path === "/events" || path.startsWith("/events/")
+        ? "events"
+        : "home";
     return {
       role: "promoter" as UserRole,
       tab: tab || "home",

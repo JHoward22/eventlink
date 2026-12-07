@@ -834,7 +834,7 @@ function FanProfileView({
             <p className="mt-1 text-[15px] leading-5 text-muted-foreground">
               {signedInEmail
                 ? signedInEmail
-                : "Optional—browse, buy, and retrieve guest tickets without an account."}
+                : "Sign in to access your tickets and profile."}
             </p>
           </div>
         </div>
@@ -889,7 +889,7 @@ function FanProfileView({
                 await requireSupabase().auth.signOut();
                 setSignedInEmail(null);
                 setUserProfile(null);
-                showToast("Signed out. Guest ticket access is still available.");
+                showToast("Signed out successfully.");
               }}
             >
               <LogOut size={17} /> Sign out
@@ -968,19 +968,6 @@ function FanProfileView({
         </Card>
       )}
 
-      <button
-        type="button"
-        onClick={onOpenTickets}
-        className="flex min-h-[58px] w-full items-center justify-between rounded-[20px] border border-white/10 bg-white/[0.04] px-5 text-left"
-      >
-        <span>
-          <span className="block text-[16px] font-bold">Guest ticket access</span>
-          <span className="mt-0.5 block text-[14px] text-muted-foreground">
-            Open a private email or text link without signing in.
-          </span>
-        </span>
-        <Ticket size={20} className="text-primary" />
-      </button>
     </div>
   );
 }

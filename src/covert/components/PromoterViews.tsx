@@ -1,5 +1,5 @@
 // @ts-nocheck -- ported prototype code; strict types pending
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import {
   ArrowLeft,
   BarChart3,
@@ -36,6 +36,9 @@ import {
   Area,
   AreaChart,
   CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -237,6 +240,46 @@ export function PromoterLayout({
   const [eventFilter, setEventFilter] = useState<"Upcoming" | "Past">("Upcoming");
   const [eventQuery, setEventQuery] = useState("");
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
+  const [overviewRange, setOverviewRange] = useState<"7d" | "30d" | "all">("30d");
+
+  const overviewChartData = useMemo(() => {
+    const now = Date.now();
+    if (overviewRange === "7d") {
+      return Array.from({ length: 7 }, (_, i) => {
+        const dayStart = now - (6 - i) * 86400000;
+        const dayEnd = dayStart + 86400000;
+        const dayOrders = orders.filter((o) => {
+          const t = new Date(o.createdAt).getTime();
+          return t >= dayStart && t < dayEnd;
+        });
+        return {
+          name: new Date(dayStart).toLocaleDateString("en-US", { weekday: "short" }),
+          revenue: dayOrders.reduce((s, o) => s + o.total, 0),
+          tickets: dayOrders.length,
+        };
+      });
+    }
+    if (overviewRange === "30d") {
+      return Array.from({ length: 4 }, (_, i) => {
+        const wkStart = now - (3 - i) * 7 * 86400000;
+        const wkEnd = wkStart + 7 * 86400000;
+        const wkOrders = orders.filter((o) => {
+          const t = new Date(o.createdAt).getTime();
+          return t >= wkStart && t < wkEnd;
+        });
+        return {
+          name: `Wk ${i + 1}`,
+          revenue: wkOrders.reduce((s, o) => s + o.total, 0),
+          tickets: wkOrders.length,
+        };
+      });
+    }
+    return liveEvents.slice(0, 6).map((ev) => ({
+      name: ev.name.length > 10 ? ev.name.slice(0, 10) + "…" : ev.name,
+      revenue: ev.revenue || 0,
+      tickets: ev.ticketsSold || 0,
+    }));
+  }, [orders, liveEvents, overviewRange]);
 
   const liveEvents = events.filter((e) => !e.isTemplate);
   const greeting = (() => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; })();
@@ -759,6 +802,7 @@ export function PromoterLayout({
           onResetDemo={onResetDemo}
           onPreviewStore={onPreviewCustomerStore}
           onOpenScanner={onEnterDoorMode}
+          onViewReports={() => setActiveTab("reports")}
           bottomNav={bottomNav}
         />
       );
@@ -1016,57 +1060,72 @@ export function PromoterLayout({
               </section>
             )}
 
-            {/* Desktop Upcoming Roster Table */}
-            <section className="hidden lg:block space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold text-[#8C92A0]">
-                  Active Roster & Shows
-                </span>
+            {/* Upcoming events roster */}
+            <section className="space-y-3">
+              <div className="flex items-center gap-3 mt-2 mb-1">
+                <span className="text-[13px] font-bold text-[#F5A524]">Your Events</span>
+                <div className="flex-1 h-px bg-[#F5A524]/20" />
                 <button
                   type="button"
                   onClick={() => setActiveTab("events")}
-                  className="text-[12px] font-semibold text-[#F5A524]"
+                  className="text-[12px] font-semibold text-[#F5A524] shrink-0"
                 >
-                  View All Events
+                  See all
                 </button>
               </div>
-              <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] divide-y divide-white/[0.05]">
-                {liveEvents.slice(0, 4).map((ev) => (
-                  <button
+              {liveEvents.filter((ev) => !ev.isPast && ev.status !== "Ended").slice(0, 3).map((ev) => {
+                const date = eventDateParts(ev.date);
+                const isLive = ev.status === "Live" && !ev.isPast;
+                return (
+                  <div
                     key={ev.id}
-                    type="button"
-                    onClick={() => {
-                      setViewingEventId(ev.id);
-                      setSubPage("event-stats");
-                    }}
-                    className="flex w-full items-center justify-between gap-3 px-4 py-3.5 text-left transition-colors hover:bg-white/[0.03]"
+                    onClick={() => { setViewingEventId(ev.id); setSubPage("event-stats"); }}
+                    className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
-                      <EventImage
-                        src={resolveEventImage(ev.image)}
-                        alt={ev.name}
-                        className="h-10 w-10 rounded-xl object-cover shrink-0"
-                      />
-                      <div className="min-w-0">
-                        <p className="truncate text-[13px] font-semibold text-white">
+                    <div className="aspect-video w-full overflow-hidden bg-[#1A1A1A]">
+                      <EventImage src={resolveEventImage(ev.image)} alt={ev.name} className="w-full h-full object-cover" />
+                    </div>
+                    <div className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-[17px] font-bold text-white tracking-[-0.02em] leading-tight">
                           {ev.name}
                         </p>
-                        <p className="truncate text-[11px] text-white/35">
-                          {ev.date} · {ev.venue}
-                        </p>
+                        <span className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : "text-[#C4B5FD]"}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : "bg-[#C4B5FD]"}`} />
+                          {isLive ? "Live" : "Upcoming"}
+                        </span>
+                      </div>
+                      <p className="text-[12px] text-white/65">
+                        {date.label}{ev.venue ? ` · ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
+                      </p>
+                      <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
+                        <div>
+                          <p className="text-[10px] text-white/35 font-medium">RSVPs</p>
+                          <p className="text-[13px] font-bold tabular-nums text-white">{ev.ticketsSold.toLocaleString()}</p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-white/35 font-medium">Gross</p>
+                          <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">{compactMoney.format(ev.revenue)}</p>
+                        </div>
+                        <div className="flex-1" />
+                        <button
+                          type="button"
+                          onClick={(e) => { e.stopPropagation(); setViewingEventId(ev.id); setSubPage("event-stats"); }}
+                          className="text-[13px] font-semibold text-[#F5A524]"
+                        >
+                          Manage ›
+                        </button>
                       </div>
                     </div>
-                    <div className="shrink-0 text-right">
-                      <p className="tabular-nums text-[13px] font-bold text-[#F5A524]">
-                        {compactMoney.format(ev.revenue)}
-                      </p>
-                      <p className="tabular-nums text-[11px] text-white/35">
-                        {ev.ticketsSold.toLocaleString()} sold
-                      </p>
-                    </div>
-                  </button>
-                ))}
-              </div>
+                  </div>
+                );
+              })}
+              {liveEvents.filter((ev) => !ev.isPast && ev.status !== "Ended").length === 0 && (
+                <div className="rounded-2xl border border-white/[0.07] bg-[#111111] py-10 text-center">
+                  <Calendar size={28} className="mx-auto text-white/20 mb-3" />
+                  <p className="text-[13px] text-white/35">No upcoming events</p>
+                </div>
+              )}
             </section>
           </div>
 
@@ -1105,10 +1164,23 @@ export function PromoterLayout({
               </div>
             </section>
 
-            <section className="space-y-2.5">
-              <span className="block text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35">
-                {productionMode ? "Workspace totals" : "All-time demo totals"}
-              </span>
+            <section className="space-y-3">
+              <div className="flex items-center gap-3 mt-2 mb-1">
+                <span className="text-[13px] font-bold text-[#F5A524]">Overview</span>
+                <div className="flex-1 h-px bg-[#F5A524]/20" />
+              </div>
+              <div className="posh-segment">
+                {(["7d", "30d", "all"] as const).map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    className={overviewRange === r ? "is-active" : ""}
+                    onClick={() => setOverviewRange(r)}
+                  >
+                    {r === "7d" ? "7 Days" : r === "30d" ? "30 Days" : "All Time"}
+                  </button>
+                ))}
+              </div>
               <div className="grid grid-cols-3 gap-2.5">
                 <motion.div
                   className="posh-metric-tile"
@@ -1149,6 +1221,27 @@ export function PromoterLayout({
                     {productionMode ? orders.length : customers.length}
                   </p>
                 </motion.button>
+              </div>
+              <div className="rounded-2xl bg-[#111111] border border-white/[0.07] p-4">
+                <p className="text-[12px] font-semibold text-white/50 mb-3">Revenue Trend</p>
+                <ResponsiveContainer width="100%" height={160}>
+                  <AreaChart data={overviewChartData}>
+                    <defs>
+                      <linearGradient id="ovRev" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#F5A524" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#8C8C8C" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: "#8C8C8C" }} axisLine={false} tickLine={false} tickFormatter={(v: number) => `$${v}`} />
+                    <Tooltip
+                      contentStyle={{ background: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, fontSize: 12 }}
+                      formatter={(v: number) => [`$${v.toLocaleString()}`, "Revenue"]}
+                    />
+                    <Area type="monotone" dataKey="revenue" stroke="#F5A524" strokeWidth={2} fill="url(#ovRev)" />
+                  </AreaChart>
+                </ResponsiveContainer>
               </div>
             </section>
 
@@ -2409,6 +2502,42 @@ function EventManagementView({
                 </div>
                 <p className="text-[11px] text-white/25 mt-2">Last updated just now.</p>
               </div>
+
+              {/* Tier revenue breakdown pie chart */}
+              {event.tiers.length > 0 && (
+                <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
+                  <p className="text-[13px] font-semibold text-white mb-3">Revenue by tier</p>
+                  <ResponsiveContainer width="100%" height={180}>
+                    <PieChart>
+                      <Pie
+                        data={event.tiers.map((t, i) => ({ name: t.name, value: t.sold * t.price, fill: ["#F5A524","#56D99F","#C4B5FD","#F87171","#60A5FA"][i % 5] }))}
+                        cx="50%"
+                        cy="50%"
+                        innerRadius={48}
+                        outerRadius={72}
+                        paddingAngle={3}
+                        dataKey="value"
+                      >
+                        {event.tiers.map((_, i) => (
+                          <Cell key={i} fill={["#F5A524","#56D99F","#C4B5FD","#F87171","#60A5FA"][i % 5]} />
+                        ))}
+                      </Pie>
+                      <Tooltip
+                        contentStyle={{ background: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, fontSize: 12 }}
+                        formatter={(v: number) => [`$${v.toLocaleString()}`, "Revenue"]}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="flex flex-wrap justify-center gap-x-4 gap-y-1.5 mt-2">
+                    {event.tiers.map((t, i) => (
+                      <div key={t.id} className="flex items-center gap-1.5">
+                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: ["#F5A524","#56D99F","#C4B5FD","#F87171","#60A5FA"][i % 5] }} />
+                        <span className="text-[11px] text-white/50">{t.name}</span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               {/* Tickets sold by type */}
               <div>
