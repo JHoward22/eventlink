@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   ChevronDown,
   History,
-  MessageSquare,
   QrCode,
   RotateCcw,
   Scan,
@@ -18,7 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { Conversation, Event, Message, TicketRecord } from "../types";
+import { Event, TicketRecord } from "../types";
 import { resolveEventImage } from "../eventAssets";
 import {
   Button,
@@ -28,7 +27,6 @@ import {
   MobileScreen,
   hapticFeedback,
 } from "./MobileShell";
-import { StaffChat } from "./StaffChat";
 
 export interface ScanOutcome {
   status: "success" | "error";
@@ -44,10 +42,6 @@ export function DoorStaffLayout({
   onCheckInTicket,
   onUndoTicketCheckIn,
   onIssueWalkUp,
-  messages,
-  conversations,
-  onSendMessage,
-  localChatEnabled = true,
   covertOsBaseUrl,
   onExitDoorMode,
   loadError,
@@ -67,10 +61,6 @@ export function DoorStaffLayout({
     pricePaid: number;
     isComp: boolean;
   }) => Promise<TicketRecord>;
-  messages: Message[];
-  conversations: Conversation[];
-  onSendMessage: (text: string, conversationId?: string) => void;
-  localChatEnabled?: boolean;
   covertOsBaseUrl?: string;
   onExitDoorMode?: () => void;
   loadError?: string | null;
@@ -80,7 +70,7 @@ export function DoorStaffLayout({
   );
   const [activeEventId, setActiveEventId] = useState(liveEvents[0]?.id || events[0]?.id || "");
   const [doorSubPage, setDoorSubPage] = useState<
-    "search" | "vip" | "history" | "conflicts" | "switcher" | "chat" | "walkup" | null
+    "search" | "vip" | "history" | "conflicts" | "switcher" | "walkup" | null
   >(null);
   const [manualCode, setManualCode] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -497,30 +487,6 @@ export function DoorStaffLayout({
     );
   }
 
-  if (doorSubPage === "chat") {
-    const crewMsgs = messages.filter((m) => !m.conversationId || m.conversationId === "c-general");
-    return (
-      <MobileScreen
-        fullHeight
-        contentWidth="narrow"
-        header={
-          <MobileHeader
-            title="Event Night Crew"
-            subtitle={activeEvent.name}
-            onBack={() => setDoorSubPage(null)}
-          />
-        }
-      >
-        <div className="flex-1 min-h-0 flex flex-col md:border-x md:border-white/[0.06]">
-          <StaffChat
-            conversation={conversations[0] as Conversation}
-            messages={crewMsgs}
-            onSendMessage={(text) => onSendMessage(text, "c-general")}
-          />
-        </div>
-      </MobileScreen>
-    );
-  }
 
   if (doorSubPage === "history") {
     return (
@@ -797,25 +763,13 @@ export function DoorStaffLayout({
                 Switch
                 <ChevronDown size={14} />
               </button>
-              {localChatEnabled ? (
-                <button
-                  type="button"
-                  aria-label="Crew chat"
-                  onClick={() => {
-                    stopCamera();
-                    setDoorSubPage("chat");
-                  }}
-                  className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1B1E27] border border-white/[0.09] flex items-center justify-center text-[#C8CDD8]"
-                >
-                  <MessageSquare size={18} />
-                </button>
-              ) : communicationsUrl ? (
+              {communicationsUrl ? (
                 <a
                   href={communicationsUrl}
                   aria-label="Open event chat in Covert OS"
                   className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1B1E27] border border-white/[0.09] flex items-center justify-center text-[#C8CDD8]"
                 >
-                  <MessageSquare size={18} />
+                  <span className="text-[11px] font-semibold">OS</span>
                 </a>
               ) : null}
             </div>

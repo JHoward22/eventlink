@@ -48,13 +48,10 @@ import {
   AutomationRule,
   Campaign,
   CancellationRequest,
-  Conversation,
   CrewMember,
   Customer,
   Event,
   EventCategory,
-  GHLConfig,
-  Message,
   Notification,
   Order,
   OperationalStatus,
@@ -77,7 +74,6 @@ import {
   PromoterRailContext,
   hapticFeedback,
 } from "./MobileShell";
-import { StaffChat } from "./StaffChat";
 import { AlertsHubView, CRMView, CustomerProfileView } from "./AlertsCRMViews";
 import { InboxView, OrdersView, ReportsView, SettingsView } from "./EnterpriseViews";
 
@@ -122,9 +118,6 @@ export function PromoterLayout({
   onAddCustomer,
   onUpdateCustomer,
   onSendDirectMessage,
-  ghlConfig,
-  onUpdateGhlConfig,
-  onSyncAllGHL,
   tickets,
   campaigns,
   onSendCampaign,
@@ -148,12 +141,7 @@ export function PromoterLayout({
   conversations,
   auditEvents,
   providerState,
-  scannerDevices,
-  scannerAssignments,
   operationalStatus,
-  onRevokeScannerDevice,
-  onSetScannerAssignment,
-  onSendMessage,
   securityConfig,
   onUpdateSecurityConfig,
   onEnterDoorMode,
@@ -181,9 +169,6 @@ export function PromoterLayout({
     customerId: string,
     payload: { channel: "sms" | "email"; subject?: string; message: string },
   ) => Promise<void>;
-  ghlConfig: GHLConfig;
-  onUpdateGhlConfig: (cfg: Partial<GHLConfig>) => Promise<void>;
-  onSyncAllGHL: () => Promise<void>;
   tickets: TicketRecord[];
   campaigns: Campaign[];
   onSendCampaign: (c: Campaign) => void;
@@ -196,7 +181,7 @@ export function PromoterLayout({
   onDeleteAutomation: (id: string) => Promise<void>;
   onBulkCustomers: (payload: {
     customerIds: string[];
-    action: "add-tag" | "sync-ghl" | "set-stage";
+    action: "add-tag" | "set-stage";
     tag?: string;
     lifecycleStage?: Customer["lifecycleStage"];
   }) => Promise<void>;
@@ -208,22 +193,9 @@ export function PromoterLayout({
   onRemoveCrew: (id: string) => Promise<void>;
   notifications: Notification[];
   onMarkNotificationsRead: () => Promise<void>;
-  messages: Message[];
-  conversations: Conversation[];
   auditEvents: AuditEvent[];
   providerState: ProviderState;
-  scannerDevices: ScannerDevice[];
-  scannerAssignments: ScannerAssignment[];
   operationalStatus: OperationalStatus[];
-  onRevokeScannerDevice: (deviceId: string) => Promise<void>;
-  onSetScannerAssignment: (input: {
-    eventId: string;
-    userId: string;
-    active: boolean;
-    validFrom?: string;
-    validUntil?: string;
-  }) => Promise<void>;
-  onSendMessage: (text: string, conversationId?: string) => void;
   securityConfig: { requirePin: boolean };
   onUpdateSecurityConfig: (cfg: Partial<SecurityConfig>) => Promise<void>;
   onEnterDoorMode: () => void;
@@ -276,7 +248,7 @@ export function PromoterLayout({
       });
     }
     return liveEvents.slice(0, 6).map((ev) => ({
-      name: ev.name.length > 10 ? ev.name.slice(0, 10) + "…" : ev.name,
+      name: ev.name.length > 10 ? ev.name.slice(0, 10) + "â€¦" : ev.name,
       revenue: ev.revenue || 0,
       tickets: ev.ticketsSold || 0,
     }));
@@ -683,6 +655,9 @@ export function PromoterLayout({
           }}
           showToast={showToast}
           productionMode={productionMode}
+          cancellationRequests={cancellationRequests.filter((r) => r.eventId === viewingEvent.id)}
+          onResolveCancellation={onResolveCancellation}
+          onRequestRefund={onRequestRefund}
         />
       );
     }
@@ -708,9 +683,6 @@ export function PromoterLayout({
           crew={crew}
           onAddCrew={onAddCrew}
           onRemoveCrew={onRemoveCrew}
-          messages={messages}
-          conversations={conversations}
-          onSendMessage={onSendMessage}
           showToast={showToast}
           onBack={() => setSubPage(null)}
         />
@@ -794,12 +766,6 @@ export function PromoterLayout({
       return (
         <SettingsView
           providerState={providerState}
-          scannerDevices={scannerDevices}
-          scannerAssignments={scannerAssignments}
-          events={events}
-          operationalStatus={operationalStatus}
-          onRevokeScannerDevice={onRevokeScannerDevice}
-          onSetScannerAssignment={onSetScannerAssignment}
           onResetDemo={onResetDemo}
           onPreviewStore={onPreviewCustomerStore}
           onOpenScanner={onEnterDoorMode}
@@ -894,7 +860,7 @@ export function PromoterLayout({
                         </span>
                       </div>
                       <p className="text-[12px] text-white/65">
-                        {date.label}{ev.venue ? ` · ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
+                        {date.label}{ev.venue ? ` Â· ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
                       </p>
                       <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
                         <div>
@@ -902,8 +868,8 @@ export function PromoterLayout({
                           <p className="text-[13px] font-bold tabular-nums text-white">{ev.ticketsSold.toLocaleString()}</p>
                         </div>
                         <div>
-                          <p className="text-[10px] text-white/35 font-medium">Page Visits</p>
-                          <p className="text-[13px] font-bold tabular-nums text-white/50">—</p>
+                          <p className="text-[10px] text-white/35 font-medium">Checked In</p>
+                          <p className="text-[13px] font-bold tabular-nums text-[#56D99F]">{ev.checkedIn.toLocaleString()}</p>
                         </div>
                         <div className="flex-1" />
                         <button
@@ -911,7 +877,7 @@ export function PromoterLayout({
                           onClick={(e) => { e.stopPropagation(); setViewingEventId(ev.id); setSubPage("event-stats"); }}
                           className="text-[13px] font-semibold text-[#F5A524]"
                         >
-                          Manage ›
+                          Manage â€º
                         </button>
                       </div>
                     </div>
@@ -954,6 +920,14 @@ export function PromoterLayout({
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                aria-label="Inbox"
+                onClick={() => setActiveTab("inbox")}
+                className="relative flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-white/50 hover:text-white/80 transition-colors"
+              >
+                <MessageSquare size={17} />
+              </button>
               <button
                 type="button"
                 aria-label="Notifications"
@@ -1002,7 +976,7 @@ export function PromoterLayout({
                       </span>
                     </div>
                     <p className="text-[12px] text-white/65">
-                      {date.label}{nextEvent.venue ? ` · ${nextEvent.venue}` : ""}{nextEvent.city ? `, ${nextEvent.city}` : ""}
+                      {date.label}{nextEvent.venue ? ` Â· ${nextEvent.venue}` : ""}{nextEvent.city ? `, ${nextEvent.city}` : ""}
                     </p>
                     <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
                       <div>
@@ -1023,7 +997,7 @@ export function PromoterLayout({
                         onClick={(e) => { e.stopPropagation(); setViewingEventId(nextEvent.id); setSubPage("event-stats"); }}
                         className="text-[13px] font-semibold text-[#F5A524]"
                       >
-                        Manage ›
+                        Manage â€º
                       </button>
                     </div>
                   </div>
@@ -1207,39 +1181,73 @@ export function PromoterLayout({
 
         {/* Notifications Drawer */}
         <AnimatePresence>
-          {isNotificationsOpen && (
-            <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex justify-end">
-              <motion.div
-                initial={{ x: "100%" }}
-                animate={{ x: 0 }}
-                exit={{ x: "100%" }}
-                className="w-full max-w-[430px] bg-[#0B0C10] border-l border-white/[0.08] h-full p-5 flex flex-col"
-              >
-                <div className="flex items-center justify-between pb-4 border-b border-white/[0.08]">
-                  <h2 className="text-lg font-bold text-[#F0F1F5]">Activity</h2>
-                  <button
-                    type="button"
-                    aria-label="Close notifications"
-                    onClick={() => setIsNotificationsOpen(false)}
-                    className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#8C92A0]"
-                  >
-                    <X size={20} />
-                  </button>
-                </div>
-                <div className="space-y-3 py-4 overflow-y-auto flex-1">
-                  {notifications.map((n) => (
-                    <Card key={n.id} className="space-y-1">
-                      <div className="flex justify-between items-center text-[12px]">
-                        <span className="font-bold text-[#F0F1F5]">{n.title}</span>
-                        <span className="text-[#676C7A]">{n.timestamp}</span>
+          {isNotificationsOpen && (() => {
+            const now = Date.now();
+            const startOfToday = new Date(); startOfToday.setHours(0,0,0,0);
+            const startOfWeek = new Date(now - 7 * 86400000);
+            const groups: Array<{ label: string; items: Notification[] }> = [
+              { label: "New", items: notifications.filter((n) => !n.isRead) },
+              { label: "Today", items: notifications.filter((n) => n.isRead && new Date(n.timestamp) >= startOfToday) },
+              { label: "This week", items: notifications.filter((n) => n.isRead && new Date(n.timestamp) >= startOfWeek && new Date(n.timestamp) < startOfToday) },
+              { label: "Earlier", items: notifications.filter((n) => n.isRead && new Date(n.timestamp) < startOfWeek) },
+            ].filter((g) => g.items.length > 0);
+            const typeColor = (t: string) => t === "success" ? "text-[#34D399]" : t === "alert" ? "text-[#F87171]" : "text-[#F5A524]";
+            const relTime = (ts: string) => {
+              const diff = now - new Date(ts).getTime();
+              if (diff < 60000) return "just now";
+              if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+              if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+              return new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+            };
+            return (
+              <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex justify-end">
+                <motion.div
+                  initial={{ x: "100%" }}
+                  animate={{ x: 0 }}
+                  exit={{ x: "100%" }}
+                  className="w-full max-w-[430px] bg-[#0B0C10] border-l border-white/[0.08] h-full flex flex-col"
+                >
+                  <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.08]">
+                    <h2 className="text-lg font-bold text-[#F0F1F5]">Activity</h2>
+                    <button
+                      type="button"
+                      aria-label="Close notifications"
+                      onClick={() => setIsNotificationsOpen(false)}
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#8C92A0]"
+                    >
+                      <X size={20} />
+                    </button>
+                  </div>
+                  <div className="overflow-y-auto flex-1 px-5 pb-5">
+                    {notifications.length === 0 ? (
+                      <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
+                        <Bell size={32} className="text-white/20" />
+                        <p className="text-[15px] font-semibold text-white/40">You're all caught up</p>
+                        <p className="text-[13px] text-white/25">New sales, refunds, and inventory alerts appear here</p>
                       </div>
-                      <p className="text-[13px] text-[#8C92A0] leading-relaxed">{n.message}</p>
-                    </Card>
-                  ))}
-                </div>
-              </motion.div>
-            </div>
-          )}
+                    ) : (
+                      groups.map((group) => (
+                        <div key={group.label}>
+                          <p className="sticky top-0 bg-[#0B0C10] py-2.5 text-[11px] font-bold uppercase tracking-wider text-[#676C7A]">{group.label}</p>
+                          <div className="space-y-2 pb-2">
+                            {group.items.map((n) => (
+                              <Card key={n.id} className={`space-y-1 ${!n.isRead ? "border-[#F5A524]/20 bg-[#F5A524]/[0.03]" : ""}`}>
+                                <div className="flex justify-between items-start gap-2">
+                                  <span className={`text-[13px] font-bold ${typeColor(n.type)}`}>{n.title}</span>
+                                  <span className="text-[11px] text-[#676C7A] shrink-0">{relTime(n.timestamp)}</span>
+                                </div>
+                                <p className="text-[13px] text-[#8C92A0] leading-relaxed">{n.message}</p>
+                              </Card>
+                            ))}
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </motion.div>
+              </div>
+            );
+          })()}
         </AnimatePresence>
       </MobileScreen>
     );
@@ -1399,7 +1407,7 @@ function CreateEventFlow({
                     <div className="flex-1 min-w-0">
                       <p className="font-bold text-[14px] text-white truncate">{t.name}</p>
                       <p className="text-[12px] text-white/40 truncate">
-                        {t.category} · {t.tiers.length} tier{t.tiers.length !== 1 ? "s" : ""}
+                        {t.category} Â· {t.tiers.length} tier{t.tiers.length !== 1 ? "s" : ""}
                       </p>
                     </div>
                     <ChevronRight size={16} className="text-white/30 shrink-0" />
@@ -1990,13 +1998,13 @@ function CreateEventFlow({
               <div className="flex justify-between">
                 <span className="text-[#8C92A0]">Venue</span>
                 <span className="font-semibold">
-                  {formData.venue} · {formData.city}
+                  {formData.venue} Â· {formData.city}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#8C92A0]">Date & Doors</span>
                 <span className="font-semibold tabular-nums">
-                  {formData.date} · {formData.time}
+                  {formData.date} Â· {formData.time}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -2041,7 +2049,7 @@ function CreateEventFlow({
   );
 }
 
-// --- Event Management — 8-tab Posh-identical layout ---
+// --- Event Management â€" 8-tab Posh-identical layout ---
 
 function EventManagementView({
   event,
@@ -2062,6 +2070,9 @@ function EventManagementView({
   onEditEvent,
   onBack,
   showToast,
+  cancellationRequests,
+  onResolveCancellation,
+  onRequestRefund,
 }: {
   event: Event;
   tickets: TicketRecord[];
@@ -2082,6 +2093,9 @@ function EventManagementView({
   onBack: () => void;
   showToast: (m: string) => void;
   productionMode?: boolean;
+  cancellationRequests: CancellationRequest[];
+  onResolveCancellation: (requestId: string, approve: boolean, note?: string) => Promise<void>;
+  onRequestRefund: (input: { orderId: string; amount: number; reason: string }) => Promise<string>;
 }) {
   type MgmtTab = "overview" | "analytics" | "attendees" | "tickets" | "orders" | "marketing" | "team" | "settings";
   const [tab, setTab] = useState<MgmtTab>("overview");
@@ -2257,7 +2271,7 @@ function EventManagementView({
               <h2 className="font-display-title text-2xl font-extrabold text-white leading-tight">{event.name}</h2>
               {(event.date || event.venue) && (
                 <p className="text-[12px] text-white/50 mt-0.5">
-                  {event.date}{event.venue ? ` · ${event.venue}` : ""}
+                  {event.date}{event.venue ? ` Â· ${event.venue}` : ""}
                 </p>
               )}
             </div>
@@ -2557,7 +2571,7 @@ function EventManagementView({
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="text-[13px] font-semibold text-white truncate">{tk.customerName}</p>
-                        <p className="text-[11px] text-white/35">{tk.tierName} · #{tk.admissionNumber ?? i + 1}</p>
+                        <p className="text-[11px] text-white/35">{tk.tierName} Â· #{tk.admissionNumber ?? i + 1}</p>
                       </div>
                       <span className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ${
                         tk.checkedIn ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-white/[0.06] text-white/40"
@@ -2705,9 +2719,9 @@ function EventManagementView({
             <div className="-mx-4">
               <OrdersView
                 orders={orders}
-                cancellationRequests={[]}
-                onResolveCancellation={async () => {}}
-                onRequestRefund={async () => ""}
+                cancellationRequests={cancellationRequests}
+                onResolveCancellation={onResolveCancellation}
+                onRequestRefund={onRequestRefund}
                 bottomNav={null}
               />
             </div>
@@ -2735,7 +2749,7 @@ function EventManagementView({
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3 opacity-50">
                 <div>
                   <p className="text-[14px] font-bold text-white">Tracking Links</p>
-                  <p className="text-[12px] text-white/40 mt-0.5">UTM & attribution — Coming soon</p>
+                  <p className="text-[12px] text-white/40 mt-0.5">UTM & attribution â€" Coming soon</p>
                 </div>
                 <span className="text-[12px] text-white/35 font-semibold">Soon</span>
               </div>
@@ -2750,7 +2764,7 @@ function EventManagementView({
                           <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${c.status === "sent" ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-[#F5A524]/12 text-[#F5A524]"}`}>{c.status}</span>
                         </div>
                         <p className="text-[11px] text-white/35 mt-1 line-clamp-1">{c.message}</p>
-                        <p className="text-[11px] text-white/25 mt-0.5">{c.recipientCount} recipients · {c.channel.toUpperCase()}</p>
+                        <p className="text-[11px] text-white/25 mt-0.5">{c.recipientCount} recipients Â· {c.channel.toUpperCase()}</p>
                       </div>
                     ))}
                   </div>
@@ -2784,7 +2798,7 @@ function EventManagementView({
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="text-[14px] font-bold text-white truncate">{member.name}</p>
-                            <p className="text-[11px] text-white/40">{member.role}{member.phone ? ` · ${member.phone}` : ""}</p>
+                            <p className="text-[11px] text-white/40">{member.role}{member.phone ? ` Â· ${member.phone}` : ""}</p>
                           </div>
                         </div>
                         <div className="border-t border-white/[0.05]">
@@ -2937,7 +2951,7 @@ function EventManagementView({
                   <div className="flex gap-2 pb-2">
                     <button type="button" onClick={() => setSmsDrawerOpen(false)} className="flex-1 min-h-[48px] rounded-full bg-white/[0.07] border border-white/10 text-[14px] font-semibold text-white">Cancel</button>
                     <button type="button" disabled={!smsMessage.trim() || audienceCount === 0 || smsSending} onClick={handleSendSms} className="flex-1 min-h-[48px] rounded-full bg-[#F5A524] text-black text-[14px] font-bold disabled:opacity-40">
-                      {smsSending ? "Sending…" : `Send to ${audienceCount}`}
+                      {smsSending ? "Sendingâ€¦" : `Send to ${audienceCount}`}
                     </button>
                   </div>
                 </div>
@@ -3001,7 +3015,7 @@ function PayoutsView({
   return (
     <MobileScreen
       header={
-        <MobileHeader title="Payouts" subtitle="Stripe Connect · Covert Ops" onBack={onBack} />
+        <MobileHeader title="Payouts" subtitle="Stripe Connect Â· Covert Ops" onBack={onBack} />
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -3046,7 +3060,7 @@ function PayoutsView({
                     ${p.amount.toLocaleString()}
                   </p>
                   <p className="text-[12px] text-[#8C92A0]">
-                    {p.date} · {p.method}
+                    {p.date} Â· {p.method}
                   </p>
                 </div>
                 <span
@@ -3068,514 +3082,117 @@ function TeamManagementView({
   onAddCrew,
   onRemoveCrew,
   onBack,
-  messages,
-  conversations,
-  onSendMessage,
   showToast,
 }: {
   crew: CrewMember[];
   onAddCrew: (member: { name: string; role: string; phone: string }) => Promise<void>;
   onRemoveCrew: (id: string) => Promise<void>;
   onBack: () => void;
-  messages: Message[];
-  conversations: Conversation[];
-  onSendMessage: (text: string, conversationId?: string) => void;
   showToast: (m: string) => void;
 }) {
-  const [tab, setTab] = useState<"chat" | "staff">("chat");
-  const [selectedConv, setSelectedConv] = useState<Conversation | null>(conversations[0] ?? null);
   const [inviteName, setInviteName] = useState("");
   const [inviteRole, setInviteRole] = useState("Door Scanner");
   const [invitePhone, setInvitePhone] = useState("");
   const [showInvite, setShowInvite] = useState(false);
 
-  const channelMessages = selectedConv
-    ? messages.filter((m) => (m.conversationId || "c-general") === selectedConv.id)
-    : messages;
-
   return (
     <MobileScreen
-      fullHeight={tab === "chat"}
-      noPadding={tab !== "chat"}
-      header={
-        <MobileHeader
-          title={tab === "chat" && selectedConv ? selectedConv.name : "Crew & Staff"}
-          onBack={onBack}
-          rightAction={
-            <div className="flex gap-1 p-1 bg-[#13151B] rounded-xl border border-white/10">
-              {(["chat", "staff"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  onClick={() => setTab(t)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold capitalize whitespace-nowrap ${
-                    tab === t
-                      ? "bg-[#232734] text-[#F0F1F5] border border-white/[0.1]"
-                      : "text-[#8C92A0]"
-                  }`}
-                >
-                  {t}
-                </button>
-              ))}
-            </div>
-          }
-        />
-      }
+      header={<MobileHeader title="Crew & Staff" onBack={onBack} />}
     >
-      {tab === "chat" ? (
-        <div className="flex-1 min-h-0 flex flex-col md:flex-row">
-          {/* Mobile Horizontal Channel Strip */}
-          <div className="md:hidden px-4 py-2 border-b border-white/[0.06] flex gap-2 overflow-x-auto no-scrollbar shrink-0">
-            {conversations.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setSelectedConv(c)}
-                className={`px-3 py-1.5 rounded-lg text-[12px] font-semibold whitespace-nowrap ${
-                  selectedConv?.id === c.id
-                    ? "bg-[#F5A524] text-[#0B0C10]"
-                    : "bg-[#13151B] text-[#8C92A0] border border-white/[0.08]"
-                }`}
-              >
-                {c.name}
-              </button>
-            ))}
-          </div>
-
-          {/* Tablet / Desktop Channel Sidebar */}
-          <div className="hidden md:flex md:w-64 lg:w-72 shrink-0 flex-col border-r border-white/[0.07] bg-[#0D0F14] p-3 gap-1.5 overflow-y-auto">
-            <p className="px-2.5 py-1.5 text-[11px] font-semibold text-[#676C7A] uppercase tracking-wider">
-              Crew Channels
-            </p>
-            {conversations.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => setSelectedConv(c)}
-                className={`w-full text-left px-3 py-2.5 rounded-xl transition-colors border ${
-                  selectedConv?.id === c.id
-                    ? "bg-[#1D202A] text-[#F0F1F5] border-[#F5A524]/35"
-                    : "bg-transparent text-[#8C92A0] border-transparent hover:bg-white/[0.03] hover:text-[#ECEEF2]"
-                }`}
-              >
-                <p className="text-[13px] font-semibold truncate">{c.name}</p>
-                <p className="text-[11px] text-[#676C7A] truncate mt-0.5">{c.lastMessage}</p>
-              </button>
-            ))}
-          </div>
-
-          <div className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            {selectedConv && (
-              <StaffChat
-                conversation={selectedConv}
-                messages={channelMessages}
-                onSendMessage={(text) => onSendMessage(text, selectedConv.id)}
-              />
-            )}
-          </div>
+      <div className="space-y-5">
+        <div className="flex items-center justify-between">
+          <span className="text-[12px] font-semibold text-[#8C92A0]">
+            {crew.length} Active Staff Members
+          </span>
+          {!showInvite && (
+            <Button
+              variant="outline"
+              className="min-h-[38px] px-4 text-xs"
+              onClick={() => setShowInvite(true)}
+            >
+              + Add Door / VIP Staff
+            </Button>
+          )}
         </div>
-      ) : (
-        <div className="p-4 md:p-6 lg:p-8 space-y-5">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-semibold text-[#8C92A0]">
-              {crew.length} Active Staff Members
-            </span>
-            {!showInvite && (
-              <Button
-                variant="outline"
-                className="min-h-[38px] px-4 text-xs"
-                onClick={() => setShowInvite(true)}
-              >
-                + Add Door / VIP Staff
-              </Button>
-            )}
-          </div>
 
-          {showInvite && (
-            <Card className="space-y-3 md:max-w-xl">
+        {showInvite && (
+          <Card className="space-y-3 md:max-w-xl">
+            <input
+              value={inviteName}
+              onChange={(e) => setInviteName(e.target.value)}
+              placeholder="Staff member full name"
+              className="co-input py-2.5"
+            />
+            <div className="grid grid-cols-2 gap-2">
               <input
-                value={inviteName}
-                onChange={(e) => setInviteName(e.target.value)}
-                placeholder="Staff member full name"
+                value={inviteRole}
+                onChange={(e) => setInviteRole(e.target.value)}
+                placeholder="Role"
                 className="co-input py-2.5"
               />
-              <div className="grid grid-cols-2 gap-2">
-                <input
-                  value={inviteRole}
-                  onChange={(e) => setInviteRole(e.target.value)}
-                  placeholder="Role"
-                  className="co-input py-2.5"
-                />
-                <input
-                  value={invitePhone}
-                  onChange={(e) => setInvitePhone(e.target.value)}
-                  placeholder="Phone"
-                  className="co-input py-2.5"
-                />
-              </div>
-              <div className="flex gap-2">
-                <Button variant="secondary" className="flex-1" onClick={() => setShowInvite(false)}>
-                  Cancel
-                </Button>
-                <Button
-                  variant="primary"
-                  className="flex-1"
-                  onClick={async () => {
-                    if (!inviteName.trim()) return;
-                    await onAddCrew({
-                      name: inviteName.trim(),
-                      role: inviteRole.trim() || "Door Scanner",
-                      phone: invitePhone.trim() || "(716) 555-0199",
-                    });
-                    setInviteName("");
-                    setInvitePhone("");
-                    setShowInvite(false);
-                    showToast("Staff member added.");
-                  }}
-                >
-                  Add Staff
-                </Button>
-              </div>
-            </Card>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {crew.map((member) => (
-              <Card key={member.id} className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-[#1B1E27] flex items-center justify-center text-zinc-300 shrink-0">
-                    <User size={18} />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-[15px] truncate">{member.name}</p>
-                    <p className="text-[12px] text-[#8C92A0] truncate">
-                      {member.role} · {member.phone}
-                    </p>
-                  </div>
-                </div>
-                {member.role !== "Owner" && (
-                  <button
-                    type="button"
-                    aria-label={`Remove ${member.name}`}
-                    onClick={async () => {
-                      await onRemoveCrew(member.id);
-                      showToast(`${member.name} removed from crew.`);
-                    }}
-                    className="min-w-[40px] min-h-[40px] rounded-lg bg-[#1B1E27] flex items-center justify-center text-red-400"
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                )}
-              </Card>
-            ))}
-          </div>
-        </div>
-      )}
-    </MobileScreen>
-  );
-}
-
-function IntegrationsView({
-  customers,
-  ghlConfig,
-  onUpdateGhlConfig,
-  onSyncAllGHL,
-  onBack,
-  showToast,
-}: {
-  customers: Customer[];
-  ghlConfig: GHLConfig;
-  onUpdateGhlConfig: (cfg: Partial<GHLConfig>) => Promise<void>;
-  onSyncAllGHL: () => Promise<void>;
-  onBack: () => void;
-  showToast: (m: string) => void;
-}) {
-  const [locationId, setLocationId] = useState(ghlConfig.locationId);
-  const [syncing, setSyncing] = useState(false);
-
-  const syncedCount = customers.filter((c) => c.ghlSynced).length;
-
-  return (
-    <MobileScreen
-      header={
-        <MobileHeader
-          title="GoHighLevel CRM"
-          subtitle="Two-way contact & pipeline sync"
-          onBack={onBack}
-        />
-      }
-    >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
-        <Card className="lg:col-span-7 space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              <p className="font-bold text-[16px]">Covert Operations Sub-Account</p>
-              <p className="text-[12px] text-zinc-400">
-                {syncedCount} of {customers.length} contacts synced
-              </p>
-            </div>
-            <span
-              className={`text-[12px] font-semibold ${ghlConfig.connected ? "text-emerald-400" : "text-zinc-500"}`}
-            >
-              {ghlConfig.connected ? "Connected" : "Disconnected"}
-            </span>
-          </div>
-
-          <div className="p-3 rounded-xl bg-[#0B0C10] border border-white/[0.06] text-[12px] text-[#C8CDD8]">
-            {ghlConfig.liveApiConfigured ? (
-              <span className="text-[#34D399] font-semibold">
-                Live GHL API / Webhook configured on server.
-              </span>
-            ) : (
-              <span>
-                Local CRM persistence active. Set{" "}
-                <code className="font-mono text-[#F5A524]">GHL_API_KEY</code> or{" "}
-                <code className="font-mono text-[#F5A524]">GHL_WEBHOOK_URL</code> in server
-                environment for live GoHighLevel delivery.
-              </span>
-            )}
-          </div>
-
-          <div className="space-y-1.5">
-            <label className="text-[12px] font-semibold text-[#8C92A0]">GHL Location ID</label>
-            <div className="flex gap-2">
               <input
-                value={locationId}
-                onChange={(e) => setLocationId(e.target.value)}
-                className="co-input font-mono text-sm py-2.5 flex-1"
+                value={invitePhone}
+                onChange={(e) => setInvitePhone(e.target.value)}
+                placeholder="Phone"
+                className="co-input py-2.5"
               />
+            </div>
+            <div className="flex gap-2">
+              <Button variant="secondary" className="flex-1" onClick={() => setShowInvite(false)}>
+                Cancel
+              </Button>
               <Button
-                variant="secondary"
-                className="min-h-[44px] px-4 text-xs"
+                variant="primary"
+                className="flex-1"
                 onClick={async () => {
-                  await onUpdateGhlConfig({ locationId: locationId.trim() });
-                  showToast("Location ID saved.");
+                  if (!inviteName.trim()) return;
+                  await onAddCrew({
+                    name: inviteName.trim(),
+                    role: inviteRole.trim() || "Door Scanner",
+                    phone: invitePhone.trim() || "(716) 555-0199",
+                  });
+                  setInviteName("");
+                  setInvitePhone("");
+                  setShowInvite(false);
+                  showToast("Staff member added.");
                 }}
               >
-                Save
+                Add Staff
               </Button>
             </div>
-          </div>
+          </Card>
+        )}
 
-          <div className="space-y-2 pt-2 border-t border-white/[0.06]">
-            <div className="flex items-center justify-between py-1">
-              <span className="text-[13px] font-medium">Auto-push buyers on checkout</span>
-              <button
-                type="button"
-                aria-label="Toggle auto push"
-                onClick={() =>
-                  onUpdateGhlConfig({
-                    autoSyncContacts: !ghlConfig.autoSyncContacts,
-                  })
-                }
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
-                  ghlConfig.autoSyncContacts ? "bg-[#34D399]" : "bg-[#2B3040]"
-                }`}
-              >
-                <div
-                  className={`w-5 h-5 rounded-full bg-[#F0F1F5] transition-transform ${
-                    ghlConfig.autoSyncContacts ? "translate-x-5" : "translate-x-0"
-                  }`}
-                />
-              </button>
-            </div>
-            <div className="flex items-center justify-between py-1">
-              <span className="text-[13px] font-medium">Sync event & VIP tags</span>
-              <button
-                type="button"
-                aria-label="Toggle tag sync"
-                onClick={() =>
-                  onUpdateGhlConfig({
-                    syncPurchaseTags: !ghlConfig.syncPurchaseTags,
-                  })
-                }
-                className={`w-11 h-6 rounded-full p-0.5 transition-colors ${
-                  ghlConfig.syncPurchaseTags ? "bg-[#34D399]" : "bg-[#2B3040]"
-                }`}
-              >
-                <div
-                  className={`w-5 h-5 rounded-full bg-[#F0F1F5] transition-transform ${
-                    ghlConfig.syncPurchaseTags ? "translate-x-5" : "translate-x-0"
-                  }`}
-                />
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2.5 pt-2">
-            <Button
-              variant="gold"
-              disabled={syncing}
-              onClick={async () => {
-                setSyncing(true);
-                try {
-                  await onSyncAllGHL();
-                  showToast(`Synced ${customers.length} contacts.`);
-                } finally {
-                  setSyncing(false);
-                }
-              }}
-            >
-              {syncing ? "Syncing..." : "Sync Now"}
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => onUpdateGhlConfig({ connected: !ghlConfig.connected })}
-            >
-              {ghlConfig.connected ? "Disconnect" : "Reconnect"}
-            </Button>
-          </div>
-        </Card>
-
-        <Card className="lg:col-span-5 space-y-2.5">
-          <div className="flex items-center justify-between">
-            <span className="text-[12px] font-semibold text-[#8C92A0]">Inbound Webhook URL</span>
-            <button
-              type="button"
-              onClick={() => {
-                navigator.clipboard?.writeText(ghlConfig.webhookUrl);
-                showToast("Webhook URL copied.");
-              }}
-              className="text-[12px] font-semibold text-[#F5A524]"
-            >
-              Copy
-            </button>
-          </div>
-          <p className="font-mono text-[12px] text-[#C8CDD8] bg-[#0B0C10] p-3 rounded-xl border border-white/[0.06] break-all">
-            {ghlConfig.webhookUrl}
-          </p>
-        </Card>
-      </div>
-    </MobileScreen>
-  );
-}
-
-function SecuritySettingsView({
-  securityConfig,
-  onUpdateSecurityConfig,
-  onBack,
-  showToast,
-}: {
-  securityConfig: { requirePin: boolean };
-  onUpdateSecurityConfig: (cfg: Partial<SecurityConfig>) => Promise<void>;
-  onBack: () => void;
-  showToast: (m: string) => void;
-}) {
-  const [promoterPin, setPromoterPin] = useState("");
-  const [doorPin, setDoorPin] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  return (
-    <MobileScreen
-      contentWidth="narrow"
-      header={
-        <MobileHeader
-          title="Access & PIN Lock"
-          subtitle="Protect Promoter & Scanner views"
-          onBack={onBack}
-        />
-      }
-    >
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-5 items-start">
-        <Card className="flex items-center justify-between gap-3">
-          <div>
-            <p className="font-bold text-[15px]">Require Staff PIN</p>
-            <p className="text-[12px] text-[#8C92A0]">
-              Lock Promoter & Door Scanner switching behind a 4-digit PIN
-            </p>
-          </div>
-          <button
-            type="button"
-            aria-label="Toggle staff PIN lock"
-            onClick={async () => {
-              await onUpdateSecurityConfig({
-                requirePin: !securityConfig.requirePin,
-              });
-              showToast(
-                !securityConfig.requirePin
-                  ? "Staff PIN lock enabled (Promoter: 4444, Door: 1234)."
-                  : "Staff PIN lock disabled.",
-              );
-            }}
-            className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${
-              securityConfig.requirePin ? "bg-[#34D399]" : "bg-[#2B3040]"
-            }`}
-          >
-            <div
-              className={`w-5 h-5 bg-[#F0F1F5] rounded-full transition-transform ${
-                securityConfig.requirePin ? "translate-x-5" : "translate-x-0"
-              }`}
-            />
-          </button>
-        </Card>
-
-        <Card className="space-y-3">
-          <p className="font-bold text-[15px]">Update Staff PIN Codes</p>
-          <p className="text-[12px] text-zinc-400">
-            Default PINs are <span className="font-mono text-zinc-200">4444</span> (Promoter) and{" "}
-            <span className="font-mono text-zinc-200">1234</span> (Door Scanner). Leave blank to
-            keep current PIN.
-          </p>
-          <div className="space-y-2.5">
-            <div>
-              <label className="text-[11px] text-zinc-400 block mb-1">
-                New Promoter PIN (min 4 digits)
-              </label>
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={8}
-                value={promoterPin}
-                onChange={(e) => setPromoterPin(e.target.value)}
-                placeholder="••••"
-                className="co-input font-mono py-2.5"
-              />
-            </div>
-            <div>
-              <label className="text-[11px] text-zinc-400 block mb-1">
-                New Door Scanner PIN (min 4 digits)
-              </label>
-              <input
-                type="password"
-                inputMode="numeric"
-                maxLength={8}
-                value={doorPin}
-                onChange={(e) => setDoorPin(e.target.value)}
-                placeholder="••••"
-                className="co-input font-mono py-2.5"
-              />
-            </div>
-          </div>
-          <Button
-            variant="primary"
-            disabled={
-              saving ||
-              (promoterPin.trim().length > 0 && promoterPin.trim().length < 4) ||
-              (doorPin.trim().length > 0 && doorPin.trim().length < 4)
-            }
-            className="w-full"
-            onClick={async () => {
-              if (!promoterPin.trim() && !doorPin.trim()) {
-                showToast("Enter a new 4+ digit PIN to update.");
-                return;
-              }
-              setSaving(true);
-              try {
-                await onUpdateSecurityConfig({
-                  ...(promoterPin.trim().length >= 4 ? { promoterPin: promoterPin.trim() } : {}),
-                  ...(doorPin.trim().length >= 4 ? { doorPin: doorPin.trim() } : {}),
-                });
-                setPromoterPin("");
-                setDoorPin("");
-                showToast("Staff PIN codes updated.");
-              } finally {
-                setSaving(false);
-              }
-            }}
-          >
-            {saving ? "Updating..." : "Save New PINs"}
-          </Button>
-        </Card>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+          {crew.map((member) => (
+            <Card key={member.id} className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-xl bg-[#1B1E27] flex items-center justify-center text-zinc-300 shrink-0">
+                  <User size={18} />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-bold text-[15px] truncate">{member.name}</p>
+                  <p className="text-[12px] text-[#8C92A0] truncate">
+                    {member.role} Â· {member.phone}
+                  </p>
+                </div>
+              </div>
+              {member.role !== "Owner" && (
+                <button
+                  type="button"
+                  aria-label={`Remove ${member.name}`}
+                  onClick={async () => {
+                    await onRemoveCrew(member.id);
+                    showToast(`${member.name} removed from crew.`);
+                  }}
+                  className="min-w-[40px] min-h-[40px] rounded-lg bg-[#1B1E27] flex items-center justify-center text-red-400"
+                >
+                  <Trash2 size={16} />
+                </button>
+              )}
+            </Card>
+          ))}
+        </div>
       </div>
     </MobileScreen>
   );

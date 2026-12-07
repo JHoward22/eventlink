@@ -4,12 +4,9 @@ import type {
   AutomationRule,
   Campaign,
   CancellationRequest,
-  Conversation,
   CrewMember,
   Customer,
   Event,
-  GHLConfig,
-  Message,
   Notification,
   Order,
   OperationalStatus,
@@ -39,8 +36,6 @@ export interface TicketingSnapshot {
   automations: AutomationRule[];
   payouts: Payout[];
   crew: CrewMember[];
-  messages: Message[];
-  conversations: Conversation[];
   notifications: Notification[];
   auditEvents: AuditEvent[];
   scanEvents: ScanEvent[];
@@ -49,7 +44,6 @@ export interface TicketingSnapshot {
   operationalStatus: OperationalStatus[];
   cancellationRequests: CancellationRequest[];
   refunds: RefundRecord[];
-  ghlConfig: GHLConfig;
   securityConfig: SecurityConfig;
   providerState: ProviderState;
   availableBalance: number;
@@ -126,7 +120,7 @@ export interface TicketingService {
   messageCustomer(customerId: string, message: DirectMessageInput): Promise<TicketingSnapshot>;
   bulkCustomers(input: {
     customerIds: string[];
-    action: "add-tag" | "sync-ghl" | "set-stage";
+    action: "add-tag" | "set-stage";
     tag?: string;
     lifecycleStage?: Customer["lifecycleStage"];
   }): Promise<TicketingSnapshot>;
@@ -141,8 +135,5 @@ export interface TicketingService {
   addCrew(member: { name: string; role: string; phone: string }): Promise<TicketingSnapshot>;
   removeCrew(id: string): Promise<TicketingSnapshot>;
   markNotificationsRead(): Promise<TicketingSnapshot>;
-  sendStaffMessage(message: Message): Promise<TicketingSnapshot>;
   updateSecurityConfig(config: Partial<SecurityConfig>): Promise<TicketingSnapshot>;
-  updateGhlConfig(config: Partial<GHLConfig>): Promise<TicketingSnapshot>;
-  syncContacts(): Promise<TicketingSnapshot>;
 }

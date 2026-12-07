@@ -16,8 +16,7 @@ import type {
   CancellationRequest,
   Customer,
   Event,
-  GHLConfig,
-  Message,
+  Notification,
   OperationalStatus,
   Order,
   RefundRecord,
@@ -71,8 +70,6 @@ const emptySnapshot = (): TicketingSnapshot => ({
   automations: [],
   payouts: [],
   crew: [],
-  messages: [],
-  conversations: [],
   notifications: [],
   auditEvents: [],
   scanEvents: [],
@@ -81,13 +78,6 @@ const emptySnapshot = (): TicketingSnapshot => ({
   operationalStatus: [],
   cancellationRequests: [],
   refunds: [],
-  ghlConfig: {
-    connected: false,
-    locationId: "",
-    autoSyncContacts: false,
-    syncPurchaseTags: false,
-    webhookUrl: "",
-  },
   securityConfig: { requirePin: false, promoterPin: "", doorPin: "" },
   providerState: {
     dataMode: "supabase",
@@ -406,7 +396,7 @@ export class SupabaseTicketingService implements TicketingService {
   async queryOrders(
     events: Event[],
     page = 0,
-    pageSize = 50,
+    pageSize = 500,
   ): Promise<{ orders: Order[]; tickets: TicketRecord[] }> {
     const response = await requireSupabase()
       .from("ticketing_orders")
@@ -482,9 +472,15 @@ export class SupabaseTicketingService implements TicketingService {
     const tickets: TicketRecord[] = [];
     const orders = rows.map((row) => {
       const event = events.find((item) => item.id === row.event_id);
-      const name = String(row.purchaser_snapshot.name || "Guest");
-      const email = String(row.purchaser_snapshot.email || "");
-      const phone = String(row.purchaser_snapshot.phone || "");
+      const purchaserSnapshotSchema = z.object({
+        name: z.string().default("Guest"),
+        email: z.string().default(""),
+        phone: z.string().default(""),
+      });
+      const snap = purchaserSnapshotSchema.catch({ name: "Guest", email: "", phone: "" }).parse(row.purchaser_snapshot);
+      const name = snap.name;
+      const email = snap.email;
+      const phone = snap.phone;
       const itemById = new Map(row.ticketing_order_items.map((item) => [item.id, item]));
       row.ticketing_tickets.forEach((ticket) => {
         const item = itemById.get(ticket.order_item_id);
@@ -637,7 +633,6 @@ export class SupabaseTicketingService implements TicketingService {
       ltv: row.lifetime_value_minor / 100,
       smsOptIn: row.sms_opt_in,
       emailOptIn: row.email_opt_in,
-      ghlSynced: false,
       history: [],
       staffNotes: row.internal_notes,
       lifecycleStage:
@@ -761,6 +756,69 @@ export class SupabaseTicketingService implements TicketingService {
         sessionData.session && staffSurface ? this.queryAutomations().catch(() => []) : Promise.resolve([]),
         sessionData.session && staffSurface ? this.queryRefunds().catch(() => []) : Promise.resolve([]),
       ]);
+    // Build customer event attendance history from orders
+    const enrichedCustomers = customers.map((customer) => {
+      const customerOrders = commerce.orders.filter(
+        (o) => o.customerEmail && o.customerEmail === customer.email,
+      );
+      const history = customerOrders.map((o) => ({
+        eventId: o.eventId,
+        eventName: o.eventName,
+        date: o.createdAt,
+        tickets: o.lineItems.reduce((s, li) => s + li.quantity, 0),
+        amount: o.total,
+      }));
+      return { ...customer, history };
+    });
+
+    // Synthesize notifications from live data
+    const readIds: string[] = (() => {
+      try {
+        return JSON.parse(localStorage.getItem("covert-notif-read") || "[]");
+      } catch {
+        return [];
+      }
+    })();
+    const now = Date.now();
+    const synthesizedNotifications: Notification[] = [
+      ...commerce.orders
+        .filter((o) => now - new Date(o.createdAt).getTime() < 86400000)
+        .map((o) => ({
+          id: `order-${o.id}`,
+          type: "success" as const,
+          title: `New sale: ${o.eventName}`,
+          message: `${o.customerName} · $${o.total.toFixed(2)}`,
+          timestamp: o.createdAt,
+          isRead: readIds.includes(`order-${o.id}`),
+        })),
+      ...cancellationRequests
+        .filter((r) => r.status === "requested")
+        .map((r) => ({
+          id: `refund-${r.id}`,
+          type: "alert" as const,
+          title: "Refund request",
+          message: r.reason || "No reason given",
+          timestamp: r.createdAt,
+          isRead: readIds.includes(`refund-${r.id}`),
+        })),
+      ...events
+        .filter((e) => {
+          const capacity = e.tiers.reduce((s, t) => s + t.quantity, 0);
+          return capacity > 0 && (capacity - e.ticketsSold) / capacity < 0.1;
+        })
+        .map((e) => {
+          const capacity = e.tiers.reduce((s, t) => s + t.quantity, 0);
+          return {
+            id: `inv-${e.id}`,
+            type: "info" as const,
+            title: `Low inventory: ${e.name}`,
+            message: `${capacity - e.ticketsSold} tickets remaining`,
+            timestamp: new Date().toISOString(),
+            isRead: readIds.includes(`inv-${e.id}`),
+          };
+        }),
+    ].sort((a, b) => b.timestamp.localeCompare(a.timestamp));
+
     this.snapshot = {
       ...emptySnapshot(),
       events,
@@ -769,10 +827,11 @@ export class SupabaseTicketingService implements TicketingService {
       scannerAssignments,
       operationalStatus,
       cancellationRequests,
-      customers,
+      customers: enrichedCustomers,
       campaigns,
       automations,
       refunds,
+      notifications: synthesizedNotifications,
     };
     return this.snapshot;
   }
@@ -1427,6 +1486,7 @@ export class SupabaseTicketingService implements TicketingService {
     const tier = event?.tiers.find((item) => item.id === input.productId);
     if (!event || !tier)
       throw new Error("Select a valid admission product before issuing door passes.");
+    const deviceId = await ensureScannerDevice(event.id);
     const mutationId = crypto.randomUUID();
     const response = await requireSupabase().functions.invoke("ticketing-staff-order", {
       body: {
@@ -1645,18 +1705,19 @@ export class SupabaseTicketingService implements TicketingService {
     return unavailable("Staff administration; manage staff in Covert OS");
   }
   async markNotificationsRead() {
+    const ids = this.snapshot.notifications.map((n) => n.id);
+    try {
+      localStorage.setItem("covert-notif-read", JSON.stringify(ids));
+    } catch {
+      // localStorage unavailable in some contexts
+    }
+    this.snapshot = {
+      ...this.snapshot,
+      notifications: this.snapshot.notifications.map((n) => ({ ...n, isRead: true })),
+    };
     return this.snapshot;
-  }
-  async sendStaffMessage(_message: Message) {
-    return unavailable("Staff chat");
   }
   async updateSecurityConfig(_config: Partial<SecurityConfig>) {
     return unavailable("Demo PIN security");
-  }
-  async updateGhlConfig(_config: Partial<GHLConfig>) {
-    return unavailable("CRM integration");
-  }
-  async syncContacts() {
-    return unavailable("CRM integration");
   }
 }

@@ -105,15 +105,6 @@ export interface PromoCode {
   active?: boolean;
 }
 
-export interface Message {
-  id: string;
-  conversationId?: string;
-  senderId: string;
-  senderName: string;
-  senderRole: UserRole;
-  text: string;
-  timestamp: string;
-}
 
 export interface Event {
   id: string;
@@ -265,7 +256,6 @@ export interface Customer {
   ltv: number;
   smsOptIn: boolean;
   emailOptIn: boolean;
-  ghlSynced: boolean;
   history: { eventId: string; eventName: string; date: string; tickets: number; amount: number }[];
   commsLog?: CustomerCommsEntry[];
   staffNotes?: string;
@@ -352,14 +342,6 @@ export interface CrewMember {
   phone: string;
 }
 
-export interface GHLConfig {
-  connected: boolean;
-  locationId: string;
-  autoSyncContacts: boolean;
-  syncPurchaseTags: boolean;
-  webhookUrl: string;
-  liveApiConfigured?: boolean;
-}
 
 export interface SecurityConfig {
   requirePin: boolean;
@@ -376,12 +358,3 @@ export interface Notification {
   type: "alert" | "info" | "success";
 }
 
-export interface Conversation {
-  id: string;
-  name: string;
-  type: "group" | "dm";
-  lastMessage?: string;
-  timestamp?: string;
-  unreadCount: number;
-  participants: string[];
-}

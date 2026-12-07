@@ -1213,7 +1213,7 @@ export function CRMView({
   onAddCustomer: (c: Customer) => void;
   onBulkAction?: (payload: {
     customerIds: string[];
-    action: "add-tag" | "sync-ghl" | "set-stage";
+    action: "add-tag" | "set-stage";
     tag?: string;
     lifecycleStage?: Customer["lifecycleStage"];
   }) => Promise<void>;
@@ -1331,7 +1331,6 @@ export function CRMView({
       ltv: 0,
       smsOptIn: true,
       emailOptIn: true,
-      ghlSynced: false,
       lifecycleStage: "Lead",
       history: [],
     });

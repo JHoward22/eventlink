@@ -988,12 +988,6 @@ export function BasicReportsView({
 
 export function SettingsView({
   providerState,
-  scannerDevices,
-  scannerAssignments,
-  events,
-  operationalStatus,
-  onRevokeScannerDevice,
-  onSetScannerAssignment,
   onResetDemo,
   onPreviewStore,
   onOpenScanner,
@@ -1002,18 +996,6 @@ export function SettingsView({
   bottomNav,
 }: {
   providerState: ProviderState;
-  scannerDevices: ScannerDevice[];
-  scannerAssignments: ScannerAssignment[];
-  events: Event[];
-  operationalStatus: import("../types").OperationalStatus[];
-  onRevokeScannerDevice: (deviceId: string) => Promise<void>;
-  onSetScannerAssignment: (input: {
-    eventId: string;
-    userId: string;
-    active: boolean;
-    validFrom?: string;
-    validUntil?: string;
-  }) => Promise<void>;
   onResetDemo: () => Promise<void>;
   onPreviewStore: () => void;
   onOpenScanner: () => void;
@@ -1021,12 +1003,6 @@ export function SettingsView({
   onViewCRM?: () => void;
   bottomNav: React.ReactNode;
 }) {
-  void scannerDevices;
-  void scannerAssignments;
-  void events;
-  void operationalStatus;
-  void onRevokeScannerDevice;
-  void onSetScannerAssignment;
   const settingsRow = (label: string, desc: string, onClick: () => void, destructive = false) => (
     <button
       type="button"
@@ -1067,7 +1043,6 @@ export function SettingsView({
         {sectionHeader("Scanner & Door Access")}
         <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
           {settingsRow("Open Scanner", "Launch door scan mode on this device", onOpenScanner)}
-          {settingsRow("Manage Devices", `${scannerDevices.filter(d => d.status === "active").length} active scanner${scannerDevices.filter(d => d.status === "active").length !== 1 ? "s" : ""} enrolled`, () => {})}
         </div>
 
         {sectionHeader("Fan Store")}

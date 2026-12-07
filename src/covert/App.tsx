@@ -8,8 +8,6 @@ import {
   CrewMember,
   Customer,
   Event,
-  GHLConfig,
-  Message,
   Notification,
   Order,
   OperationalStatus,
@@ -21,7 +19,6 @@ import {
   TicketRecord,
   TicketTier,
   UserRole,
-  Conversation,
   AuditEvent,
   CancellationRequest,
   RefundRecord,
@@ -111,8 +108,6 @@ export default function App() {
   const [automations, setAutomations] = useState<AutomationRule[]>([]);
   const [payouts, setPayouts] = useState<Payout[]>([]);
   const [crew, setCrew] = useState<CrewMember[]>([]);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [conversations, setConversations] = useState<Conversation[]>([]);
   const [notifications, setNotifications] = useState<Notification[]>([]);
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [scannerDevices, setScannerDevices] = useState<ScannerDevice[]>([]);
@@ -120,13 +115,6 @@ export default function App() {
   const [operationalStatus, setOperationalStatus] = useState<OperationalStatus[]>([]);
   const [cancellationRequests, setCancellationRequests] = useState<CancellationRequest[]>([]);
   const [refunds, setRefunds] = useState<RefundRecord[]>([]);
-  const [ghlConfig, setGhlConfig] = useState<GHLConfig>({
-    connected: false,
-    locationId: "",
-    autoSyncContacts: false,
-    syncPurchaseTags: false,
-    webhookUrl: "",
-  });
   const [securityConfig, setSecurityConfig] = useState<{ requirePin: boolean }>({
     requirePin: false,
   });
@@ -159,8 +147,6 @@ export default function App() {
     if (data.automations) setAutomations(data.automations);
     if (data.payouts) setPayouts(data.payouts);
     if (data.crew) setCrew(data.crew);
-    if (data.messages) setMessages(data.messages);
-    if (data.conversations) setConversations(data.conversations);
     if (data.notifications) setNotifications(data.notifications);
     if (data.auditEvents) setAuditEvents(data.auditEvents);
     if (data.scannerDevices) setScannerDevices(data.scannerDevices);
@@ -168,7 +154,6 @@ export default function App() {
     if (data.operationalStatus) setOperationalStatus(data.operationalStatus);
     if (data.cancellationRequests) setCancellationRequests(data.cancellationRequests);
     if (data.refunds) setRefunds(data.refunds);
-    if (data.ghlConfig) setGhlConfig(data.ghlConfig);
     if (data.securityConfig) setSecurityConfig(data.securityConfig);
     if (data.providerState) setProviderState(data.providerState);
     if (typeof data.availableBalance === "number") setAvailableBalance(data.availableBalance);
@@ -436,14 +421,6 @@ export default function App() {
     applyBootstrap(await service.messageCustomer(customerId, payload));
   };
 
-  const handleUpdateGhlConfig = async (cfg: Partial<GHLConfig>) => {
-    applyBootstrap(await service.updateGhlConfig(cfg));
-  };
-
-  const handleSyncAllGHL = async () => {
-    applyBootstrap(await service.syncContacts());
-  };
-
   const handleUpdateSecurityConfig = async (cfg: Partial<SecurityConfig>) => {
     applyBootstrap(await service.updateSecurityConfig(cfg));
   };
@@ -478,7 +455,7 @@ export default function App() {
 
   const handleBulkCustomers = async (payload: {
     customerIds: string[];
-    action: "add-tag" | "sync-ghl" | "set-stage";
+    action: "add-tag" | "set-stage";
     tag?: string;
     lifecycleStage?: Customer["lifecycleStage"];
   }) => {
@@ -499,23 +476,6 @@ export default function App() {
 
   const handleMarkNotificationsRead = async () => {
     applyBootstrap(await service.markNotificationsRead());
-  };
-
-  const handleSendMessage = async (text: string, conversationId?: string) => {
-    const nowTime = new Date().toLocaleTimeString([], {
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    const newMessage: Message = {
-      id: `m-${Date.now()}`,
-      conversationId: conversationId || "c-general",
-      senderId: role === "door" ? "d-active" : "p1",
-      senderName: role === "door" ? "Door Crew" : "Covert Ops HQ",
-      senderRole: role,
-      text,
-      timestamp: nowTime,
-    };
-    applyBootstrap(await service.sendStaffMessage(newMessage));
   };
 
   const handleResetDemo = async () => {
@@ -580,9 +540,6 @@ export default function App() {
               onUpdateCustomer={handleUpdateCustomer}
               onBulkCustomers={handleBulkCustomers}
               onSendDirectMessage={handleSendDirectMessage}
-              ghlConfig={ghlConfig}
-              onUpdateGhlConfig={handleUpdateGhlConfig}
-              onSyncAllGHL={handleSyncAllGHL}
               tickets={tickets}
               campaigns={campaigns}
               onSendCampaign={handleSendCampaign}
@@ -601,16 +558,9 @@ export default function App() {
               onRemoveCrew={handleRemoveCrew}
               notifications={notifications}
               onMarkNotificationsRead={handleMarkNotificationsRead}
-              messages={messages}
-              conversations={conversations}
               auditEvents={auditEvents}
               providerState={providerState}
-              scannerDevices={scannerDevices}
-              scannerAssignments={scannerAssignments}
               operationalStatus={operationalStatus}
-              onRevokeScannerDevice={handleRevokeScannerDevice}
-              onSetScannerAssignment={handleSetScannerAssignment}
-              onSendMessage={handleSendMessage}
               securityConfig={securityConfig}
               onUpdateSecurityConfig={handleUpdateSecurityConfig}
               onEnterDoorMode={() => requestRoleChange("door")}
@@ -647,10 +597,6 @@ export default function App() {
             onCheckInTicket={handleCheckInTicket}
             onUndoTicketCheckIn={handleUndoTicketCheckIn}
             onIssueWalkUp={handleIssueWalkUp}
-            messages={messages}
-            conversations={conversations}
-            onSendMessage={handleSendMessage}
-            localChatEnabled={service.mode === "mock"}
             covertOsBaseUrl={covertOsBaseUrl || undefined}
             loadError={loadError}
             onExitDoorMode={() => requestRoleChange("promoter")}
