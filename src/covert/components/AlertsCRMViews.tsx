@@ -370,7 +370,7 @@ export function AlertsHubView({
 
         {/* Section Navigation */}
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-          <div className="grid grid-cols-3 gap-1 p-1 bg-[#13151B] border border-white/[0.07] rounded-xl w-full md:max-w-[440px]">
+          <div className="posh-segment">
             {[
               { id: "compose", label: "Send Alert" },
               { id: "automations", label: `Auto-Alerts (${activeWorkflowsCount})` },
@@ -383,11 +383,7 @@ export function AlertsHubView({
                   hapticFeedback("light");
                   setSubTab(tab.id as "compose" | "automations" | "history");
                 }}
-                className={`min-h-[38px] px-2 rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap ${
-                  subTab === tab.id
-                    ? "bg-[#232734] text-[#F0F1F5] border border-white/[0.1]"
-                    : "text-[#8C92A0] hover:text-[#F0F1F5]"
-                }`}
+                className={subTab === tab.id ? "is-active" : ""}
               >
                 {tab.label}
               </button>
@@ -408,10 +404,8 @@ export function AlertsHubView({
 
         {/* TAB 1: STREAMLINED CAMPAIGN COMPOSER */}
         {subTab === "compose" && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* Left Composer Column */}
-            <div className="lg:col-span-7 space-y-5">
-              {/* Step 1: 1-Click Goal Recipes */}
+          <div className="space-y-5">
+            {/* Step 1: 1-Click Goal Recipes */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
                   <span className="text-[12px] font-semibold text-[#8C92A0]">
@@ -631,10 +625,9 @@ export function AlertsHubView({
                   />
                 )}
               </Card>
-            </div>
 
-            {/* Right Column: Live Fan Preview & Send */}
-            <div className="lg:col-span-5 space-y-4 lg:sticky lg:top-6">
+            {/* Live Fan Preview & Send */}
+            <div className="space-y-4">
               <div className="rounded-2xl bg-[#101218] border border-white/[0.08] p-4 md:p-5 space-y-3">
                 <div className="flex items-center justify-between text-[11px] text-[#8C92A0]">
                   <span className="font-semibold text-[#F5A524]">
