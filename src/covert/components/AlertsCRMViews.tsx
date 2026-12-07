@@ -1,5 +1,5 @@
 // @ts-nocheck -- ported prototype code; strict types pending
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarClock,
   Check,
@@ -206,6 +206,16 @@ export function AlertsHubView({
       "Hey {{first_name}}, doors for {{event_name}} at {{venue}} open in 2 hours ({{event_time}}). Keep your QR pass handy!",
   });
 
+  const summarySentinelRef = useRef<HTMLDivElement>(null);
+  const [summaryScrolled, setSummaryScrolled] = useState(false);
+  useEffect(() => {
+    const el = summarySentinelRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(([e]) => { if (e) setSummaryScrolled(!e.isIntersecting); }, { threshold: 0 });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
   const smsOptInTotal = customers.filter((c) => c.smsOptIn).length;
   const emailOptInTotal = customers.filter((c) => c.emailOptIn).length;
   const activeWorkflowsCount = automations.filter((a) => a.enabled).length;
@@ -368,8 +378,11 @@ export function AlertsHubView({
           </div>
         </div>
 
-        {/* Section Navigation */}
-        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        {/* Sentinel: fires when summary strip scrolls out of view */}
+        <div ref={summarySentinelRef} style={{ height: 1 }} />
+
+        {/* Section Navigation — sticky after summary strip scrolls away */}
+        <div className={`sticky top-0 z-10 -mx-4 px-4 pb-3 pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-all ${summaryScrolled ? "bg-black border-b border-white/[0.07]" : "bg-transparent"}`}>
           <div className="posh-segment">
             {[
               { id: "compose", label: "Send Alert" },

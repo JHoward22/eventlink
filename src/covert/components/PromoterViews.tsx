@@ -211,6 +211,28 @@ export function PromoterLayout({
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [overviewRange, setOverviewRange] = useState<"1d" | "7d" | "30d" | "all">("30d");
 
+  // Sticky-collapse sentinels
+  const homeSentinelRef = useRef<HTMLDivElement>(null);
+  const [homeHeroScrolled, setHomeHeroScrolled] = useState(false);
+  const eventsSentinelRef = useRef<HTMLDivElement>(null);
+  const [eventsFilterScrolled, setEventsFilterScrolled] = useState(false);
+
+  useEffect(() => {
+    const el = homeSentinelRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(([e]) => { if (e) setHomeHeroScrolled(!e.isIntersecting); }, { threshold: 0 });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
+  useEffect(() => {
+    const el = eventsSentinelRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(([e]) => { if (e) setEventsFilterScrolled(!e.isIntersecting); }, { threshold: 0 });
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, []);
+
   const liveEvents = events.filter((e) => !e.isTemplate);
   const overviewChartData = useMemo(() => {
     const now = Date.now();
@@ -812,8 +834,9 @@ export function PromoterLayout({
           bottomBar={bottomNav}
         >
           <div className="space-y-4">
-            {/* Upcoming / Past segment + search */}
-            <div className="flex flex-col items-center gap-3">
+            {/* Sticky filter bar */}
+            <div ref={eventsSentinelRef} style={{ height: 1 }} />
+            <div className={`sticky top-0 z-10 -mx-4 px-4 pb-3 pt-2 flex flex-col gap-3 transition-all ${eventsFilterScrolled ? "bg-black border-b border-white/[0.07]" : "bg-transparent"}`}>
               <div className="posh-segment">
                 {(["Upcoming", "Past"] as const).map((f) => (
                   <button
@@ -1000,6 +1023,9 @@ export function PromoterLayout({
             })()}
           </div>
 
+          {/* Sentinel: fires when next-event hero scrolls out of view */}
+          <div ref={homeSentinelRef} style={{ height: 1 }} className="md:hidden" />
+
           {/* Right Column: Quick Actions + Posh Metric Tiles */}
           <div className="md:col-span-5 space-y-5">
             <section className="hidden space-y-3 md:block">
@@ -1036,7 +1062,7 @@ export function PromoterLayout({
             </section>
 
             <section className="space-y-3">
-              <div className="flex items-center gap-3 mt-2 mb-1">
+              <div className={`flex items-center gap-3 mt-2 mb-1 md:static sticky top-0 z-10 -mx-4 px-4 py-2 transition-all ${homeHeroScrolled ? "bg-black border-b border-white/[0.07]" : "bg-transparent"}`}>
                 <span className="text-[13px] font-bold text-[#F5A524]">Overview</span>
                 <div className="flex-1 h-px bg-[#F5A524]/20" />
                 <select
