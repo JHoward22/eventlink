@@ -1,4 +1,4 @@
-// @ts-nocheck -- ported prototype code; written for looser compiler settings than this project.
+// @ts-nocheck -- ported prototype code; strict types pending
 import { lazy, Suspense, useEffect, useState } from "react";
 
 const App = lazy(() => import("./App"));

@@ -1,4 +1,4 @@
-// @ts-nocheck -- ported prototype code; written for looser compiler settings than this project.
+// @ts-nocheck -- ported prototype code; strict types pending
 import fourthRopeArena from "@/assets/fourth_rope_arena_1795670559825.jpg.asset.json";
 import westsideConcert from "@/assets/westside_live_concert_1795670560672.jpg.asset.json";
 import vipLounge from "@/assets/covert_vip_lounge_1795670560746.jpg.asset.json";
