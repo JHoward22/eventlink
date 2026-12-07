@@ -980,153 +980,54 @@ export function PromoterLayout({
         <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-12 lg:gap-5">
           {/* Left Column: Next Event Hero + Copy Ticket Link + Desktop Roster */}
           <div className="md:col-span-7 space-y-5">
-            {nextEvent && (
-              <section className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[12px] font-semibold text-muted-foreground">
-                    Next live event
-                  </span>
-                  <span
-                    className={`text-[12px] font-semibold ${
-                      nextEvent.status === "Live" ? "text-emerald-400" : "text-muted-foreground"
-                    }`}
-                  >
-                    {nextEvent.status === "Live" ? "On Sale" : nextEvent.status}
-                  </span>
-                </div>
-
+            {nextEvent && (() => {
+              const date = eventDateParts(nextEvent.date);
+              const isLive = nextEvent.status === "Live" && !nextEvent.isPast;
+              return (
                 <div
-                  onClick={() => {
-                    hapticFeedback("medium");
-                    setViewingEventId(nextEvent.id);
-                    setSubPage("event-stats");
-                  }}
+                  onClick={() => { hapticFeedback("medium"); setViewingEventId(nextEvent.id); setSubPage("event-stats"); }}
                   className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform"
                 >
-                  <div className="relative h-52 sm:h-64 lg:h-72">
-                    <EventImage
-                      src={resolveEventImage(nextEvent.image)}
-                      alt={nextEvent.name}
-                      className="w-full h-full object-cover"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black via-black/30 to-black/10" />
-                    <div className="absolute inset-x-4 bottom-4 sm:inset-x-5 sm:bottom-5">
-                      <p className="text-[11px] font-bold text-[#F5A524] tracking-[0.08em] uppercase">
-                        {nextEvent.category} · {nextEvent.date}
-                      </p>
-                      <h2 className="mt-1.5 font-display-title text-[26px] font-extrabold leading-[0.94] text-white sm:text-[32px] tracking-[-0.03em]">
-                        {nextEvent.name}
-                      </h2>
-                      <p className="mt-1 text-[12px] text-white/50">
-                        {nextEvent.venue} · {nextEvent.city}
-                      </p>
-                    </div>
+                  <div className="aspect-video w-full overflow-hidden bg-[#1A1A1A]">
+                    <EventImage src={resolveEventImage(nextEvent.image)} alt={nextEvent.name} className="w-full h-full object-cover" />
                   </div>
-                  <div className="grid grid-cols-3 divide-x divide-white/[0.06] border-t border-white/[0.06]">
-                    <div className="px-4 py-3.5">
-                      <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.06em]">Sold</p>
-                      <p className="tabular-nums text-[18px] font-bold text-white mt-0.5">
-                        {nextEvent.ticketsSold.toLocaleString()}
-                      </p>
+                  <div className="p-4 space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <p className="text-[17px] font-bold text-white tracking-[-0.02em] leading-tight">{nextEvent.name}</p>
+                      <span className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : nextEvent.isPast ? "text-white/35" : "text-[#C4B5FD]"}`}>
+                        <span className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : nextEvent.isPast ? "bg-white/25" : "bg-[#C4B5FD]"}`} />
+                        {nextEvent.isPast ? "Past" : isLive ? "Live" : "Upcoming"}
+                      </span>
                     </div>
-                    <div className="px-4 py-3.5">
-                      <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.06em]">Gross</p>
-                      <p className="tabular-nums text-[18px] font-bold text-[#F5A524] mt-0.5">
-                        {compactMoney.format(nextEvent.revenue)}
-                      </p>
-                    </div>
-                    <div className="px-4 py-3.5">
-                      <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.06em]">Scanned</p>
-                      <p className="tabular-nums text-[18px] font-bold text-[#56D99F] mt-0.5">
-                        {nextEvent.checkedIn.toLocaleString()}
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="hidden lg:grid grid-cols-1 gap-2.5">
-                  <Button
-                    variant="secondary"
-                    className="w-full"
-                    onClick={() => {
-                      setViewingEventId(nextEvent.id);
-                      setSubPage("event-stats");
-                    }}
-                  >
-                    <BarChart3 size={16} className="text-[#F5A524]" />
-                    Manage Show & Promos
-                  </Button>
-                </div>
-              </section>
-            )}
-
-            {/* Upcoming events roster */}
-            <section className="space-y-3">
-              <div className="flex items-center gap-3 mt-2 mb-1">
-                <span className="text-[13px] font-bold text-[#F5A524]">Your Events</span>
-                <div className="flex-1 h-px bg-[#F5A524]/20" />
-                <button
-                  type="button"
-                  onClick={() => setActiveTab("events")}
-                  className="text-[12px] font-semibold text-[#F5A524] shrink-0"
-                >
-                  See all
-                </button>
-              </div>
-              {liveEvents.filter((ev) => !ev.isPast && ev.status !== "Ended").slice(0, 3).map((ev) => {
-                const date = eventDateParts(ev.date);
-                const isLive = ev.status === "Live" && !ev.isPast;
-                return (
-                  <div
-                    key={ev.id}
-                    onClick={() => { setViewingEventId(ev.id); setSubPage("event-stats"); }}
-                    className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform"
-                  >
-                    <div className="aspect-video w-full overflow-hidden bg-[#1A1A1A]">
-                      <EventImage src={resolveEventImage(ev.image)} alt={ev.name} className="w-full h-full object-cover" />
-                    </div>
-                    <div className="p-4 space-y-2.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <p className="text-[17px] font-bold text-white tracking-[-0.02em] leading-tight">
-                          {ev.name}
-                        </p>
-                        <span className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : "text-[#C4B5FD]"}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : "bg-[#C4B5FD]"}`} />
-                          {isLive ? "Live" : "Upcoming"}
-                        </span>
+                    <p className="text-[12px] text-white/65">
+                      {date.label}{nextEvent.venue ? ` · ${nextEvent.venue}` : ""}{nextEvent.city ? `, ${nextEvent.city}` : ""}
+                    </p>
+                    <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
+                      <div>
+                        <p className="text-[10px] text-white/35 font-medium">RSVPs</p>
+                        <p className="text-[13px] font-bold tabular-nums text-white">{nextEvent.ticketsSold.toLocaleString()}</p>
                       </div>
-                      <p className="text-[12px] text-white/65">
-                        {date.label}{ev.venue ? ` · ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
-                      </p>
-                      <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
-                        <div>
-                          <p className="text-[10px] text-white/35 font-medium">RSVPs</p>
-                          <p className="text-[13px] font-bold tabular-nums text-white">{ev.ticketsSold.toLocaleString()}</p>
-                        </div>
-                        <div>
-                          <p className="text-[10px] text-white/35 font-medium">Gross</p>
-                          <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">{compactMoney.format(ev.revenue)}</p>
-                        </div>
-                        <div className="flex-1" />
-                        <button
-                          type="button"
-                          onClick={(e) => { e.stopPropagation(); setViewingEventId(ev.id); setSubPage("event-stats"); }}
-                          className="text-[13px] font-semibold text-[#F5A524]"
-                        >
-                          Manage ›
-                        </button>
+                      <div>
+                        <p className="text-[10px] text-white/35 font-medium">Gross</p>
+                        <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">{compactMoney.format(nextEvent.revenue)}</p>
                       </div>
+                      <div>
+                        <p className="text-[10px] text-white/35 font-medium">Scanned</p>
+                        <p className="text-[13px] font-bold tabular-nums text-[#56D99F]">{nextEvent.checkedIn.toLocaleString()}</p>
+                      </div>
+                      <div className="flex-1" />
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setViewingEventId(nextEvent.id); setSubPage("event-stats"); }}
+                        className="text-[13px] font-semibold text-[#F5A524]"
+                      >
+                        Manage ›
+                      </button>
                     </div>
                   </div>
-                );
-              })}
-              {liveEvents.filter((ev) => !ev.isPast && ev.status !== "Ended").length === 0 && (
-                <div className="rounded-2xl border border-white/[0.07] bg-[#111111] py-10 text-center">
-                  <Calendar size={28} className="mx-auto text-white/20 mb-3" />
-                  <p className="text-[13px] text-white/35">No upcoming events</p>
                 </div>
-              )}
-            </section>
+              );
+            })()}
           </div>
 
           {/* Right Column: Quick Actions + Posh Metric Tiles */}
@@ -1240,6 +1141,27 @@ export function PromoterLayout({
                       formatter={(v: number) => [`$${v.toLocaleString()}`, "Revenue"]}
                     />
                     <Area type="monotone" dataKey="revenue" stroke="#F5A524" strokeWidth={2} fill="url(#ovRev)" />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+              <div className="rounded-2xl bg-[#111111] border border-white/[0.07] p-4">
+                <p className="text-[12px] font-semibold text-white/50 mb-3">Tickets Sold</p>
+                <ResponsiveContainer width="100%" height={160}>
+                  <AreaChart data={overviewChartData}>
+                    <defs>
+                      <linearGradient id="ovTix" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor="#C4B5FD" stopOpacity={0.3} />
+                        <stop offset="95%" stopColor="#C4B5FD" stopOpacity={0} />
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
+                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#8C8C8C" }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: "#8C8C8C" }} axisLine={false} tickLine={false} />
+                    <Tooltip
+                      contentStyle={{ background: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, fontSize: 12 }}
+                      formatter={(v: number) => [v.toLocaleString(), "Tickets"]}
+                    />
+                    <Area type="monotone" dataKey="tickets" stroke="#C4B5FD" strokeWidth={2} fill="url(#ovTix)" />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
