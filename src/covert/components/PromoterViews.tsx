@@ -173,7 +173,7 @@ export function PromoterLayout({
   onDispatchCampaign: (id: string) => Promise<void>;
   onDeleteCampaign: (id: string) => Promise<void>;
   automations: AutomationRule[];
-  onToggleAutomation: (id: string) => void;
+  onToggleAutomation: (id: string) => Promise<void> | void;
   onUpdateAutomation: (id: string, patch: Partial<AutomationRule>) => Promise<void>;
   onCreateAutomation: (rule: Omit<AutomationRule, "id" | "sentCount">) => Promise<void>;
   onDeleteAutomation: (id: string) => Promise<void>;
@@ -211,17 +211,6 @@ export function PromoterLayout({
   const [eventQuery, setEventQuery] = useState("");
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [overviewRange, setOverviewRange] = useState<"1d" | "7d" | "30d" | "all">("30d");
-
-  // Sticky-collapse sentinels
-  const homeSentinelRef = useRef<HTMLDivElement>(null);
-  const [homeHeroScrolled, setHomeHeroScrolled] = useState(false);
-  useEffect(() => {
-    const el = homeSentinelRef.current;
-    if (!el) return;
-    const obs = new IntersectionObserver(([e]) => { if (e) setHomeHeroScrolled(!e.isIntersecting); }, { threshold: 0 });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
 
   const liveEvents = events.filter((e) => !e.isTemplate);
   const overviewChartData = useMemo(() => {
@@ -739,6 +728,7 @@ export function PromoterLayout({
         <OrdersView
           orders={orders}
           cancellationRequests={cancellationRequests}
+          refunds={refunds}
           onResolveCancellation={onResolveCancellation}
           onRequestRefund={onRequestRefund}
           bottomNav={bottomNav}
@@ -780,6 +770,17 @@ export function PromoterLayout({
       return (
         <SettingsView
           providerState={providerState}
+          events={liveEvents}
+          orders={orders}
+          refunds={refunds}
+          cancellationRequests={cancellationRequests}
+          automations={automations}
+          onToggleAutomation={onToggleAutomation}
+          onUpdateAutomation={onUpdateAutomation}
+          onCreateAutomation={onCreateAutomation}
+          onDeleteAutomation={onDeleteAutomation}
+          onResolveCancellation={onResolveCancellation}
+          onRequestRefund={onRequestRefund}
           onResetDemo={onResetDemo}
           onPreviewStore={onPreviewCustomerStore}
           onOpenScanner={onEnterDoorMode}
@@ -1027,9 +1028,6 @@ export function PromoterLayout({
             })()}
           </div>
 
-          {/* Sentinel: fires when next-event hero scrolls out of view */}
-          <div ref={homeSentinelRef} style={{ height: 1 }} className="md:hidden" />
-
           {/* Right Column: Quick Actions + Posh Metric Tiles */}
           <div className="md:col-span-5 space-y-5">
             <section className="hidden space-y-3 md:block">
@@ -1066,10 +1064,7 @@ export function PromoterLayout({
             </section>
 
             <section className="space-y-3">
-              <div
-                data-mobile-header-lock
-                className={`flex items-center gap-3 mt-2 mb-1 md:static sticky top-0 z-10 -mx-4 px-4 py-2 transition-all ${homeHeroScrolled ? "bg-black border-b border-white/[0.07]" : "bg-transparent"}`}
-              >
+              <div className="flex items-center gap-3 mt-3 mb-2 min-h-10">
                 <span className="text-[13px] font-bold text-[#F5A524]">Overview</span>
                 <div className="flex-1 h-px bg-[#F5A524]/20" />
                 <select

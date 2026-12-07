@@ -17,16 +17,19 @@ import {
 } from "lucide-react";
 import type {
   AuditEvent,
+  AutomationRule,
   CancellationRequest,
   Customer,
   Event,
   Order,
   ProviderState,
+  RefundRecord,
   ScannerAssignment,
   ScannerDevice,
   TicketRecord,
 } from "../types";
 import { Button, Card, MobileHeader, MobileScreen } from "./MobileShell";
+import { AutomationSettingsView } from "./AutomationSettingsView";
 
 const money = (value: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
@@ -61,15 +64,23 @@ function StatusPill({
 export function OrdersView({
   orders,
   cancellationRequests,
+  refunds = [],
   onResolveCancellation,
   onRequestRefund,
   bottomNav,
+  onBack,
+  title = "Orders",
+  subtitle,
 }: {
   orders: Order[];
   cancellationRequests: CancellationRequest[];
+  refunds?: RefundRecord[];
   onResolveCancellation: (requestId: string, approve: boolean, note?: string) => Promise<void>;
   onRequestRefund: (input: { orderId: string; amount: number; reason: string }) => Promise<string>;
   bottomNav: React.ReactNode;
+  onBack?: () => void;
+  title?: string;
+  subtitle?: string;
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<"all" | Order["status"]>("all");
@@ -81,6 +92,10 @@ export function OrdersView({
   const [refundRequested, setRefundRequested] = useState<string | null>(null);
   const [resolvingCancellation, setResolvingCancellation] = useState<string | null>(null);
   const [cancellationError, setCancellationError] = useState<string | null>(null);
+  const activeRefundOrders = useMemo(
+    () => new Set(refunds.filter((refund) => ["requested", "processing"].includes(refund.status)).map((refund) => refund.orderId)),
+    [refunds],
+  );
   const shown = useMemo(
     () =>
       orders.filter((order) => {
@@ -97,13 +112,52 @@ export function OrdersView({
     <MobileScreen
       header={
         <MobileHeader
-          title="Orders"
-          subtitle={`${orders.length} orders across every sales channel`}
+          title={title}
+          subtitle={subtitle || `${orders.length} orders across every sales channel`}
+          onBack={onBack}
         />
       }
       bottomBar={bottomNav}
     >
       <div className="space-y-4">
+        {title === "Refunds" && (
+          <div className="rounded-2xl border border-[#F5A524]/20 bg-[#F5A524]/[0.06] p-4">
+            <p className="text-[14px] font-bold text-white">Refund controls are ready</p>
+            <p className="mt-1 text-[12px] leading-relaxed text-white/45">
+              You can create full or partial refund requests now. The request, amount, reason, and audit history are saved. Money will begin moving once the payment-provider credentials and refund adapter are connected.
+            </p>
+          </div>
+        )}
+
+        {refunds.length > 0 && (
+          <Card className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h2 className="text-[14px] font-bold">Refund activity</h2>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">Latest requests and provider status</p>
+              </div>
+              <span className="rounded-full bg-white/[0.06] px-2.5 py-1 text-[10px] font-bold text-white/45">{refunds.length} total</span>
+            </div>
+            <div className="space-y-2">
+              {refunds.slice(0, 8).map((refund) => (
+                <div key={refund.id} className="flex flex-col gap-2 rounded-xl border border-white/[0.06] bg-[#0B0C10] p-3 sm:flex-row sm:items-center">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-[13px] font-semibold text-white">{refund.purchaserName || `Order ${refund.orderId}`}</p>
+                      <StatusPill tone={refund.status === "succeeded" ? "success" : refund.status === "failed" ? "danger" : "warning"}>{refund.status}</StatusPill>
+                    </div>
+                    <p className="mt-1 truncate text-[11px] text-white/35">{refund.reason} · {dateTime(refund.createdAt)}</p>
+                  </div>
+                  <div className="shrink-0 text-left sm:text-right">
+                    <p className="text-[14px] font-bold tabular-nums text-[#F5A524]">{money(refund.amount)}</p>
+                    <p className="text-[10px] text-white/25">of {money(refund.orderTotal)}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+
         {cancellationRequests.some((request) => request.status === "requested") && (
           <Card className="space-y-3 border-primary/25">
             <div>
@@ -299,7 +353,8 @@ export function OrdersView({
                     disabled={
                       order.status !== "confirmed" ||
                       order.total <= 0 ||
-                      !["paid", "demo-paid"].includes(order.paymentStatus)
+                      !["paid", "demo-paid"].includes(order.paymentStatus) ||
+                      activeRefundOrders.has(order.id)
                     }
                     onClick={() => {
                       setRefundOrderId(refundOrderId === order.id ? null : order.id);
@@ -310,7 +365,7 @@ export function OrdersView({
                     }}
                     className="text-xs"
                   >
-                    Request refund
+                    {activeRefundOrders.has(order.id) ? "Refund pending" : "Issue refund"}
                   </Button>
                 </div>
                 {refundOrderId === order.id && (
@@ -865,6 +920,17 @@ export function BasicReportsView({
 
 export function SettingsView({
   providerState,
+  events,
+  orders,
+  refunds,
+  cancellationRequests,
+  automations,
+  onToggleAutomation,
+  onUpdateAutomation,
+  onCreateAutomation,
+  onDeleteAutomation,
+  onResolveCancellation,
+  onRequestRefund,
   onResetDemo,
   onPreviewStore,
   onOpenScanner,
@@ -873,6 +939,17 @@ export function SettingsView({
   bottomNav,
 }: {
   providerState: ProviderState;
+  events: Event[];
+  orders: Order[];
+  refunds: RefundRecord[];
+  cancellationRequests: CancellationRequest[];
+  automations: AutomationRule[];
+  onToggleAutomation: (id: string) => Promise<void> | void;
+  onUpdateAutomation: (id: string, patch: Partial<AutomationRule>) => Promise<void>;
+  onCreateAutomation: (rule: Omit<AutomationRule, "id" | "sentCount">) => Promise<void>;
+  onDeleteAutomation: (id: string) => Promise<void>;
+  onResolveCancellation: (requestId: string, approve: boolean, note?: string) => Promise<void>;
+  onRequestRefund: (input: { orderId: string; amount: number; reason: string }) => Promise<string>;
   onResetDemo: () => Promise<void>;
   onPreviewStore: () => void;
   onOpenScanner: () => void;
@@ -880,7 +957,7 @@ export function SettingsView({
   onViewCRM?: () => void;
   bottomNav: React.ReactNode;
 }) {
-  const [subPage, setSubPage] = useState<"notif-prefs" | "payout" | null>(null);
+  const [subPage, setSubPage] = useState<"notif-prefs" | "payout" | "automations" | "refunds" | null>(null);
   const [notifSales, setNotifSales] = useState(() => { try { return localStorage.getItem("notif-sales") !== "off"; } catch { return true; } });
   const [notifScans, setNotifScans] = useState(() => { try { return localStorage.getItem("notif-scans") !== "off"; } catch { return true; } });
   const [notifRefunds, setNotifRefunds] = useState(() => { try { return localStorage.getItem("notif-refunds") !== "off"; } catch { return true; } });
@@ -924,6 +1001,37 @@ export function SettingsView({
       </button>
     </div>
   );
+
+  if (subPage === "automations") {
+    return (
+      <AutomationSettingsView
+        automations={automations}
+        events={events}
+        onToggleAutomation={onToggleAutomation}
+        onUpdateAutomation={onUpdateAutomation}
+        onCreateAutomation={onCreateAutomation}
+        onDeleteAutomation={onDeleteAutomation}
+        onBack={() => setSubPage(null)}
+        bottomNav={bottomNav}
+      />
+    );
+  }
+
+  if (subPage === "refunds") {
+    return (
+      <OrdersView
+        title="Refunds"
+        subtitle={`${refunds.filter((refund) => ["requested", "processing"].includes(refund.status)).length} awaiting completion`}
+        orders={orders}
+        refunds={refunds}
+        cancellationRequests={cancellationRequests}
+        onResolveCancellation={onResolveCancellation}
+        onRequestRefund={onRequestRefund}
+        onBack={() => setSubPage(null)}
+        bottomNav={bottomNav}
+      />
+    );
+  }
 
   if (subPage === "notif-prefs") {
     const save = (key: string, val: boolean) => { try { localStorage.setItem(key, val ? "on" : "off"); } catch {} };
@@ -981,6 +1089,12 @@ export function SettingsView({
         <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
           {settingsRow("Notifications", "Push alerts for sales and door scans", () => setSubPage("notif-prefs"))}
           {settingsRow("Payout Settings", "Connected bank account and schedule", () => setSubPage("payout"))}
+        </div>
+
+        {sectionHeader("Payments & Messaging")}
+        <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          {settingsRow("Automations", `${automations.filter((rule) => rule.enabled).length} active · confirmations, reminders, and event updates`, () => setSubPage("automations"))}
+          {settingsRow("Refunds", `${refunds.filter((refund) => ["requested", "processing"].includes(refund.status)).length} pending · full and partial ticket refunds`, () => setSubPage("refunds"))}
         </div>
 
         {sectionHeader("Scanner & Door Access")}

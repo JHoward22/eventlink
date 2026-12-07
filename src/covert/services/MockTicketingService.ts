@@ -306,6 +306,20 @@ export class MockTicketingService implements TicketingService {
       if (input.amount <= 0 || input.amount > order.total)
         throw new Error("Enter a valid refund amount.");
       refundId = uid("refund");
+      const now = new Date().toISOString();
+      draft.refunds.unshift({
+        id: refundId,
+        orderId: order.id,
+        eventId: order.eventId,
+        amount: input.amount,
+        reason: input.reason,
+        status: "requested",
+        purchaserName: order.customerName,
+        orderTotal: order.total,
+        orderRefunded: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
       draft.auditEvents.unshift(
         audit("refund.requested", order.id, {
           amount: input.amount,
