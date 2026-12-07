@@ -284,6 +284,17 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         ],
       },
       {
+        heading: "Install the app",
+        steps: [
+          "Open Settings › Install app (door scanner staff: open Covert Tickets in the browser and use the browser's menu).",
+          "Tap Install, or follow the steps shown for your phone or computer (on iPhone: Share › Add to Home Screen).",
+          "Open Covert Tickets from its new icon. After it has been opened once online, it opens without a signal too.",
+        ],
+        points: [
+          "Before doors, open the scanner for the show while you're still connected, so its ticket list is saved for offline scanning.",
+        ],
+      },
+      {
         heading: "Something isn't working",
         points: [
           "Can't sign in: use the same email and password as Covert OS. Ask an Owner/Admin to reset you if you've forgotten it.",

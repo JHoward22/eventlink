@@ -12,6 +12,7 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { registerServiceWorker, startReleaseReload } from "../covert/pwa";
 
 function NotFoundComponent() {
   return (
@@ -94,6 +95,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       { property: "og:description", content: "Event sales, fans and door operations." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
+      // Installed app (PWA): iPhone uses these instead of the manifest. An opaque black status bar
+      // keeps the headers below it (a see-through one would sit on top of them).
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "black" },
+      { name: "apple-mobile-web-app-title", content: "Covert Tickets" },
     ],
     links: [
       {
@@ -103,6 +110,7 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       // The Covert logo (the template's favicon was Lovable's heart), also for home-screen shortcuts.
       { rel: "icon", href: "/favicon.ico", sizes: "any" },
       { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
     ],
   }),
   shellComponent: RootShell,
@@ -127,6 +135,13 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+
+  // Installed app: the service worker (public/sw.js) lets it open without a signal; code missing
+  // after a new release reloads the page once.
+  useEffect(() => {
+    registerServiceWorker();
+    return startReleaseReload();
+  }, []);
 
   // iPhone Safari ignores user-scalable=no; block its pinch gestures so the screen stays put.
   useEffect(() => {
