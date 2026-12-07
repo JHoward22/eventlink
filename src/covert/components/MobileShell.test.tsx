@@ -27,6 +27,7 @@ describe("MobileScreen", () => {
     main.scrollTop = 80;
     fireEvent.scroll(main);
     expect(headerShell).toHaveClass("h-[62px]", "md:h-[68px]");
+    expect(headerShell).toHaveClass("pointer-events-none");
     expect(screen.getByRole("banner").parentElement).toHaveStyle({
       transform: "translateY(-100%)",
     });
@@ -46,7 +47,7 @@ describe("MobileScreen", () => {
     main.scrollTop = 60;
     fireEvent.scroll(main);
     expect(screen.getByRole("banner").parentElement).toHaveStyle({ transform: "translateY(0)" });
-    expect(headerShell).toHaveClass("h-[62px]", "md:h-[68px]");
+    expect(headerShell).toHaveClass("h-[62px]", "md:h-[68px]", "pointer-events-auto");
   });
 
   it("hides after one header height even when the page has a short scroll range", () => {
@@ -73,5 +74,45 @@ describe("MobileScreen", () => {
     expect(screen.getByRole("banner").parentElement).toHaveStyle({
       transform: "translateY(-100%)",
     });
+  });
+
+  it("keeps the header hidden until a pinned section has unlocked", () => {
+    const { container } = render(
+      <MobileScreen header={<MobileHeader title="Event profile" />}>
+        <div data-mobile-header-lock>Section tabs</div>
+        <section>Event details</section>
+      </MobileScreen>,
+    );
+
+    const main = container.querySelector("main");
+    const lockedSection = container.querySelector<HTMLElement>("[data-mobile-header-lock]");
+    const headerContainer = screen.getByRole("banner").parentElement;
+
+    expect(main).not.toBeNull();
+    expect(lockedSection).not.toBeNull();
+    if (!main || !lockedSection) return;
+
+    Object.defineProperties(main, {
+      clientHeight: { configurable: true, value: 200 },
+      scrollHeight: { configurable: true, value: 600 },
+    });
+    main.getBoundingClientRect = () => ({ top: 0, bottom: 200 }) as DOMRect;
+
+    let sectionTop = 0;
+    lockedSection.getBoundingClientRect = () =>
+      ({ top: sectionTop, bottom: sectionTop + 40 }) as DOMRect;
+
+    main.scrollTop = 100;
+    fireEvent.scroll(main);
+    expect(headerContainer).toHaveStyle({ transform: "translateY(-100%)" });
+
+    main.scrollTop = 60;
+    fireEvent.scroll(main);
+    expect(headerContainer).toHaveStyle({ transform: "translateY(-100%)" });
+
+    sectionTop = 20;
+    main.scrollTop = 40;
+    fireEvent.scroll(main);
+    expect(headerContainer).toHaveStyle({ transform: "translateY(0)" });
   });
 });

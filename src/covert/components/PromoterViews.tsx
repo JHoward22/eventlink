@@ -825,7 +825,10 @@ export function PromoterLayout({
         >
           <div className="space-y-4">
             {/* Sticky filter bar */}
-            <div className="sticky top-0 z-10 -mx-4 px-4 pb-3 pt-2 flex flex-col gap-3 bg-black border-b border-white/[0.07]">
+            <div
+              data-mobile-header-lock
+              className="sticky top-0 z-10 -mx-4 px-4 pb-3 pt-2 flex flex-col gap-3 bg-black border-b border-white/[0.07]"
+            >
               <div className="posh-segment">
                 {(["Upcoming", "Past"] as const).map((f) => (
                   <button
@@ -1063,7 +1066,10 @@ export function PromoterLayout({
             </section>
 
             <section className="space-y-3">
-              <div className={`flex items-center gap-3 mt-2 mb-1 md:static sticky top-0 z-10 -mx-4 px-4 py-2 transition-all ${homeHeroScrolled ? "bg-black border-b border-white/[0.07]" : "bg-transparent"}`}>
+              <div
+                data-mobile-header-lock
+                className={`flex items-center gap-3 mt-2 mb-1 md:static sticky top-0 z-10 -mx-4 px-4 py-2 transition-all ${homeHeroScrolled ? "bg-black border-b border-white/[0.07]" : "bg-transparent"}`}
+              >
                 <span className="text-[13px] font-bold text-[#F5A524]">Overview</span>
                 <div className="flex-1 h-px bg-[#F5A524]/20" />
                 <select
@@ -2317,7 +2323,10 @@ function EventManagementView({
         <div ref={sentinelRef} style={{ height: 1 }} />
 
         {/* Sticky horizontal tab bar */}
-        <div className="sticky top-0 z-10 bg-black -mx-4 px-4 border-b border-white/[0.07]">
+        <div
+          data-mobile-header-lock
+          className="sticky top-0 z-10 bg-black -mx-4 px-4 border-b border-white/[0.07]"
+        >
           <div className="posh-tab-bar">
             {mgmtTabs.map((t) => (
               <button key={t.id} type="button" onClick={() => setTab(t.id)} className={tab === t.id ? "is-active" : ""}>

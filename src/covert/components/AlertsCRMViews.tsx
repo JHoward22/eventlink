@@ -382,7 +382,10 @@ export function AlertsHubView({
         <div ref={summarySentinelRef} style={{ height: 1 }} />
 
         {/* Section Navigation — sticky after summary strip scrolls away */}
-        <div className={`sticky top-0 z-10 -mx-4 px-4 pb-3 pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-all ${summaryScrolled ? "bg-black border-b border-white/[0.07]" : "bg-transparent"}`}>
+        <div
+          data-mobile-header-lock
+          className={`sticky top-0 z-10 -mx-4 px-4 pb-3 pt-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 transition-all ${summaryScrolled ? "bg-black border-b border-white/[0.07]" : "bg-transparent"}`}
+        >
           <div className="posh-segment">
             {[
               { id: "compose", label: "Send Alert" },

@@ -170,6 +170,13 @@ export function MobileScreen({
 
       const directionDistance = Math.abs(y - scrollDirectionStartY.current);
       const headerHeight = headerRef.current?.offsetHeight || 62;
+      const mainTop = main.getBoundingClientRect().top;
+      const sectionIsLocked = Array.from(
+        main.querySelectorAll<HTMLElement>("[data-mobile-header-lock]"),
+      ).some((section) => {
+        const sectionRect = section.getBoundingClientRect();
+        return sectionRect.top <= mainTop + 1 && sectionRect.bottom > mainTop + 1;
+      });
 
       if (
         !headerHiddenRef.current &&
@@ -182,6 +189,7 @@ export function MobileScreen({
       } else if (
         headerHiddenRef.current &&
         nextDirection === "up" &&
+        !sectionIsLocked &&
         (y === 0 || directionDistance >= HEADER_SCROLL_DIRECTION_TOLERANCE)
       ) {
         headerHiddenRef.current = false;
@@ -221,7 +229,9 @@ export function MobileScreen({
           {header && (
             <div
               ref={headerRef}
-              className={`sticky top-0 z-30 shrink-0 overflow-hidden ${MOBILE_HEADER_HEIGHT_CLASS}`}
+              className={`sticky top-0 z-30 shrink-0 overflow-hidden ${MOBILE_HEADER_HEIGHT_CLASS} ${
+                headerHidden ? "pointer-events-none" : "pointer-events-auto"
+              }`}
             >
               <div
                 className="transition-transform duration-[220ms] ease-out"
