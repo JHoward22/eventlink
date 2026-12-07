@@ -21,7 +21,7 @@ import type {
   TicketRecord,
 } from "../types";
 import { getTicketingService } from "../services";
-import { Button, Card, MobileHeader, MobileScreen } from "./MobileShell";
+import { Button, Card, MobileHeader, MobileScreen, RevealStack } from "./MobileShell";
 import { RefundSheet, isRefundable } from "./RefundSheet";
 
 const money = (value: number, currency = "USD") =>
@@ -168,7 +168,7 @@ export function FinancesView({
       }
       bottomBar={bottomNav}
     >
-      <div className="mx-auto max-w-[760px] space-y-5">
+      <RevealStack className="mx-auto max-w-[760px] space-y-5">
         {loadError && (
           <div
             className="flex items-start gap-2 rounded-2xl border border-red-400/20 bg-red-500/10 p-4 text-[13px] text-red-200"
@@ -442,7 +442,7 @@ export function FinancesView({
             </div>
           )}
         </section>
-      </div>
+      </RevealStack>
 
       {withdrawOpen && overview && (
         <WithdrawSheet

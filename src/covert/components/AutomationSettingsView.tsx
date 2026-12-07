@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { BellRing, Check, Clock3, Edit3, Lock, Plus, Trash2, WandSparkles, X } from "lucide-react";
 import type { AutomationRule, AutomationTrigger, Event } from "../types";
-import { Button, MobileHeader, MobileScreen } from "./MobileShell";
+import { Button, MobileHeader, MobileScreen, Reveal, RevealStack } from "./MobileShell";
 import { MessageComposer } from "./MessageComposer";
 
 type Draft = {
@@ -404,7 +404,7 @@ export function AutomationSettingsView({
   const timingOptions = draft ? TIMINGS[timingGroup(draft.triggerKind)] : [];
 
   const body = (
-    <div className="mx-auto max-w-[760px] space-y-6">
+    <RevealStack className="mx-auto max-w-[760px] space-y-6">
       {!embedded && (
         <div className="rounded-2xl border border-[#F5A524]/20 bg-[#F5A524]/[0.06] p-4">
           <div className="flex gap-3">
@@ -604,12 +604,13 @@ export function AutomationSettingsView({
           </p>
         </div>
         <div className="grid gap-2.5 sm:grid-cols-2">
-          {RECIPES.map((recipe) => {
+          {RECIPES.map((recipe, index) => {
             const rule = byRecipe.get(recipe.key);
             const on = Boolean(rule?.enabled);
             return (
-              <div
+              <Reveal
                 key={recipe.key}
+                index={index}
                 className="flex flex-col gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4"
               >
                 <div className="flex items-start justify-between gap-3">
@@ -643,7 +644,7 @@ export function AutomationSettingsView({
                     <Edit3 size={12} /> Edit message
                   </button>
                 </div>
-              </div>
+              </Reveal>
             );
           })}
         </div>
@@ -773,7 +774,7 @@ export function AutomationSettingsView({
           <Plus size={16} /> Create custom automation
         </Button>
       </section>
-    </div>
+    </RevealStack>
   );
 
   if (embedded) return body;

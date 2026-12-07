@@ -3,7 +3,7 @@ import { AlertTriangle, ArrowDownToLine, RefreshCcw, ShieldCheck, X } from "luci
 import type { PlatformFeeSettings, PlatformOverview } from "../types";
 import { getTicketingService } from "../services";
 import { serviceFeeFor } from "../fees";
-import { Button, Card, MobileHeader, MobileScreen } from "./MobileShell";
+import { Button, Card, MobileHeader, MobileScreen, RevealStack } from "./MobileShell";
 
 const money = (value: number, currency = "USD") =>
   new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
@@ -148,7 +148,7 @@ export function PlatformAdminView({
       }
       bottomBar={bottomNav}
     >
-      <div className="mx-auto max-w-[760px] space-y-5">
+      <RevealStack className="mx-auto max-w-[760px] space-y-5">
         <div className="flex items-center gap-2 text-[12px] text-[#8C92A0]">
           <ShieldCheck size={14} className="text-[#F5A524]" /> Only the platform owner can see this
           page.
@@ -163,7 +163,7 @@ export function PlatformAdminView({
         )}
 
         {data && (
-          <>
+          <RevealStack className="space-y-5">
             <Card className="space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -440,9 +440,9 @@ export function PlatformAdminView({
                 </div>
               </section>
             )}
-          </>
+          </RevealStack>
         )}
-      </div>
+      </RevealStack>
 
       {withdrawOpen && data && (
         <PlatformWithdraw

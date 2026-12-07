@@ -1,7 +1,10 @@
 // @ts-nocheck -- ported prototype code; strict types pending
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
 import { ArrowLeft, Ticket } from "lucide-react";
-import { motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
+import { hapticFeedback } from "../haptics";
+
+export { hapticFeedback };
 
 export interface RailNavContextValue {
   tabletRail: React.ReactNode;
@@ -14,20 +17,6 @@ export const PromoterRailContext = createContext<RailNavContextValue | null>(nul
 export const MOBILE_HEADER_HEIGHT_CLASS = "h-[62px] md:h-[68px]";
 export const MOBILE_HEADER_FRAME_CLASS = `safe-top flex ${MOBILE_HEADER_HEIGHT_CLASS} shrink-0 items-center justify-between gap-3 px-3 sm:px-5 lg:px-6`;
 const HEADER_SCROLL_DIRECTION_TOLERANCE = 12;
-
-export const hapticFeedback = (
-  type: "light" | "medium" | "heavy" | "success" | "warning" | "error" = "light",
-) => {
-  if (typeof navigator !== "undefined" && "vibrate" in navigator) {
-    const pattern =
-      type === "heavy" || type === "error" ? 25 : type === "success" ? [12, 30, 12] : 8;
-    try {
-      navigator.vibrate(pattern);
-    } catch {
-      // Ignore vibration permission errors in desktop browsers
-    }
-  }
-};
 
 export function Button({
   children,
@@ -46,7 +35,6 @@ export function Button({
 }) {
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (disabled) return;
-    hapticFeedback(variant === "primary" || variant === "gold" ? "medium" : "light");
     onClick?.(e);
   };
 
@@ -65,10 +53,84 @@ export function Button({
       type={type}
       disabled={disabled}
       onClick={handleClick}
+      data-haptic={variant === "primary" || variant === "gold" ? "medium" : "light"}
       className={`${variants[variant]} ${className}`}
     >
       {children}
     </button>
+  );
+}
+
+const REVEAL_SPRING = { type: "spring" as const, damping: 28, stiffness: 260 };
+
+/**
+ * The rise-in used across Home: content slides up and fades in, one piece after another. Things
+ * below the fold animate as they scroll into view. Off when the person prefers reduced motion.
+ */
+export function Reveal({
+  children,
+  index = 0,
+  className,
+  as = "div",
+}: {
+  children: React.ReactNode;
+  index?: number;
+  className?: string;
+  as?: "div" | "section";
+}) {
+  // No animation for reduced motion, or where scroll detection isn't available (old browsers, tests).
+  const reduce = useReducedMotion() || typeof IntersectionObserver === "undefined";
+  const Tag = as === "section" ? motion.section : motion.div;
+  if (reduce) return as === "section" ? <section className={className}>{children}</section> : <div className={className}>{children}</div>;
+  return (
+    <Tag
+      className={className}
+      initial={{ opacity: 0, y: 28 }}
+      whileInView={{ opacity: 1, y: 0 }}
+      viewport={{ once: true, amount: 0.05, margin: "0px 0px -24px 0px" }}
+      transition={{ ...REVEAL_SPRING, delay: Math.min(index, 8) * 0.055 }}
+    >
+      {children}
+    </Tag>
+  );
+}
+
+/** Wraps each child in a Reveal, staggered like the Home tiles. */
+export function RevealStack({ children, className }: { children: React.ReactNode; className?: string }) {
+  const items = React.Children.toArray(children);
+  return (
+    <div className={className}>
+      {items.map((child, index) => (
+        <Reveal key={(child as React.ReactElement).key ?? index} index={index}>
+          {child}
+        </Reveal>
+      ))}
+    </div>
+  );
+}
+
+/**
+ * A section label that sticks under the header while its section scrolls, like Home's Overview.
+ * It also keeps the screen header from popping back while you read the section.
+ */
+export function StickySectionHeader({
+  label,
+  right,
+  className = "",
+}: {
+  label: React.ReactNode;
+  right?: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <div
+      data-mobile-header-lock
+      className={`sticky top-0 z-20 -mx-3 flex min-h-11 items-center gap-3 border-b border-white/[0.07] bg-background px-3 py-2 sm:-mx-5 sm:px-5 md:static md:mx-0 md:min-h-9 md:border-b-0 md:bg-transparent md:px-0 md:py-0 ${className}`}
+    >
+      <span className="text-[13px] font-bold text-[#F5A524]">{label}</span>
+      <div className="h-px flex-1 bg-[#F5A524]/20" />
+      {right}
+    </div>
   );
 }
 

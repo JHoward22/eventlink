@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Check, DoorOpen, ShieldCheck, UserX, Users } from "lucide-react";
 import type { TeamMember } from "../types";
 import { getTicketingService } from "../services";
-import { MobileHeader, MobileScreen } from "./MobileShell";
+import { MobileHeader, MobileScreen, RevealStack } from "./MobileShell";
 
 type StaffLevel = "full" | "door" | "none";
 
@@ -85,7 +85,7 @@ export function TeamAccessView({
       header={<MobileHeader title="Team & access" onBack={onBack} />}
       bottomBar={bottomNav}
     >
-      <div className="mx-auto max-w-[680px] space-y-5">
+      <RevealStack className="mx-auto max-w-[680px] space-y-5">
         <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 text-[12px] leading-relaxed text-white/55">
           <p>
             <span className="font-semibold text-white">Managers</span> have full access, including
@@ -135,7 +135,7 @@ export function TeamAccessView({
         )}
 
         {team && (
-          <>
+          <RevealStack className="space-y-5">
             <section className="space-y-2">
               <p className="text-[13px] font-bold text-[#F5A524]">Managers</p>
               <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
@@ -216,9 +216,9 @@ export function TeamAccessView({
                 </div>
               )}
             </section>
-          </>
+          </RevealStack>
         )}
-      </div>
+      </RevealStack>
     </MobileScreen>
   );
 }

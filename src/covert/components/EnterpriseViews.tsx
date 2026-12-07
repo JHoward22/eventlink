@@ -29,7 +29,18 @@ import type {
   ScannerDevice,
   TicketRecord,
 } from "../types";
-import { Button, Card, MobileHeader, MobileScreen } from "./MobileShell";
+import {
+  Button,
+  Card,
+  MobileHeader,
+  MobileScreen,
+  Reveal,
+  RevealStack,
+  StickySectionHeader,
+} from "./MobileShell";
+import { hapticFeedback, hapticsEnabled, setHapticsEnabled } from "../haptics";
+import type { ExportTable } from "../exportFiles";
+import { ReportExportSheet, type ExportSection } from "./ReportExportSheet";
 import { RefundSheet, isRefundable } from "./RefundSheet";
 import type { RefundOrderInput } from "../types";
 
@@ -385,17 +396,6 @@ const ORDER_STATUS_FILTERS = [
 const refundedOf = (order: Order) =>
   order.refundedAmount ?? (order.status === "refunded" || order.paymentStatus === "refunded" ? order.total : 0);
 
-function downloadCsv(name: string, rows: unknown[][]) {
-  const escape = (value: unknown) => `"${String(value ?? "").replaceAll('"', '""')}"`;
-  const csv = rows.map((row) => row.map(escape).join(",")).join("\r\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = name;
-  link.click();
-  URL.revokeObjectURL(url);
-}
-
 export function ReportsView({
   events,
   orders,
@@ -416,7 +416,8 @@ export function ReportsView({
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
   const [statusFilter, setStatusFilter] = useState<(typeof ORDER_STATUS_FILTERS)[number]["id"]>("all");
-  const [exporting, setExporting] = useState<"csv" | "pdf" | null>(null);
+  /** Open export sheet, with the sections to start ticked. */
+  const [exportOpen, setExportOpen] = useState<string[] | null>(null);
   const [from, to] = useMemo(() => {
     if (range === "custom") {
       return [
@@ -503,157 +504,190 @@ export function ReportsView({
   });
   const filename = `covert-ticket-report-${eventFilter === "all" ? "all-events" : eventFilter}-${new Date().toISOString().slice(0, 10)}`;
 
-  const exportRefundsCsv = () => {
-    downloadCsv(`${filename}-refunds.csv`, [
-      ["Refund ID", "Date", "Order ID", "Event ID", "Buyer", "Amount", "Service fee part", "Tickets", "Status", "Reason", "Issued by", "Provider reference"],
-      ...shownRefunds.map((refund) => [
-        refund.id,
-        refund.createdAt,
-        refund.orderId,
-        refund.eventId,
-        refund.purchaserName,
-        refund.amount.toFixed(2),
-        (refund.feeRefund || 0).toFixed(2),
-        refund.ticketCount ?? "",
-        refund.status,
-        refund.reason,
-        refund.requestedBy || "",
-        refund.providerReference || "",
-      ]),
-    ]);
-  };
+  const rangeLabel =
+    range === "custom"
+      ? `${customFrom || "start"} to ${customTo || "today"}`
+      : REPORT_RANGES.find((r) => r.id === range)?.label || "All time";
+  const scopeLabel = `${eventFilter === "all" ? "All events" : shownEvents[0]?.name || eventFilter} · ${rangeLabel}${
+    statusFilter === "all" ? "" : ` · ${ORDER_STATUS_FILTERS.find((f) => f.id === statusFilter)?.label}`
+  }`;
+  const cents = (value: number) => Math.round(value * 100) / 100;
 
-  const exportCsv = () => {
-    setExporting("csv");
-    const rows: unknown[][] = [
-      [
-        "Order ID",
-        "Event ID",
-        "Event",
-        "Created",
-        "Purchaser",
-        "Email",
-        "Phone",
-        "Order status",
-        "Payment status",
-        "Channel",
-        "Products",
-        "Ticket count",
-        "Subtotal",
-        "Discount",
-        "Fees and tax",
-        "Total",
-        "Refunded",
-      ],
-      ...shownOrders.map((order) => [
-        order.id,
-        order.eventId,
-        order.eventName,
-        order.createdAt,
-        order.customerName,
-        order.customerEmail,
-        order.customerPhone,
-        order.status,
-        order.paymentStatus,
-        order.channel,
-        order.lineItems.map((item) => `${item.tierName} x${item.quantity}`).join("; "),
-        order.ticketIds.length,
-        order.subtotal.toFixed(2),
-        order.discount.toFixed(2),
-        order.serviceFee.toFixed(2),
-        order.total.toFixed(2),
-        refundedOf(order).toFixed(2),
-      ]),
-    ];
-    downloadCsv(`${filename}.csv`, rows);
-    setExporting(null);
-  };
-
-  const exportPdf = async () => {
-    setExporting("pdf");
-    try {
-      const [{ jsPDF }, { autoTable }] = await Promise.all([
-        import("jspdf"),
-        import("jspdf-autotable"),
-      ]);
-      const doc = new jsPDF({ unit: "pt", format: "letter" });
-      const tableDoc = doc as typeof doc & { lastAutoTable: { finalY: number } };
-      doc.setFillColor(25, 25, 27);
-      doc.rect(0, 0, 612, 792, "F");
-      doc.setTextColor(245, 165, 36);
-      doc.setFontSize(11);
-      doc.text("COVERT TICKETS", 44, 48);
-      doc.setTextColor(245, 245, 243);
-      doc.setFontSize(23);
-      doc.text("Sales & Attendance Report", 44, 78);
-      doc.setTextColor(170, 170, 176);
-      doc.setFontSize(9);
-      doc.text(
-        `${new Date().toLocaleString()} · ${eventFilter === "all" ? "All events" : shownEvents[0]?.name || eventFilter} · ${REPORT_RANGES.find((r) => r.id === range)?.label}`,
-        44,
-        98,
-      );
-      const darkStyles = {
-        fillColor: [35, 35, 38] as [number, number, number],
-        textColor: [245, 245, 243] as [number, number, number],
-        lineColor: [66, 66, 70] as [number, number, number],
-        fontSize: 8,
-      };
-      autoTable(doc, {
-        startY: 122,
-        head: [["Gross", "Refunded", "Orders", "Average", "Issued", "Checked in"]],
-        body: [
-          [
-            money(gross),
-            money(refunds),
-            confirmedOrders.length,
-            money(averageOrder),
-            issued,
-            checkedIn,
-          ],
+  /** Everything the export sheet can include, built from the same filtered data as the page. */
+  const exportSections: ExportSection[] = [
+    {
+      id: "summary",
+      label: "Summary",
+      description: "Gross, refunds, orders, tickets and check-ins",
+      table: {
+        name: "Summary",
+        rows: [
+          ["Metric", "Value"],
+          ["Report", scopeLabel],
+          ["Generated", new Date().toLocaleString()],
+          ["Gross sales", cents(gross)],
+          ["Refunded", cents(refunds)],
+          ["Net", cents(gross - refunds)],
+          ["Discounts", cents(discounts)],
+          ["Service fees (paid by buyers)", cents(fees)],
+          ["Orders", confirmedOrders.length],
+          ["Average order", cents(averageOrder)],
+          ["Tickets issued", issued],
+          ["Checked in", checkedIn],
+          ...channelRows.map((row) => [`${row.channel} revenue`, cents(row.revenue)] as [string, number]),
         ],
-        theme: "grid",
-        styles: darkStyles,
-        headStyles: { fillColor: [245, 165, 36], textColor: [22, 15, 2] },
-      });
+      },
+    },
+    {
+      id: "events",
+      label: "Events",
+      description: "Capacity, sales, fill rate and attendance per event",
+      table: {
+        name: "Events",
+        rows: [
+          ["Event", "Date", "Capacity", "Sold", "Orders", "Issued", "Checked in", "Fill %", "Attendance %", "Gross (after refunds)"],
+          ...reportEvents.map((row) => [
+            row.event.name,
+            row.event.date,
+            row.capacity,
+            row.event.ticketsSold,
+            row.orders,
+            row.issued,
+            row.checkedIn,
+            row.fill,
+            row.attendance,
+            cents(row.gross),
+          ]),
+        ],
+      },
+    },
+    {
+      id: "orders",
+      label: "Orders",
+      description: "Every order with buyer, items, totals and refunds",
+      table: {
+        name: "Orders",
+        rows: [
+          ["Order ID", "Event", "Created", "Purchaser", "Email", "Phone", "Order status", "Payment status", "Channel", "Products", "Tickets", "Subtotal", "Discount", "Fees and tax", "Total", "Refunded"],
+          ...shownOrders.map((order) => [
+            order.id,
+            order.eventName,
+            order.createdAt,
+            order.customerName,
+            order.customerEmail,
+            order.customerPhone,
+            order.status,
+            order.paymentStatus,
+            order.channel,
+            order.lineItems.map((item) => `${item.tierName} x${item.quantity}`).join("; "),
+            order.ticketIds.length,
+            cents(order.subtotal),
+            cents(order.discount),
+            cents(order.serviceFee),
+            cents(order.total),
+            cents(refundedOf(order)),
+          ]),
+        ],
+      },
+    },
+    {
+      id: "tickets",
+      label: "Tickets & check-ins",
+      description: "Each ticket, its holder and when they checked in",
+      table: {
+        name: "Tickets",
+        rows: [
+          ["Ticket code", "Event", "Ticket type", "Holder", "Email", "Order ID", "Price paid", "Status", "Checked in", "Checked in at", "Purchased"],
+          ...shownTickets.map((ticket) => [
+            ticket.code,
+            ticket.eventName,
+            ticket.tierName,
+            ticket.customerName,
+            ticket.customerEmail,
+            ticket.orderId || "",
+            cents(ticket.pricePaid),
+            ticket.status || "valid",
+            ticket.checkedIn ? "Yes" : "No",
+            ticket.checkedInAt || "",
+            ticket.purchasedAt,
+          ]),
+        ],
+      },
+    },
+    {
+      id: "refunds",
+      label: "Refunds",
+      description: "Amounts, fee part, reasons and who issued them",
+      table: {
+        name: "Refunds",
+        rows: [
+          ["Refund ID", "Date", "Order ID", "Event ID", "Buyer", "Amount", "Service fee part", "Tickets", "Status", "Reason", "Issued by"],
+          ...shownRefunds.map((refund) => [
+            refund.id,
+            refund.createdAt,
+            refund.orderId,
+            refund.eventId,
+            refund.purchaserName,
+            cents(refund.amount),
+            cents(refund.feeRefund || 0),
+            refund.ticketCount ?? "",
+            refund.status,
+            refund.reason,
+            refund.requestedBy || "",
+          ]),
+        ],
+      },
+    },
+  ];
+
+  /** The PDF: Covert cover header, then each chosen section as a table. */
+  const buildPdf = async (tables: ExportTable[]) => {
+    const [{ jsPDF }, { autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
+    const wide = tables.some((t) => (t.rows[0]?.length || 0) > 8);
+    const doc = new jsPDF({ unit: "pt", format: "letter", orientation: wide ? "landscape" : "portrait" });
+    const tableDoc = doc as typeof doc & { lastAutoTable: { finalY: number } };
+    const width = doc.internal.pageSize.getWidth();
+    doc.setFillColor(25, 25, 27);
+    doc.rect(0, 0, width, 118, "F");
+    doc.setTextColor(245, 165, 36);
+    doc.setFontSize(11);
+    doc.text("COVERT TICKETS", 44, 44);
+    doc.setTextColor(245, 245, 243);
+    doc.setFontSize(22);
+    doc.text("Sales & Attendance Report", 44, 74);
+    doc.setTextColor(170, 170, 176);
+    doc.setFontSize(9);
+    doc.text(`${scopeLabel} · ${new Date().toLocaleString()}`, 44, 96);
+    let y = 140;
+    tables.forEach((table) => {
+      const [head, ...body] = table.rows;
+      const display = (value: unknown, column: string) =>
+        typeof value === "number" && /amount|total|gross|net|refund|fee|price|subtotal|discount|revenue|value|average|order\b/i.test(column) && !/orders|tickets|%/i.test(column)
+          ? money(value)
+          : String(value ?? "");
+      doc.setTextColor(40, 40, 44);
+      doc.setFontSize(12);
+      if (y > doc.internal.pageSize.getHeight() - 80) {
+        doc.addPage();
+        y = 48;
+      }
+      doc.text(table.name, 44, y);
       autoTable(doc, {
-        startY: tableDoc.lastAutoTable.finalY + 22,
-        head: [["Event", "Date", "Capacity", "Sold", "Checked", "Fill", "Attendance", "Gross"]],
-        body: reportEvents.map((row) => [
-          row.event.name,
-          row.event.date,
-          row.capacity,
-          row.event.ticketsSold,
-          row.checkedIn,
-          `${row.fill}%`,
-          `${row.attendance}%`,
-          money(row.gross),
-        ]),
+        startY: y + 8,
+        head: [(head || []).map(String)],
+        body: body.map((row) =>
+          table.name === "Summary"
+            ? [String(row[0] ?? ""), typeof row[1] === "number" && !/orders|tickets|checked/i.test(String(row[0])) ? money(row[1]) : String(row[1] ?? "")]
+            : row.map((value, i) => display(value, String(head?.[i] ?? ""))),
+        ),
         theme: "grid",
-        styles: darkStyles,
-        headStyles: { fillColor: [54, 54, 58], textColor: [245, 165, 36] },
+        styles: { fontSize: 7.5, cellPadding: 3 },
+        headStyles: { fillColor: [25, 25, 27], textColor: [245, 165, 36] },
+        margin: { left: 44, right: 44 },
       });
-      autoTable(doc, {
-        startY: tableDoc.lastAutoTable.finalY + 22,
-        head: [["Order", "Event", "Purchaser", "Channel", "Status", "Tickets", "Total", "Refunded"]],
-        body: shownOrders.map((order) => [
-          order.id,
-          order.eventName,
-          order.customerName,
-          order.channel,
-          `${order.status} / ${order.paymentStatus}`,
-          order.ticketIds.length,
-          money(order.total),
-          money(refundedOf(order)),
-        ]),
-        theme: "grid",
-        styles: { fontSize: 7.5 },
-        headStyles: { fillColor: [54, 54, 58], textColor: [245, 165, 36] },
-      });
-      doc.save(`${filename}.pdf`);
-    } finally {
-      setExporting(null);
-    }
+      y = tableDoc.lastAutoTable.finalY + 28;
+    });
+    return doc.output("blob");
   };
 
   return (
@@ -663,30 +697,19 @@ export function ReportsView({
           title="Reports"
           subtitle="Sales, attendance, channels, and operational activity"
           rightAction={
-            <div className="flex items-center gap-2">
-              <Button
-                variant="secondary"
-                disabled={Boolean(exporting)}
-                onClick={exportCsv}
-                className="min-h-10 px-3"
-              >
-                <Download size={16} /> <span className="hidden sm:inline">CSV</span>
-              </Button>
-              <Button
-                variant="primary"
-                disabled={Boolean(exporting)}
-                onClick={() => void exportPdf()}
-                className="min-h-10 px-3"
-              >
-                <FileText size={16} /> <span className="hidden sm:inline">PDF</span>
-              </Button>
-            </div>
+            <Button
+              variant="primary"
+              onClick={() => setExportOpen(exportSections.map((section) => section.id))}
+              className="min-h-10 px-3"
+            >
+              <Download size={16} /> <span className="hidden sm:inline">Export</span>
+            </Button>
           }
         />
       }
       bottomBar={bottomNav}
     >
-      <div className="space-y-5">
+      <RevealStack className="space-y-5">
         <div className="space-y-2">
           <p className="text-[13px] text-muted-foreground">The report and every export use these filters.</p>
           <div className="grid gap-2 sm:grid-cols-3">
@@ -814,8 +837,8 @@ export function ReportsView({
                 {money(shownRefunds.filter((r) => r.status === "succeeded").reduce((s, r) => s + r.amount, 0))} returned
               </p>
             </div>
-            <Button variant="secondary" disabled={!shownRefunds.length} onClick={exportRefundsCsv} className="min-h-10 px-3">
-              <Download size={16} /> Refunds CSV
+            <Button variant="secondary" disabled={!shownRefunds.length} onClick={() => setExportOpen(["refunds"])} className="min-h-10 px-3">
+              <Download size={16} /> Export refunds
             </Button>
           </div>
           {shownRefunds.length === 0 ? (
@@ -907,7 +930,18 @@ export function ReportsView({
             </div>
           </Card>
         </div>
-      </div>
+      </RevealStack>
+      {exportOpen && (
+        <ReportExportSheet
+          key={exportOpen.join(",")}
+          sections={exportSections}
+          initialChosen={exportOpen}
+          filename={filename}
+          title="Covert Tickets report"
+          buildPdf={buildPdf}
+          onClose={() => setExportOpen(null)}
+        />
+      )}
     </MobileScreen>
   );
 }
@@ -942,6 +976,7 @@ export function SettingsView({
   bottomNav: React.ReactNode;
 }) {
   const [subPage, setSubPage] = useState<"notif-prefs" | null>(null);
+  const [haptics, setHaptics] = useState(hapticsEnabled);
   const [notifSales, setNotifSales] = useState(() => { try { return localStorage.getItem("notif-sales") !== "off"; } catch { return true; } });
   const [notifScans, setNotifScans] = useState(() => { try { return localStorage.getItem("notif-scans") !== "off"; } catch { return true; } });
   const [notifRefunds, setNotifRefunds] = useState(() => { try { return localStorage.getItem("notif-refunds") !== "off"; } catch { return true; } });
@@ -962,13 +997,6 @@ export function SettingsView({
     </button>
   );
 
-  const sectionHeader = (label: string) => (
-    <div className="flex items-center gap-3 mt-6 mb-2 first:mt-0">
-      <span className="text-[13px] font-bold text-[#F5A524]">{label}</span>
-      <div className="flex-1 h-px bg-[#F5A524]/20" />
-    </div>
-  );
-
   const toggleRow = (label: string, desc: string, value: boolean, onToggle: (v: boolean) => void) => (
     <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05] last:border-b-0">
       <div>
@@ -977,7 +1005,9 @@ export function SettingsView({
       </div>
       <button
         type="button"
-        aria-label={`Toggle ${label}`}
+        role="switch"
+        aria-checked={value}
+        aria-label={label}
         onClick={() => onToggle(!value)}
         className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${value ? "bg-[#34D399]" : "bg-[#2B3040]"}`}
       >
@@ -993,14 +1023,14 @@ export function SettingsView({
         header={<MobileHeader title="Notifications" onBack={() => setSubPage(null)} />}
         bottomBar={bottomNav}
       >
-        <div className="space-y-1 max-w-[600px]">
-          <p className="text-[13px] text-white/40 mb-3">Control which in-app alerts appear in your Activity feed.</p>
+        <RevealStack className="space-y-3 max-w-[600px]">
+          <p className="text-[13px] text-white/40">Control which in-app alerts appear in your Activity feed.</p>
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
             {toggleRow("New sales", "Alert when a ticket order is placed", notifSales, (v) => { setNotifSales(v); save("notif-sales", v); })}
             {toggleRow("Door scans", "Alert when a ticket is scanned at entry", notifScans, (v) => { setNotifScans(v); save("notif-scans", v); })}
             {toggleRow("Refund requests", "Alert when a fan requests a cancellation", notifRefunds, (v) => { setNotifRefunds(v); save("notif-refunds", v); })}
           </div>
-        </div>
+        </RevealStack>
       </MobileScreen>
     );
   }
@@ -1010,54 +1040,69 @@ export function SettingsView({
       header={<MobileHeader title="Settings" />}
       bottomBar={bottomNav}
     >
-      <div className="space-y-1 max-w-[600px]">
-        {/* Account section */}
-        {sectionHeader("Organization")}
-        <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-          {access.canManageTeam && onViewTeam && settingsRow("Team & access", "Choose who gets full access or the door scanner only", onViewTeam)}
-          {settingsRow("Notifications", "Push alerts for sales and door scans", () => setSubPage("notif-prefs"))}
-        </div>
+      <div className="space-y-6 max-w-[600px]">
+        {/* Each section rises in like the Home tiles; its label sticks while you scroll it. */}
+        <Reveal as="section" index={0} className="space-y-2">
+          <StickySectionHeader label="Organization" />
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+            {access.canManageTeam && onViewTeam && settingsRow("Team & access", "Choose who gets full access or the door scanner only", onViewTeam)}
+            {settingsRow("Notifications", "Push alerts for sales and door scans", () => setSubPage("notif-prefs"))}
+          </div>
+        </Reveal>
 
-        {sectionHeader("Money & Messaging")}
-        <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-          {access.finance && onViewFinances && settingsRow("Finances", "Balance, withdrawals, refunds and payout account", onViewFinances)}
-          {onViewMessages && settingsRow("Messages", `Blasts and automations · ${automations.filter((rule) => rule.enabled && !rule.systemKey).length} automations on`, onViewMessages)}
-          {onViewReports && settingsRow("Reports", "Sales, refunds, attendance and exports", onViewReports)}
-        </div>
+        <Reveal as="section" index={1} className="space-y-2">
+          <StickySectionHeader label="Money & Messaging" />
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+            {access.finance && onViewFinances && settingsRow("Finances", "Balance, withdrawals, refunds and payout account", onViewFinances)}
+            {onViewMessages && settingsRow("Messages", `Blasts and automations · ${automations.filter((rule) => rule.enabled && !rule.systemKey).length} automations on`, onViewMessages)}
+            {onViewReports && settingsRow("Reports", "Sales, refunds, attendance and exports", onViewReports)}
+          </div>
+        </Reveal>
 
         {access.platformAdmin && onViewPlatform && (
-          <>
-            {sectionHeader("Platform (owner)")}
+          <Reveal as="section" index={2} className="space-y-2">
+            <StickySectionHeader label="Platform (owner)" />
             <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
               {settingsRow("Platform console", "Service fees, your fee balance and connected organizations", onViewPlatform)}
             </div>
-          </>
+          </Reveal>
         )}
 
-        {sectionHeader("Scanner & Door Access")}
-        <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-          {settingsRow("Open Scanner", "Launch door scan mode on this device", onOpenScanner)}
-        </div>
-
-        {sectionHeader("Fan Store")}
-        <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-          {settingsRow("Preview Fan Store", "See the ticket buying experience as a fan", onPreviewStore)}
-        </div>
-
-        {sectionHeader("Data & App")}
-        <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-          {onViewCRM && settingsRow("Customer CRM", "Fan profiles, event attendance, and contact lists", onViewCRM)}
-          <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05]">
-            <div>
-              <p className="text-[14px] font-semibold text-white">Data Mode</p>
-              <p className="text-[12px] text-white/35 mt-0.5">{providerState.dataMode === "mock" ? "Local demo data" : "Supabase production"}</p>
-            </div>
-            <span className={`text-[12px] font-bold px-3 py-1 rounded-full ${providerState.dataMode === "mock" ? "bg-white/[0.07] text-white/50" : "bg-[#34D399]/15 text-[#34D399]"}`}>
-              {providerState.dataMode === "mock" ? "Demo" : "Live"}
-            </span>
+        <Reveal as="section" index={3} className="space-y-2">
+          <StickySectionHeader label="Scanner & Door Access" />
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+            {settingsRow("Open Scanner", "Launch door scan mode on this device", onOpenScanner)}
           </div>
-          {providerState.dataMode === "mock" && settingsRow("Reset Demo Data", "Restore events, fans, and orders to seed data", () => void onResetDemo(), false)}
-        </div>
+        </Reveal>
+
+        <Reveal as="section" index={4} className="space-y-2">
+          <StickySectionHeader label="Fan Store" />
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+            {settingsRow("Preview Fan Store", "See the ticket buying experience as a fan", onPreviewStore)}
+          </div>
+        </Reveal>
+
+        <Reveal as="section" index={5} className="space-y-2">
+          <StickySectionHeader label="Data & App" />
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+            {onViewCRM && settingsRow("Customer CRM", "Fan profiles, event attendance, and contact lists", onViewCRM)}
+            {toggleRow("Haptic feedback", "Feel a light tap on your phone when you press buttons and scan", haptics, (v) => {
+              setHapticsEnabled(v);
+              setHaptics(v);
+              if (v) hapticFeedback("medium");
+            })}
+            <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05]">
+              <div>
+                <p className="text-[14px] font-semibold text-white">Data Mode</p>
+                <p className="text-[12px] text-white/35 mt-0.5">{providerState.dataMode === "mock" ? "Local demo data" : "Supabase production"}</p>
+              </div>
+              <span className={`text-[12px] font-bold px-3 py-1 rounded-full ${providerState.dataMode === "mock" ? "bg-white/[0.07] text-white/50" : "bg-[#34D399]/15 text-[#34D399]"}`}>
+                {providerState.dataMode === "mock" ? "Demo" : "Live"}
+              </span>
+            </div>
+            {providerState.dataMode === "mock" && settingsRow("Reset Demo Data", "Restore events, fans, and orders to seed data", () => void onResetDemo(), false)}
+          </div>
+        </Reveal>
 
         <p className="text-[11px] text-white/20 text-center pt-4">FOURTH ROPE Ticket Platform · {new Date().getFullYear()}</p>
       </div>

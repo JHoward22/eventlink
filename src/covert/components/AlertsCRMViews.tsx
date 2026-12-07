@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { AudienceDefinition, AutomationRule, Campaign, Customer, Event, TicketRecord } from "../types";
-import { Button, Card, MobileHeader, MobileScreen, hapticFeedback } from "./MobileShell";
+import { Button, Card, MobileHeader, MobileScreen, RevealStack, hapticFeedback } from "./MobileShell";
 import { AudiencePicker } from "./AudiencePicker";
 import { AutomationSettingsView } from "./AutomationSettingsView";
 import { MessageComposer, type MessageChannel } from "./MessageComposer";
@@ -368,7 +368,7 @@ export function AlertsHubView({
             onDeleteAutomation={onDeleteAutomation}
           />
         ) : (
-          <div className="space-y-5">
+          <RevealStack key="blasts" className="space-y-5">
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-[12px] font-semibold text-[#8C92A0]">Start from</span>
@@ -501,7 +501,7 @@ export function AlertsHubView({
                 history.map(campaignRow)
               )}
             </section>
-          </div>
+          </RevealStack>
         )}
       </div>
     </MobileScreen>
@@ -748,7 +748,7 @@ export function CRMView({
       }
       bottomBar={bottomNav}
     >
-      <div className="space-y-4">
+      <RevealStack className="space-y-4">
         {/* Enterprise CRM Summary Bar */}
         <div className="grid grid-cols-3 divide-x divide-white/[0.07] bg-[#13151B] border border-white/[0.07] rounded-2xl">
           <div className="px-3 md:px-5 py-2.5 md:py-3.5">
@@ -1113,7 +1113,7 @@ export function CRMView({
           <Download size={16} />
           Export Filtered List ({filtered.length}) CSV
         </Button>
-      </div>
+      </RevealStack>
 
       <AnimatePresence>
         {/* Blast compose sheet */}

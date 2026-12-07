@@ -26,7 +26,7 @@ import {
 } from "./types";
 import { CustomerLayout } from "./components/CustomerViews";
 import type { ScanOutcome } from "./components/DoorViews";
-import { hapticFeedback } from "./components/MobileShell";
+import { hapticFeedback, installTapHaptics } from "./haptics";
 import { getTicketingService, type TicketingSnapshot } from "./services";
 import { requireSupabase } from "./integrations/supabase/client";
 import { StaffSignIn } from "./components/StaffAuthGate";
@@ -254,6 +254,9 @@ export default function App() {
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, []);
+
+  // A light tick on every tap on phones (Android vibration, iPhone system haptic).
+  useEffect(() => installTapHaptics(), []);
 
   // Door-only staff only ever see the scanner.
   useEffect(() => {
