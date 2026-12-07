@@ -1003,6 +1003,11 @@ export function SettingsView({
   onViewCRM?: () => void;
   bottomNav: React.ReactNode;
 }) {
+  const [subPage, setSubPage] = useState<"branding" | "notif-prefs" | "payout" | null>(null);
+  const [notifSales, setNotifSales] = useState(() => { try { return localStorage.getItem("notif-sales") !== "off"; } catch { return true; } });
+  const [notifScans, setNotifScans] = useState(() => { try { return localStorage.getItem("notif-scans") !== "off"; } catch { return true; } });
+  const [notifRefunds, setNotifRefunds] = useState(() => { try { return localStorage.getItem("notif-refunds") !== "off"; } catch { return true; } });
+
   const settingsRow = (label: string, desc: string, onClick: () => void, destructive = false) => (
     <button
       type="button"
@@ -1026,6 +1031,100 @@ export function SettingsView({
     </div>
   );
 
+  const toggleRow = (label: string, desc: string, value: boolean, onToggle: (v: boolean) => void) => (
+    <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05] last:border-b-0">
+      <div>
+        <p className="text-[14px] font-semibold text-white">{label}</p>
+        {desc && <p className="text-[12px] text-white/35 mt-0.5">{desc}</p>}
+      </div>
+      <button
+        type="button"
+        aria-label={`Toggle ${label}`}
+        onClick={() => onToggle(!value)}
+        className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${value ? "bg-[#34D399]" : "bg-[#2B3040]"}`}
+      >
+        <div className={`w-5 h-5 bg-[#F0F1F5] rounded-full transition-transform ${value ? "translate-x-5" : "translate-x-0"}`} />
+      </button>
+    </div>
+  );
+
+  if (subPage === "branding") {
+    return (
+      <MobileScreen
+        header={<MobileHeader title="Branding & Profile" onBack={() => setSubPage(null)} />}
+        bottomBar={bottomNav}
+      >
+        <div className="space-y-5 max-w-[600px]">
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-5 space-y-4">
+            <div>
+              <p className="text-[13px] font-semibold text-white/60 mb-1.5">Organization Name</p>
+              <div className="co-input py-2.5 text-[14px] text-white/50 select-none">FOURTH ROPE</div>
+            </div>
+            <div>
+              <p className="text-[13px] font-semibold text-white/60 mb-1.5">Logo</p>
+              <div className="h-20 rounded-xl border-2 border-dashed border-white/10 flex items-center justify-center text-[12px] text-white/30">
+                Logo upload — configure in Covert OS
+              </div>
+            </div>
+            <div>
+              <p className="text-[13px] font-semibold text-white/60 mb-1.5">Brand Color</p>
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-[#F5A524]" />
+                <span className="text-[13px] text-white/50">#F5A524 — Amber (default)</span>
+              </div>
+            </div>
+          </div>
+          <p className="text-[12px] text-white/25 text-center px-4">Full branding customization is managed in Covert OS. Changes sync automatically to this app.</p>
+        </div>
+      </MobileScreen>
+    );
+  }
+
+  if (subPage === "notif-prefs") {
+    const save = (key: string, val: boolean) => { try { localStorage.setItem(key, val ? "on" : "off"); } catch {} };
+    return (
+      <MobileScreen
+        header={<MobileHeader title="Notifications" onBack={() => setSubPage(null)} />}
+        bottomBar={bottomNav}
+      >
+        <div className="space-y-1 max-w-[600px]">
+          <p className="text-[13px] text-white/40 mb-3">Control which in-app alerts appear in your Activity feed.</p>
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+            {toggleRow("New sales", "Alert when a ticket order is placed", notifSales, (v) => { setNotifSales(v); save("notif-sales", v); })}
+            {toggleRow("Door scans", "Alert when a ticket is scanned at entry", notifScans, (v) => { setNotifScans(v); save("notif-scans", v); })}
+            {toggleRow("Refund requests", "Alert when a fan requests a cancellation", notifRefunds, (v) => { setNotifRefunds(v); save("notif-refunds", v); })}
+          </div>
+        </div>
+      </MobileScreen>
+    );
+  }
+
+  if (subPage === "payout") {
+    return (
+      <MobileScreen
+        header={<MobileHeader title="Payout Settings" onBack={() => setSubPage(null)} />}
+        bottomBar={bottomNav}
+      >
+        <div className="max-w-[600px] space-y-4">
+          <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-5 space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-xl bg-[#F5A524]/10 flex items-center justify-center">
+                <CircleDollarSign size={20} className="text-[#F5A524]" />
+              </div>
+              <div>
+                <p className="text-[15px] font-bold text-white">Connected Bank Account</p>
+                <p className="text-[12px] text-white/40">Payouts deposit 2–5 business days after event</p>
+              </div>
+            </div>
+            <div className="rounded-xl bg-[#0B0C10] border border-white/[0.06] p-4 text-[13px] text-white/50 leading-relaxed">
+              Bank account and payout schedule configuration is handled by our payments team. Contact <span className="text-[#F5A524]">support@covertops.com</span> to set up or update your payout details.
+            </div>
+          </div>
+        </div>
+      </MobileScreen>
+    );
+  }
+
   return (
     <MobileScreen
       header={<MobileHeader title="Settings" />}
@@ -1035,9 +1134,9 @@ export function SettingsView({
         {/* Account section */}
         {sectionHeader("Organization")}
         <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-          {settingsRow("Branding & Profile", "Organization name, logo, and colors", () => {})}
-          {settingsRow("Notifications", "Push alerts for sales and door scans", () => {})}
-          {settingsRow("Payout Settings", "Connected bank account and schedule", () => {})}
+          {settingsRow("Branding & Profile", "Organization name, logo, and colors", () => setSubPage("branding"))}
+          {settingsRow("Notifications", "Push alerts for sales and door scans", () => setSubPage("notif-prefs"))}
+          {settingsRow("Payout Settings", "Connected bank account and schedule", () => setSubPage("payout"))}
         </div>
 
         {sectionHeader("Scanner & Door Access")}
@@ -1067,8 +1166,6 @@ export function SettingsView({
         </div>
 
         <p className="text-[11px] text-white/20 text-center pt-4">FOURTH ROPE Ticket Platform · {new Date().getFullYear()}</p>
-
-
       </div>
     </MobileScreen>
   );

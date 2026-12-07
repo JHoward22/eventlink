@@ -117,6 +117,7 @@ export function PromoterLayout({
   customers,
   onAddCustomer,
   onUpdateCustomer,
+  onLoadMoreCustomers,
   onSendDirectMessage,
   tickets,
   campaigns,
@@ -165,6 +166,7 @@ export function PromoterLayout({
   customers: Customer[];
   onAddCustomer: (c: Customer) => void;
   onUpdateCustomer: (c: Customer) => void;
+  onLoadMoreCustomers: () => Promise<void>;
   onSendDirectMessage: (
     customerId: string,
     payload: { channel: "sms" | "email"; subject?: string; message: string },
@@ -754,6 +756,7 @@ export function PromoterLayout({
             setSubPage("customer-profile");
           }}
           onAddCustomer={onAddCustomer}
+          onLoadMore={onLoadMoreCustomers}
           onBulkAction={onBulkCustomers}
           onSendCampaign={onSendCampaign}
           showToast={showToast}
@@ -2113,6 +2116,12 @@ function EventManagementView({
   const [smsSending, setSmsSending] = useState(false);
 
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
+  const [guestList, setGuestList] = useState<Array<{ name: string; note: string }>>(() => {
+    try { return JSON.parse(localStorage.getItem(`guestlist-${event.id}`) ?? "[]"); } catch { return []; }
+  });
+  const [guestDrawerOpen, setGuestDrawerOpen] = useState(false);
+  const [guestName, setGuestName] = useState("");
+  const [guestNote, setGuestNote] = useState("");
   const [eventRoles, setEventRoles] = useState<Record<string, { canScan: boolean; isAdmin: boolean }>>(() =>
     Object.fromEntries(crew.map((m) => [m.id, { canScan: false, isAdmin: m.role?.toLowerCase().includes("admin") || false }]))
   );
@@ -2688,29 +2697,104 @@ function EventManagementView({
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-[15px] font-bold text-white">
-                    Private guestlist <span className="text-white/35">0</span>
+                    Private guestlist <span className="text-white/35">{guestList.length}</span>
                   </span>
                   <button
                     type="button"
+                    onClick={() => { setGuestName(""); setGuestNote(""); setGuestDrawerOpen(true); }}
                     className="flex items-center gap-1.5 min-h-[34px] px-3 rounded-full bg-white/[0.07] border border-white/10 text-[12px] font-semibold text-white"
                   >
                     <Plus size={13} /> Add guest
                   </button>
                 </div>
                 <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
-                  <table className="w-full text-left text-[13px]">
-                    <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
-                      <tr>
-                        <th className="px-4 py-2.5">Name</th>
-                        <th className="px-4 py-2.5">Additional guests</th>
-                      </tr>
-                    </thead>
-                  </table>
-                  <div className="py-8 text-center">
-                    <p className="text-[13px] text-white/35">No guests added.</p>
-                  </div>
+                  {guestList.length === 0 ? (
+                    <div className="py-8 text-center">
+                      <p className="text-[13px] text-white/35">No guests added.</p>
+                    </div>
+                  ) : (
+                    <table className="w-full text-left text-[13px]">
+                      <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
+                        <tr>
+                          <th className="px-4 py-2.5">Name</th>
+                          <th className="px-4 py-2.5">Note</th>
+                          <th className="px-4 py-2.5" />
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-white/[0.05]">
+                        {guestList.map((g, i) => (
+                          <tr key={i}>
+                            <td className="px-4 py-3 font-semibold text-white">{g.name}</td>
+                            <td className="px-4 py-3 text-white/40">{g.note || "—"}</td>
+                            <td className="px-4 py-3 text-right">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = guestList.filter((_, j) => j !== i);
+                                  setGuestList(next);
+                                  try { localStorage.setItem(`guestlist-${event.id}`, JSON.stringify(next)); } catch {}
+                                }}
+                                className="text-[11px] text-white/30 hover:text-[#F87171] transition-colors"
+                              >
+                                Remove
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  )}
                 </div>
               </div>
+
+              {/* Add guest drawer */}
+              {guestDrawerOpen && (
+                <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60" onClick={() => setGuestDrawerOpen(false)}>
+                  <div className="w-full max-w-[480px] bg-[#111] rounded-t-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[15px] font-bold text-white">Add to guestlist</span>
+                      <button type="button" onClick={() => setGuestDrawerOpen(false)} className="text-white/40 hover:text-white transition-colors">
+                        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M14 4L4 14M4 4l10 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+                      </button>
+                    </div>
+                    <div className="space-y-3">
+                      <div>
+                        <p className="text-[12px] font-semibold text-white/50 mb-1.5">Name *</p>
+                        <input
+                          className="co-input text-[14px]"
+                          placeholder="Guest name"
+                          value={guestName}
+                          onChange={(e) => setGuestName(e.target.value)}
+                          autoFocus
+                        />
+                      </div>
+                      <div>
+                        <p className="text-[12px] font-semibold text-white/50 mb-1.5">Note (optional)</p>
+                        <input
+                          className="co-input text-[14px]"
+                          placeholder="e.g. +1, VIP table 4"
+                          value={guestNote}
+                          onChange={(e) => setGuestNote(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!guestName.trim()}
+                      onClick={() => {
+                        if (!guestName.trim()) return;
+                        const next = [...guestList, { name: guestName.trim(), note: guestNote.trim() }];
+                        setGuestList(next);
+                        try { localStorage.setItem(`guestlist-${event.id}`, JSON.stringify(next)); } catch {}
+                        setGuestDrawerOpen(false);
+                      }}
+                      className="w-full py-3 rounded-xl bg-[#F5A524] text-black text-[14px] font-bold disabled:opacity-40 transition-opacity"
+                    >
+                      Add to list
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

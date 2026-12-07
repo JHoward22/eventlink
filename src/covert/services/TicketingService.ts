@@ -117,6 +117,7 @@ export interface TicketingService {
   }): Promise<{ snapshot: TicketingSnapshot; ticket: TicketRecord }>;
   addCustomer(customer: Customer): Promise<TicketingSnapshot>;
   updateCustomer(customer: Customer): Promise<TicketingSnapshot>;
+  loadMoreCustomers(): Promise<TicketingSnapshot>;
   messageCustomer(customerId: string, message: DirectMessageInput): Promise<TicketingSnapshot>;
   bulkCustomers(input: {
     customerIds: string[];

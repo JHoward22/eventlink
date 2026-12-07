@@ -613,11 +613,11 @@ export class SupabaseTicketingService implements TicketingService {
       }));
   }
 
-  async queryCustomers(search = ""): Promise<Customer[]> {
+  async queryCustomers(search = "", page = 0): Promise<Customer[]> {
     const response = await requireSupabase().rpc("ticketing_query_crm", {
       p_search: search,
       p_limit: 100,
-      p_offset: 0,
+      p_offset: page * 100,
     });
     if (response.error) throw response.error;
     return z.array(crmRowSchema).parse(response.data || []).map((row) => ({
@@ -1214,7 +1214,11 @@ export class SupabaseTicketingService implements TicketingService {
     };
     this.snapshot = {
       ...this.snapshot,
-      events: await this.queryEvents(),
+      events: this.snapshot.events.map((e) =>
+        e.id === input.eventId
+          ? { ...e, ticketsSold: e.ticketsSold + input.quantity }
+          : e,
+      ),
       orders: [order, ...this.snapshot.orders],
       tickets: [...tickets, ...this.snapshot.tickets],
     };
@@ -1555,10 +1559,17 @@ export class SupabaseTicketingService implements TicketingService {
       p_stage: stage,
       p_tags: customer.tags,
       p_notes: customer.staffNotes || "",
+      p_table_number: customer.tableNumber ?? null,
       p_preferences: {},
     });
     if (response.error) throw response.error;
     this.snapshot = { ...this.snapshot, customers: await this.queryCustomers() };
+    return this.snapshot;
+  }
+  async loadMoreCustomers(): Promise<TicketingSnapshot> {
+    const page = Math.floor(this.snapshot.customers.length / 100);
+    const nextPage = await this.queryCustomers("", page);
+    this.snapshot = { ...this.snapshot, customers: [...this.snapshot.customers, ...nextPage] };
     return this.snapshot;
   }
   async messageCustomer(customerId: string, input: DirectMessageInput): Promise<TicketingSnapshot> {

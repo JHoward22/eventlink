@@ -1199,10 +1199,28 @@ export function AlertsHubView({
   );
 }
 
+function LoadMoreButton({ onLoadMore }: { onLoadMore: () => Promise<void> }) {
+  const [loading, setLoading] = React.useState(false);
+  return (
+    <button
+      type="button"
+      disabled={loading}
+      onClick={async () => {
+        setLoading(true);
+        try { await onLoadMore(); } finally { setLoading(false); }
+      }}
+      className="w-full py-3 text-[13px] font-semibold text-[#F5A524] hover:text-[#F5A524]/80 transition-colors disabled:opacity-50"
+    >
+      {loading ? "Loading..." : "Load more contacts"}
+    </button>
+  );
+}
+
 export function CRMView({
   customers,
   onSelectCustomer,
   onAddCustomer,
+  onLoadMore,
   onBulkAction,
   onSendCampaign,
   showToast,
@@ -1211,6 +1229,7 @@ export function CRMView({
   customers: Customer[];
   onSelectCustomer: (c: Customer) => void;
   onAddCustomer: (c: Customer) => void;
+  onLoadMore?: () => Promise<void>;
   onBulkAction?: (payload: {
     customerIds: string[];
     action: "add-tag" | "set-stage";
@@ -1776,6 +1795,10 @@ export function CRMView({
             </div>
           )}
         </div>
+
+        {onLoadMore && customers.length % 100 === 0 && customers.length > 0 && (
+          <LoadMoreButton onLoadMore={onLoadMore} />
+        )}
 
         <Button variant="outline" className="w-full md:hidden" onClick={() => exportCSV(filtered)}>
           <Download size={16} />

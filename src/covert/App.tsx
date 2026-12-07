@@ -414,6 +414,10 @@ export default function App() {
     applyBootstrap(await service.updateCustomer(updated));
   };
 
+  const handleLoadMoreCustomers = async () => {
+    applyBootstrap(await service.loadMoreCustomers());
+  };
+
   const handleSendDirectMessage = async (
     customerId: string,
     payload: { channel: "sms" | "email"; subject?: string; message: string },
@@ -538,6 +542,7 @@ export default function App() {
               customers={customers}
               onAddCustomer={handleAddCustomer}
               onUpdateCustomer={handleUpdateCustomer}
+              onLoadMoreCustomers={handleLoadMoreCustomers}
               onBulkCustomers={handleBulkCustomers}
               onSendDirectMessage={handleSendDirectMessage}
               tickets={tickets}
