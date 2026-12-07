@@ -155,7 +155,7 @@ export function CustomerLayout({
     params.delete("checkout");
     params.delete("session_id");
     const query = params.toString();
-    window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
     if (outcome === "cancelled") {
       showToast("Checkout cancelled. You weren't charged.");
       return;

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from "react";
 import { Check, DoorOpen, ShieldCheck, UserX, Users } from "lucide-react";
 import type { TeamMember } from "../types";
 import { getTicketingService } from "../services";
-import { MobileHeader, MobileScreen, RevealStack } from "./MobileShell";
+import { MobileHeader, MobileScreen, RevealStack, StickySectionHeader } from "./MobileShell";
 
 type StaffLevel = "full" | "door" | "none";
 
@@ -137,7 +137,7 @@ export function TeamAccessView({
         {team && (
           <RevealStack className="space-y-5">
             <section className="space-y-2">
-              <p className="text-[13px] font-bold text-[#F5A524]">Managers</p>
+              <StickySectionHeader label="Managers" />
               <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
                 {managers.length === 0 && (
                   <p className="px-4 py-3 text-[12px] text-white/40">No managers yet.</p>
@@ -160,7 +160,7 @@ export function TeamAccessView({
             </section>
 
             <section className="space-y-2">
-              <p className="text-[13px] font-bold text-[#F5A524]">Staff</p>
+              <StickySectionHeader label="Staff" />
               {staff.length === 0 ? (
                 <div className="rounded-2xl border border-dashed border-white/10 bg-[#111] p-6 text-center">
                   <Users size={22} className="mx-auto text-white/25" />

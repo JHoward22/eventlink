@@ -279,7 +279,9 @@ export default function App() {
   }, [service]);
 
   const navigate = (path: string) => {
-    window.history.pushState({}, "", path);
+    // Count in-app steps so a Back button knows it can go back instead of leaving the app.
+    const depth = Number((window.history.state as { covertDepth?: number } | null)?.covertDepth ?? 0);
+    window.history.pushState({ covertDepth: depth + 1 }, "", path);
     window.dispatchEvent(new PopStateEvent("popstate"));
   };
 

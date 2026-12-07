@@ -21,7 +21,14 @@ import type {
   TicketRecord,
 } from "../types";
 import { getTicketingService } from "../services";
-import { Button, Card, MobileHeader, MobileScreen, RevealStack } from "./MobileShell";
+import {
+  Button,
+  Card,
+  MobileHeader,
+  MobileScreen,
+  RevealStack,
+  StickySectionHeader,
+} from "./MobileShell";
 import { RefundSheet, isRefundable } from "./RefundSheet";
 
 const money = (value: number, currency = "USD") =>
@@ -95,7 +102,11 @@ export function FinancesView({
     if (params.has("onboarding")) {
       params.delete("onboarding");
       const query = params.toString();
-      window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${query ? `?${query}` : ""}`,
+      );
     }
   }, [loadOverview]);
 
@@ -222,38 +233,40 @@ export function FinancesView({
         </Card>
 
         <section className="space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[13px] font-bold text-[#F5A524]">Earnings</p>
-            <div className="flex gap-2">
-              <select
-                aria-label="Period"
-                value={range}
-                onChange={(e) => setRange(e.target.value as typeof range)}
-                className="co-input min-h-9 py-1.5 text-[12px]"
-              >
-                {RANGES.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label="Event"
-                value={eventId}
-                onChange={(e) => setEventId(e.target.value)}
-                className="co-input min-h-9 max-w-[180px] py-1.5 text-[12px]"
-              >
-                <option value="">All events</option>
-                {events
-                  .filter((e) => !e.isTemplate)
-                  .map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.name}
+          <StickySectionHeader
+            label="Earnings"
+            right={
+              <div className="flex gap-2">
+                <select
+                  aria-label="Period"
+                  value={range}
+                  onChange={(e) => setRange(e.target.value as typeof range)}
+                  className="co-input min-h-9 py-1.5 text-[12px]"
+                >
+                  {RANGES.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
                     </option>
                   ))}
-              </select>
-            </div>
-          </div>
+                </select>
+                <select
+                  aria-label="Event"
+                  value={eventId}
+                  onChange={(e) => setEventId(e.target.value)}
+                  className="co-input min-h-9 max-w-[180px] py-1.5 text-[12px]"
+                >
+                  <option value="">All events</option>
+                  {events
+                    .filter((e) => !e.isTemplate)
+                    .map((e) => (
+                      <option key={e.id} value={e.id}>
+                        {e.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            }
+          />
           <div className="grid grid-cols-3 gap-2.5">
             {[
               { label: "Ticket sales", value: summary?.gross },
@@ -282,9 +295,9 @@ export function FinancesView({
         </section>
 
         <section className="space-y-3">
+          <StickySectionHeader label="Refunds" />
           <div>
-            <p className="text-[13px] font-bold text-[#F5A524]">Refunds</p>
-            <p className="mt-0.5 text-[12px] text-[#8C92A0]">
+            <p className="text-[12px] text-[#8C92A0]">
               Buyers get back what they paid, service fee included. Refunds come out of your
               balance.
             </p>
@@ -411,7 +424,7 @@ export function FinancesView({
         </section>
 
         <section className="space-y-3">
-          <p className="text-[13px] font-bold text-[#F5A524]">Payout history</p>
+          <StickySectionHeader label="Payout history" />
           {!overview || overview.payouts.length === 0 ? (
             <p className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-[12px] text-[#8C92A0]">
               No withdrawals yet.

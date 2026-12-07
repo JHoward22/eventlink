@@ -298,6 +298,21 @@ export function PromoterLayout({
     { id: "ops", label: "Settings", icon: Settings },
   ];
 
+  // Pages opened from Settings (or Home) get a Back button that returns to where you were.
+  const lastTabRef = useRef(activeTab);
+  const [previousTab, setPreviousTab] = useState<string | null>(null);
+  useEffect(() => {
+    if (lastTabRef.current !== activeTab) {
+      setPreviousTab(lastTabRef.current);
+      lastTabRef.current = activeTab;
+    }
+  }, [activeTab]);
+  const goBack = () => {
+    const depth = Number((window.history.state as { covertDepth?: number } | null)?.covertDepth ?? 0);
+    if (depth > 0) window.history.back();
+    else setActiveTab("ops");
+  };
+
   const navigatePrimary = (tabId: string) => {
     hapticFeedback("light");
     setSubPage(null);
@@ -741,6 +756,7 @@ export function PromoterLayout({
           onDeleteAutomation={onDeleteAutomation}
           showToast={showToast}
           bottomNav={bottomNav}
+          {...(previousTab === "ops" ? { onBack: goBack } : {})}
         />
       );
     }
@@ -763,7 +779,7 @@ export function PromoterLayout({
     if (activeTab === "finances") {
       if (!access.finance) {
         return (
-          <MobileScreen header={<MobileHeader title="Finances" />} bottomBar={bottomNav}>
+          <MobileScreen header={<MobileHeader title="Finances" onBack={goBack} />} bottomBar={bottomNav}>
             <p className="mx-auto max-w-[480px] py-16 text-center text-[14px] text-white/50">
               Ask a manager for full access to see balances, withdraw or refund.
             </p>
@@ -780,6 +796,7 @@ export function PromoterLayout({
           onResolveCancellation={onResolveCancellation}
           showToast={showToast}
           bottomNav={bottomNav}
+          onBack={goBack}
         />
       );
     }
@@ -788,14 +805,14 @@ export function PromoterLayout({
       return (
         <TeamAccessView
           bottomNav={bottomNav}
-          onBack={() => setActiveTab("ops")}
+          onBack={goBack}
           covertOsBaseUrl={covertOsBaseUrl}
         />
       );
     }
 
     if (activeTab === "platform" && access.platformAdmin) {
-      return <PlatformAdminView showToast={showToast} bottomNav={bottomNav} onBack={() => setActiveTab("ops")} />;
+      return <PlatformAdminView showToast={showToast} bottomNav={bottomNav} onBack={goBack} />;
     }
 
     if (activeTab === "reports") {
@@ -807,6 +824,7 @@ export function PromoterLayout({
           refunds={refunds}
           auditEvents={auditEvents}
           bottomNav={bottomNav}
+          onBack={goBack}
         />
       );
     }
@@ -825,6 +843,7 @@ export function PromoterLayout({
           onSendCampaign={onSendCampaign}
           showToast={showToast}
           bottomNav={bottomNav}
+          onBack={goBack}
         />
       );
     }

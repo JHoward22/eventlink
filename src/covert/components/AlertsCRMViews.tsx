@@ -24,7 +24,15 @@ import {
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import { AudienceDefinition, AutomationRule, Campaign, Customer, Event, TicketRecord } from "../types";
-import { Button, Card, MobileHeader, MobileScreen, RevealStack, hapticFeedback } from "./MobileShell";
+import {
+  Button,
+  Card,
+  MobileHeader,
+  MobileScreen,
+  RevealStack,
+  StickySectionHeader,
+  hapticFeedback,
+} from "./MobileShell";
 import { AudiencePicker } from "./AudiencePicker";
 import { AutomationSettingsView } from "./AutomationSettingsView";
 import { MessageComposer, type MessageChannel } from "./MessageComposer";
@@ -149,6 +157,16 @@ export function AlertsHubView({
   showToast: (m: string) => void;
   bottomNav?: React.ReactNode;
 }) {
+  // Section headings stick just under the Blasts / Automations bar, so measure its height.
+  const tabBarRef = useRef<HTMLDivElement>(null);
+  const [tabBarHeight, setTabBarHeight] = useState(0);
+  useEffect(() => {
+    const bar = tabBarRef.current;
+    if (!bar || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(() => setTabBarHeight(bar.offsetHeight));
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
   const [tab, setTab] = useState<"blasts" | "automations">(() =>
     typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "automations"
       ? "automations"
@@ -328,8 +346,15 @@ export function AlertsHubView({
       header={<MobileHeader title="Messages" subtitle="Blasts and automations" onBack={onBack} />}
       bottomBar={bottomNav}
     >
-      <div className="mx-auto max-w-[760px] space-y-5">
-        <div data-mobile-header-lock className="sticky top-0 z-10 -mx-4 bg-black px-4 pb-3 pt-2">
+      <div
+        className="mx-auto max-w-[760px] space-y-5"
+        style={{ "--sticky-offset": `${tabBarHeight}px` } as React.CSSProperties}
+      >
+        <div
+          ref={tabBarRef}
+          data-mobile-header-lock
+          className="sticky top-0 z-10 -mx-4 bg-black px-4 pb-3 pt-2"
+        >
           <div className="posh-segment" role="tablist">
             {[
               { id: "blasts", label: "Blasts" },
@@ -487,12 +512,12 @@ export function AlertsHubView({
 
             {scheduled.length > 0 && (
               <section className="space-y-2.5">
-                <p className="text-[13px] font-bold text-[#F5A524]">Scheduled & drafts</p>
+                <StickySectionHeader label="Scheduled & drafts" />
                 {scheduled.map(campaignRow)}
               </section>
             )}
             <section className="space-y-2.5">
-              <p className="text-[13px] font-bold text-[#F5A524]">Sent</p>
+              <StickySectionHeader label="Sent" />
               {history.length === 0 ? (
                 <p className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-[12px] text-[#8C92A0]">
                   Nothing sent yet.
@@ -534,6 +559,7 @@ export function CRMView({
   onSendCampaign,
   showToast,
   bottomNav,
+  onBack,
 }: {
   customers: Customer[];
   onSelectCustomer: (c: Customer) => void;
@@ -548,6 +574,7 @@ export function CRMView({
   onSendCampaign?: (c: Campaign) => void;
   showToast: (m: string) => void;
   bottomNav: React.ReactNode;
+  onBack?: (() => void) | undefined;
 }) {
   const [searchQuery, setSearchQuery] = useState("");
   const [segmentFilter, setSegmentFilter] = useState("All");
@@ -718,6 +745,7 @@ export function CRMView({
         <MobileHeader
           title="Customer CRM"
           subtitle={`${customers.length} owned contacts · Smart Lists`}
+          onBack={onBack}
           rightAction={
             <div className="flex items-center gap-1.5">
               <button

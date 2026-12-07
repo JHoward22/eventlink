@@ -125,7 +125,8 @@ export function StickySectionHeader({
   return (
     <div
       data-mobile-header-lock
-      className={`sticky top-0 z-20 -mx-3 flex min-h-11 items-center gap-3 border-b border-white/[0.07] bg-background px-3 py-2 sm:-mx-5 sm:px-5 md:static md:mx-0 md:min-h-9 md:border-b-0 md:bg-transparent md:px-0 md:py-0 ${className}`}
+      style={{ top: "var(--sticky-offset, 0px)" }}
+      className={`sticky z-20 -mx-3 flex min-h-11 items-center gap-3 border-b border-white/[0.07] bg-background px-3 py-2 sm:-mx-5 sm:px-5 md:static md:mx-0 md:min-h-9 md:border-b-0 md:bg-transparent md:px-0 md:py-0 ${className}`}
     >
       <span className="text-[13px] font-bold text-[#F5A524]">{label}</span>
       <div className="h-px flex-1 bg-[#F5A524]/20" />

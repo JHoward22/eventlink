@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { BellRing, Check, Clock3, Edit3, Lock, Plus, Trash2, WandSparkles, X } from "lucide-react";
 import type { AutomationRule, AutomationTrigger, Event } from "../types";
-import { Button, MobileHeader, MobileScreen, Reveal, RevealStack } from "./MobileShell";
+import {
+  Button,
+  MobileHeader,
+  MobileScreen,
+  Reveal,
+  RevealStack,
+  StickySectionHeader,
+} from "./MobileShell";
 import { MessageComposer } from "./MessageComposer";
 
 type Draft = {
@@ -597,9 +604,9 @@ export function AutomationSettingsView({
       )}
 
       <section className="space-y-3">
+        <StickySectionHeader label="Recommended" />
         <div>
-          <p className="text-[13px] font-bold text-[#F5A524]">Recommended</p>
-          <p className="mt-0.5 text-[12px] text-white/40">
+          <p className="text-[12px] text-white/40">
             Switch on what you want. Edit the wording any time.
           </p>
         </div>
@@ -651,9 +658,9 @@ export function AutomationSettingsView({
       </section>
 
       <section className="space-y-3">
+        <StickySectionHeader label="Always sent" />
         <div>
-          <p className="text-[13px] font-bold text-[#F5A524]">Always sent</p>
-          <p className="mt-0.5 text-[12px] text-white/40">
+          <p className="text-[12px] text-white/40">
             Buyers always get these, so they can't be switched off. You can reword them.
           </p>
         </div>
@@ -690,14 +697,10 @@ export function AutomationSettingsView({
       </section>
 
       <section className="space-y-3">
-        <div className="flex items-end justify-between gap-3">
-          <div>
-            <p className="text-[13px] font-bold text-[#F5A524]">Custom</p>
-            <p className="mt-0.5 text-[12px] text-white/40">
-              Your own rules for anything the list above doesn't cover.
-            </p>
-          </div>
-        </div>
+        <StickySectionHeader label="Custom" />
+        <p className="text-[12px] text-white/40">
+          Your own rules for anything the list above doesn't cover.
+        </p>
         {customRules.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-white/10 bg-[#111] p-6 text-center">
             <BellRing size={22} className="mx-auto text-white/25" />

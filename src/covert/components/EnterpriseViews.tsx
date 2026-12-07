@@ -403,6 +403,7 @@ export function ReportsView({
   refunds: refundRecords = [],
   auditEvents,
   bottomNav,
+  onBack,
 }: {
   events: Event[];
   orders: Order[];
@@ -410,6 +411,7 @@ export function ReportsView({
   refunds?: RefundRecord[];
   auditEvents: AuditEvent[];
   bottomNav: React.ReactNode;
+  onBack?: (() => void) | undefined;
 }) {
   const [eventFilter, setEventFilter] = useState("all");
   const [range, setRange] = useState<(typeof REPORT_RANGES)[number]["id"]>("all");
@@ -696,6 +698,7 @@ export function ReportsView({
         <MobileHeader
           title="Reports"
           subtitle="Sales, attendance, channels, and operational activity"
+          onBack={onBack}
           rightAction={
             <Button
               variant="primary"
@@ -710,6 +713,8 @@ export function ReportsView({
       bottomBar={bottomNav}
     >
       <RevealStack className="space-y-5">
+        <section className="space-y-2.5">
+          <StickySectionHeader label="Filters" />
         <div className="space-y-2">
           <p className="text-[13px] text-muted-foreground">The report and every export use these filters.</p>
           <div className="grid gap-2 sm:grid-cols-3">
@@ -760,7 +765,10 @@ export function ReportsView({
             </div>
           )}
         </div>
+        </section>
 
+        <section className="space-y-2.5">
+          <StickySectionHeader label="Overview" />
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-8">
           <Metric label="Gross sales" value={money(gross)} icon={CircleDollarSign} />
           <Metric label="Refunded" value={money(refunds)} icon={RefreshCcw} />
@@ -775,7 +783,10 @@ export function ReportsView({
             icon={Users}
           />
         </div>
+        </section>
 
+        <section className="space-y-2.5">
+          <StickySectionHeader label="Events" />
         <Card className="overflow-hidden !p-0">
           <div className="border-b border-white/[0.07] px-5 py-4">
             <h2 className="text-[17px] font-bold">Event performance</h2>
@@ -827,7 +838,10 @@ export function ReportsView({
             </table>
           </div>
         </Card>
+        </section>
 
+        <section className="space-y-2.5">
+          <StickySectionHeader label="Refunds" />
         <Card className="overflow-hidden !p-0">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-4">
             <div>
@@ -884,7 +898,10 @@ export function ReportsView({
             </div>
           )}
         </Card>
+        </section>
 
+        <section className="space-y-2.5">
+          <StickySectionHeader label="Channels & activity" />
         <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
           <Card>
             <h2 className="mb-4 text-[17px] font-bold">Sales channels</h2>
@@ -930,6 +947,7 @@ export function ReportsView({
             </div>
           </Card>
         </div>
+        </section>
       </RevealStack>
       {exportOpen && (
         <ReportExportSheet

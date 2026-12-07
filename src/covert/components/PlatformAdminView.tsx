@@ -3,7 +3,14 @@ import { AlertTriangle, ArrowDownToLine, RefreshCcw, ShieldCheck, X } from "luci
 import type { PlatformFeeSettings, PlatformOverview } from "../types";
 import { getTicketingService } from "../services";
 import { serviceFeeFor } from "../fees";
-import { Button, Card, MobileHeader, MobileScreen, RevealStack } from "./MobileShell";
+import {
+  Button,
+  Card,
+  MobileHeader,
+  MobileScreen,
+  RevealStack,
+  StickySectionHeader,
+} from "./MobileShell";
 
 const money = (value: number, currency = "USD") =>
   new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
@@ -319,21 +326,23 @@ export function PlatformAdminView({
             )}
 
             <section className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <p className="text-[13px] font-bold text-[#F5A524]">Fees earned</p>
-                <select
-                  aria-label="Period"
-                  value={range}
-                  onChange={(e) => setRange(e.target.value as typeof range)}
-                  className="co-input min-h-9 py-1.5 text-[12px]"
-                >
-                  {RANGES.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              <StickySectionHeader
+                label="Fees earned"
+                right={
+                  <select
+                    aria-label="Period"
+                    value={range}
+                    onChange={(e) => setRange(e.target.value as typeof range)}
+                    className="co-input min-h-9 py-1.5 text-[12px]"
+                  >
+                    {RANGES.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}
+                      </option>
+                    ))}
+                  </select>
+                }
+              />
               <div className="grid grid-cols-3 gap-2.5">
                 {[
                   { label: "Collected", value: data.fees.fees },
@@ -374,7 +383,7 @@ export function PlatformAdminView({
             </section>
 
             <section className="space-y-3">
-              <p className="text-[13px] font-bold text-[#F5A524]">Organizations</p>
+              <StickySectionHeader label="Organizations" />
               <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
                 {data.organizations.map((org) => (
                   <OrgRow
@@ -421,7 +430,7 @@ export function PlatformAdminView({
 
             {data.payouts.length > 0 && (
               <section className="space-y-3">
-                <p className="text-[13px] font-bold text-[#F5A524]">Your withdrawals</p>
+                <StickySectionHeader label="Your withdrawals" />
                 <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
                   {data.payouts.map((p) => (
                     <div
