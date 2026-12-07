@@ -75,7 +75,7 @@ import {
   hapticFeedback,
 } from "./MobileShell";
 import { AlertsHubView, CRMView, CustomerProfileView } from "./AlertsCRMViews";
-import { InboxView, OrdersView, ReportsView, SettingsView } from "./EnterpriseViews";
+import { OrdersView, ReportsView, SettingsView } from "./EnterpriseViews";
 
 const compactMoney = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -118,7 +118,6 @@ export function PromoterLayout({
   onAddCustomer,
   onUpdateCustomer,
   onLoadMoreCustomers,
-  onSendDirectMessage,
   tickets,
   campaigns,
   onSendCampaign,
@@ -138,8 +137,6 @@ export function PromoterLayout({
   onRemoveCrew,
   notifications,
   onMarkNotificationsRead,
-  messages,
-  conversations,
   auditEvents,
   providerState,
   operationalStatus,
@@ -167,10 +164,6 @@ export function PromoterLayout({
   onAddCustomer: (c: Customer) => void;
   onUpdateCustomer: (c: Customer) => void;
   onLoadMoreCustomers: () => Promise<void>;
-  onSendDirectMessage: (
-    customerId: string,
-    payload: { channel: "sms" | "email"; subject?: string; message: string },
-  ) => Promise<void>;
   tickets: TicketRecord[];
   campaigns: Campaign[];
   onSendCampaign: (c: Campaign) => void;
@@ -214,11 +207,26 @@ export function PromoterLayout({
   const [eventFilter, setEventFilter] = useState<"Upcoming" | "Past">("Upcoming");
   const [eventQuery, setEventQuery] = useState("");
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
-  const [overviewRange, setOverviewRange] = useState<"7d" | "30d" | "all">("30d");
+  const [overviewRange, setOverviewRange] = useState<"1d" | "7d" | "30d" | "all">("30d");
 
   const liveEvents = events.filter((e) => !e.isTemplate);
   const overviewChartData = useMemo(() => {
     const now = Date.now();
+    if (overviewRange === "1d") {
+      return Array.from({ length: 30 }, (_, i) => {
+        const dayStart = now - (29 - i) * 86400000;
+        const dayEnd = dayStart + 86400000;
+        const dayOrders = orders.filter((o) => {
+          const t = new Date(o.createdAt).getTime();
+          return t >= dayStart && t < dayEnd;
+        });
+        return {
+          name: new Date(dayStart).toLocaleDateString("en-US", { month: "numeric", day: "numeric" }),
+          revenue: dayOrders.reduce((s, o) => s + o.total, 0),
+          tickets: dayOrders.length,
+        };
+      });
+    }
     if (overviewRange === "7d") {
       return Array.from({ length: 7 }, (_, i) => {
         const dayStart = now - (6 - i) * 86400000;
@@ -250,7 +258,7 @@ export function PromoterLayout({
       });
     }
     return liveEvents.slice(0, 6).map((ev) => ({
-      name: ev.name.length > 10 ? ev.name.slice(0, 10) + "â€¦" : ev.name,
+      name: ev.name.length > 10 ? ev.name.slice(0, 10) + "…" : ev.name,
       revenue: ev.revenue || 0,
       tickets: ev.ticketsSold || 0,
     }));
@@ -724,17 +732,6 @@ export function PromoterLayout({
       );
     }
 
-    if (activeTab === "inbox") {
-      return (
-        <InboxView
-          customers={customers}
-          onSend={onSendDirectMessage}
-          bottomNav={bottomNav}
-          showToast={showToast}
-        />
-      );
-    }
-
     if (activeTab === "reports") {
       return (
         <ReportsView
@@ -863,7 +860,7 @@ export function PromoterLayout({
                         </span>
                       </div>
                       <p className="text-[12px] text-white/65">
-                        {date.label}{ev.venue ? ` Â· ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
+                        {date.label}{ev.venue ? ` · ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
                       </p>
                       <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
                         <div>
@@ -880,7 +877,7 @@ export function PromoterLayout({
                           onClick={(e) => { e.stopPropagation(); setViewingEventId(ev.id); setSubPage("event-stats"); }}
                           className="text-[13px] font-semibold text-[#F5A524]"
                         >
-                          Manage â€º
+                          Manage ›
                         </button>
                       </div>
                     </div>
@@ -923,14 +920,6 @@ export function PromoterLayout({
               </p>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <button
-                type="button"
-                aria-label="Inbox"
-                onClick={() => setActiveTab("inbox")}
-                className="relative flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-white/50 hover:text-white/80 transition-colors"
-              >
-                <MessageSquare size={17} />
-              </button>
               <button
                 type="button"
                 aria-label="Notifications"
@@ -979,7 +968,7 @@ export function PromoterLayout({
                       </span>
                     </div>
                     <p className="text-[12px] text-white/65">
-                      {date.label}{nextEvent.venue ? ` Â· ${nextEvent.venue}` : ""}{nextEvent.city ? `, ${nextEvent.city}` : ""}
+                      {date.label}{nextEvent.venue ? ` · ${nextEvent.venue}` : ""}{nextEvent.city ? `, ${nextEvent.city}` : ""}
                     </p>
                     <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
                       <div>
@@ -1000,7 +989,7 @@ export function PromoterLayout({
                         onClick={(e) => { e.stopPropagation(); setViewingEventId(nextEvent.id); setSubPage("event-stats"); }}
                         className="text-[13px] font-semibold text-[#F5A524]"
                       >
-                        Manage â€º
+                        Manage ›
                       </button>
                     </div>
                   </div>
@@ -1048,18 +1037,16 @@ export function PromoterLayout({
               <div className="flex items-center gap-3 mt-2 mb-1">
                 <span className="text-[13px] font-bold text-[#F5A524]">Overview</span>
                 <div className="flex-1 h-px bg-[#F5A524]/20" />
-              </div>
-              <div className="posh-segment">
-                {(["7d", "30d", "all"] as const).map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    className={overviewRange === r ? "is-active" : ""}
-                    onClick={() => setOverviewRange(r)}
-                  >
-                    {r === "7d" ? "7 Days" : r === "30d" ? "30 Days" : "All Time"}
-                  </button>
-                ))}
+                <select
+                  value={overviewRange}
+                  onChange={(e) => setOverviewRange(e.target.value as typeof overviewRange)}
+                  className="bg-[#111] border border-white/10 text-[12px] text-white/70 rounded-lg px-2.5 py-1 outline-none cursor-pointer"
+                >
+                  <option value="1d">Day by day (30d)</option>
+                  <option value="7d">Last 7 days</option>
+                  <option value="30d">Last 30 days</option>
+                  <option value="all">All time</option>
+                </select>
               </div>
               <div className="grid grid-cols-3 gap-2.5">
                 <motion.div
@@ -1104,7 +1091,7 @@ export function PromoterLayout({
               </div>
               <div className="rounded-2xl bg-[#111111] border border-white/[0.07] p-4">
                 <p className="text-[12px] font-semibold text-white/50 mb-3">Revenue Trend</p>
-                <ResponsiveContainer width="100%" height={160}>
+                <ResponsiveContainer width="100%" height={200}>
                   <AreaChart data={overviewChartData}>
                     <defs>
                       <linearGradient id="ovRev" x1="0" y1="0" x2="0" y2="1">
@@ -1125,7 +1112,7 @@ export function PromoterLayout({
               </div>
               <div className="rounded-2xl bg-[#111111] border border-white/[0.07] p-4">
                 <p className="text-[12px] font-semibold text-white/50 mb-3">Tickets Sold</p>
-                <ResponsiveContainer width="100%" height={160}>
+                <ResponsiveContainer width="100%" height={200}>
                   <AreaChart data={overviewChartData}>
                     <defs>
                       <linearGradient id="ovTix" x1="0" y1="0" x2="0" y2="1">
@@ -1410,7 +1397,7 @@ function CreateEventFlow({
                     <div className="flex-1 min-w-0">
                       <p className="font-bold text-[14px] text-white truncate">{t.name}</p>
                       <p className="text-[12px] text-white/40 truncate">
-                        {t.category} Â· {t.tiers.length} tier{t.tiers.length !== 1 ? "s" : ""}
+                        {t.category} · {t.tiers.length} tier{t.tiers.length !== 1 ? "s" : ""}
                       </p>
                     </div>
                     <ChevronRight size={16} className="text-white/30 shrink-0" />
@@ -2001,13 +1988,13 @@ function CreateEventFlow({
               <div className="flex justify-between">
                 <span className="text-[#8C92A0]">Venue</span>
                 <span className="font-semibold">
-                  {formData.venue} Â· {formData.city}
+                  {formData.venue} · {formData.city}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-[#8C92A0]">Date & Doors</span>
                 <span className="font-semibold tabular-nums">
-                  {formData.date} Â· {formData.time}
+                  {formData.date} · {formData.time}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -2052,7 +2039,7 @@ function CreateEventFlow({
   );
 }
 
-// --- Event Management â€" 8-tab Posh-identical layout ---
+// --- Event Management — 8-tab Posh-identical layout ---
 
 function EventManagementView({
   event,
@@ -2144,12 +2131,20 @@ function EventManagementView({
   const capPct = totalCapacity > 0 ? Math.round((event.ticketsSold / totalCapacity) * 100) : 0;
   const convPct = event.ticketsSold > 0 ? Math.round((event.checkedIn / event.ticketsSold) * 100) : 0;
 
-  const chartData = [
-    { name: "Wk 1", sales: Math.round(event.revenue * 0.14) },
-    { name: "Wk 2", sales: Math.round(event.revenue * 0.21) },
-    { name: "Wk 3", sales: Math.round(event.revenue * 0.28) },
-    { name: "Wk 4", sales: Math.round(event.revenue * 0.37) },
-  ];
+  const eventOrders = orders.filter((o) => o.eventId === event.id);
+  const chartData = (() => {
+    if (eventOrders.length === 0) return [];
+    const weekMap = new Map<string, { sales: number; tickets: number }>();
+    eventOrders.forEach((o) => {
+      const d = new Date(o.createdAt);
+      const ws = new Date(d);
+      ws.setDate(d.getDate() - d.getDay());
+      const key = ws.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const prev = weekMap.get(key) ?? { sales: 0, tickets: 0 };
+      weekMap.set(key, { sales: prev.sales + o.total, tickets: prev.tickets + (o.quantity ?? 1) });
+    });
+    return [...weekMap.entries()].slice(-8).map(([name, v]) => ({ name, ...v }));
+  })();
 
   const recentOrders = [...orders]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
@@ -2280,7 +2275,7 @@ function EventManagementView({
               <h2 className="font-display-title text-2xl font-extrabold text-white leading-tight">{event.name}</h2>
               {(event.date || event.venue) && (
                 <p className="text-[12px] text-white/50 mt-0.5">
-                  {event.date}{event.venue ? ` Â· ${event.venue}` : ""}
+                  {event.date}{event.venue ? ` · ${event.venue}` : ""}
                 </p>
               )}
             </div>
@@ -2333,23 +2328,29 @@ function EventManagementView({
                   <span className="text-[12px] font-semibold text-white/50">Revenue Pace</span>
                   <BarChart3 size={15} className="text-[#F5A524]" />
                 </div>
-                <div className="h-44">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartData}>
-                      <defs>
-                        <linearGradient id="coGoldOv" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#F5A524" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#1E1E1E" vertical={false} />
-                      <XAxis dataKey="name" stroke="#555" fontSize={11} tickLine={false} axisLine={false} />
-                      <YAxis hide />
-                      <Tooltip contentStyle={{ backgroundColor: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, fontSize: 12 }} />
-                      <Area type="monotone" dataKey="sales" stroke="#F5A524" strokeWidth={2.5} fillOpacity={1} fill="url(#coGoldOv)" />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
+                {chartData.length === 0 ? (
+                  <div className="h-44 flex items-center justify-center">
+                    <p className="text-[13px] text-white/30">No sales data yet</p>
+                  </div>
+                ) : (
+                  <div className="h-44">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={chartData}>
+                        <defs>
+                          <linearGradient id="coGoldOv" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#F5A524" stopOpacity={0.3} />
+                            <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <CartesianGrid strokeDasharray="3 3" stroke="#1E1E1E" vertical={false} />
+                        <XAxis dataKey="name" stroke="#555" fontSize={11} tickLine={false} axisLine={false} />
+                        <YAxis hide />
+                        <Tooltip contentStyle={{ backgroundColor: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, fontSize: 12 }} />
+                        <Area type="monotone" dataKey="sales" stroke="#F5A524" strokeWidth={2.5} fillOpacity={1} fill="url(#coGoldOv)" />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
               </Card>
 
               {recentOrders.length > 0 && (
@@ -2411,22 +2412,6 @@ function EventManagementView({
                 ))}
               </div>
 
-              {/* Key metrics */}
-              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
-                {[
-                  { label: "Tickets sold (net)", value: event.ticketsSold },
-                  { label: "Avg tickets per order", value: orders.length > 0 ? (event.ticketsSold / orders.length).toFixed(1) : "0" },
-                  { label: "Avg tickets sold per day", value: "—" },
-                  { label: "Total orders from marketplace", value: 0 },
-                  { label: "Tickets sold from marketplace", value: 0 },
-                ].map(({ label, value }) => (
-                  <div key={label} className="flex items-center justify-between py-2.5 border-t border-white/[0.05] first:border-t-0">
-                    <span className="text-[13px] text-white/60">{label}</span>
-                    <span className="text-[13px] font-semibold text-white tabular-nums">{String(value)}</span>
-                  </div>
-                ))}
-              </div>
-
               {/* Gross tickets sold chart */}
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
                 <div className="flex items-center justify-between mb-3">
@@ -2434,20 +2419,28 @@ function EventManagementView({
                     Gross tickets sold <span className="text-white/35 ml-1">{event.ticketsSold}</span>
                   </p>
                 </div>
-                <div className="h-32">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <AreaChart data={chartData} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
-                      <defs>
-                        <linearGradient id="coGoldArea" x1="0" y1="0" x2="0" y2="1">
-                          <stop offset="5%" stopColor="#F5A524" stopOpacity={0.3} />
-                          <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
-                        </linearGradient>
-                      </defs>
-                      <Area type="monotone" dataKey="sales" stroke="#F5A524" strokeWidth={2} fillOpacity={1} fill="url(#coGoldArea)" dot={{ fill: "#F5A524", r: 3 }} />
-                    </AreaChart>
-                  </ResponsiveContainer>
-                </div>
-                <p className="text-[11px] text-white/25 mt-2">Last updated just now.</p>
+                {chartData.length === 0 ? (
+                  <div className="h-32 flex items-center justify-center">
+                    <p className="text-[13px] text-white/30">No sales data yet</p>
+                  </div>
+                ) : (
+                  <div className="h-32">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <AreaChart data={chartData} margin={{ top: 4, right: 0, left: 0, bottom: 0 }}>
+                        <defs>
+                          <linearGradient id="coGoldArea" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="5%" stopColor="#F5A524" stopOpacity={0.3} />
+                            <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
+                          </linearGradient>
+                        </defs>
+                        <XAxis dataKey="name" stroke="#555" fontSize={10} tickLine={false} axisLine={false} />
+                        <YAxis hide />
+                        <Tooltip contentStyle={{ backgroundColor: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, fontSize: 12 }} />
+                        <Area type="monotone" dataKey="tickets" stroke="#F5A524" strokeWidth={2} fillOpacity={1} fill="url(#coGoldArea)" dot={{ fill: "#F5A524", r: 3 }} />
+                      </AreaChart>
+                    </ResponsiveContainer>
+                  </div>
+                )}
               </div>
 
               {/* Tier revenue breakdown pie chart */}
@@ -2580,7 +2573,7 @@ function EventManagementView({
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="text-[13px] font-semibold text-white truncate">{tk.customerName}</p>
-                        <p className="text-[11px] text-white/35">{tk.tierName} Â· #{tk.admissionNumber ?? i + 1}</p>
+                        <p className="text-[11px] text-white/35">{tk.tierName} · #{tk.admissionNumber ?? i + 1}</p>
                       </div>
                       <span className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ${
                         tk.checkedIn ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-white/[0.06] text-white/40"
@@ -2833,7 +2826,7 @@ function EventManagementView({
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3 opacity-50">
                 <div>
                   <p className="text-[14px] font-bold text-white">Tracking Links</p>
-                  <p className="text-[12px] text-white/40 mt-0.5">UTM & attribution â€" Coming soon</p>
+                  <p className="text-[12px] text-white/40 mt-0.5">UTM & attribution — Coming soon</p>
                 </div>
                 <span className="text-[12px] text-white/35 font-semibold">Soon</span>
               </div>
@@ -2848,7 +2841,7 @@ function EventManagementView({
                           <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${c.status === "sent" ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-[#F5A524]/12 text-[#F5A524]"}`}>{c.status}</span>
                         </div>
                         <p className="text-[11px] text-white/35 mt-1 line-clamp-1">{c.message}</p>
-                        <p className="text-[11px] text-white/25 mt-0.5">{c.recipientCount} recipients Â· {c.channel.toUpperCase()}</p>
+                        <p className="text-[11px] text-white/25 mt-0.5">{c.recipientCount} recipients · {c.channel.toUpperCase()}</p>
                       </div>
                     ))}
                   </div>
@@ -2882,7 +2875,7 @@ function EventManagementView({
                           </div>
                           <div className="min-w-0 flex-1">
                             <p className="text-[14px] font-bold text-white truncate">{member.name}</p>
-                            <p className="text-[11px] text-white/40">{member.role}{member.phone ? ` Â· ${member.phone}` : ""}</p>
+                            <p className="text-[11px] text-white/40">{member.role}{member.phone ? ` · ${member.phone}` : ""}</p>
                           </div>
                         </div>
                         <div className="border-t border-white/[0.05]">
@@ -2953,6 +2946,19 @@ function EventManagementView({
                 <Copy size={16} className="text-white/35 shrink-0" />
               </button>
 
+              <a
+                href={event.publicSlug ? `/?slug=${event.publicSlug}` : `/?event=${event.id}`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4"
+              >
+                <div>
+                  <p className="text-[14px] font-semibold text-white">View Event Page</p>
+                  <p className="text-[12px] text-white/35 mt-0.5">Preview the fan-facing ticket store</p>
+                </div>
+                <ExternalLink size={15} className="text-white/25 shrink-0" />
+              </a>
+
               <button type="button" onClick={onEditEvent} className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4">
                 <p className="text-[14px] font-semibold text-white">Edit Event Details</p>
                 <ChevronRight size={16} className="text-white/35" />
@@ -3003,27 +3009,15 @@ function EventManagementView({
                 <div className="space-y-4">
                   <div>
                     <p className="text-[12px] font-semibold text-white/40 mb-2">Audience</p>
-                    <div className="grid grid-cols-3 gap-2">
-                      {([
-                        { id: "all" as const, label: "All Attendees", count: tickets.length },
-                        { id: "vip" as const, label: "VIP Only", count: tickets.filter((t) => t.tierName.toLowerCase().includes("vip")).length },
-                        { id: "not-scanned" as const, label: "Not Scanned", count: tickets.filter((t) => !t.checkedIn).length },
-                      ]).map((seg) => (
-                        <button
-                          key={seg.id}
-                          type="button"
-                          onClick={() => setSmsAudience(seg.id)}
-                          className={`flex flex-col items-center gap-1 p-3 rounded-xl border text-center transition-colors ${
-                            smsAudience === seg.id
-                              ? "border-[#F5A524] bg-[#F5A524]/[0.08] text-[#F5A524]"
-                              : "border-white/[0.07] bg-white/[0.03] text-white/50"
-                          }`}
-                        >
-                          <span className="text-[16px] font-bold tabular-nums">{seg.count}</span>
-                          <span className="text-[10px] font-semibold leading-tight">{seg.label}</span>
-                        </button>
-                      ))}
-                    </div>
+                    <select
+                      value={smsAudience}
+                      onChange={(e) => setSmsAudience(e.target.value as typeof smsAudience)}
+                      className="co-input text-[14px]"
+                    >
+                      <option value="all">All Attendees ({tickets.length})</option>
+                      <option value="vip">VIP Only ({tickets.filter((t) => t.tierName.toLowerCase().includes("vip")).length})</option>
+                      <option value="not-scanned">Not Scanned ({tickets.filter((t) => !t.checkedIn).length})</option>
+                    </select>
                   </div>
                   <div>
                     <div className="flex items-center justify-between mb-2">
@@ -3035,7 +3029,7 @@ function EventManagementView({
                   <div className="flex gap-2 pb-2">
                     <button type="button" onClick={() => setSmsDrawerOpen(false)} className="flex-1 min-h-[48px] rounded-full bg-white/[0.07] border border-white/10 text-[14px] font-semibold text-white">Cancel</button>
                     <button type="button" disabled={!smsMessage.trim() || audienceCount === 0 || smsSending} onClick={handleSendSms} className="flex-1 min-h-[48px] rounded-full bg-[#F5A524] text-black text-[14px] font-bold disabled:opacity-40">
-                      {smsSending ? "Sendingâ€¦" : `Send to ${audienceCount}`}
+                      {smsSending ? "Sending…" : `Send to ${audienceCount}`}
                     </button>
                   </div>
                 </div>
@@ -3099,7 +3093,7 @@ function PayoutsView({
   return (
     <MobileScreen
       header={
-        <MobileHeader title="Payouts" subtitle="Stripe Connect Â· Covert Ops" onBack={onBack} />
+        <MobileHeader title="Payouts" subtitle="Stripe Connect · Covert Ops" onBack={onBack} />
       }
     >
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -3144,7 +3138,7 @@ function PayoutsView({
                     ${p.amount.toLocaleString()}
                   </p>
                   <p className="text-[12px] text-[#8C92A0]">
-                    {p.date} Â· {p.method}
+                    {p.date} · {p.method}
                   </p>
                 </div>
                 <span
@@ -3257,7 +3251,7 @@ function TeamManagementView({
                 <div className="min-w-0">
                   <p className="font-bold text-[15px] truncate">{member.name}</p>
                   <p className="text-[12px] text-[#8C92A0] truncate">
-                    {member.role} Â· {member.phone}
+                    {member.role} · {member.phone}
                   </p>
                 </div>
               </div>

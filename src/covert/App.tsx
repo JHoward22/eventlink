@@ -1,5 +1,5 @@
 // @ts-nocheck -- ported prototype code; strict types pending
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -191,6 +191,10 @@ export default function App() {
       });
   }, [service, requiresStaffAuth, authReady, authUser]);
 
+  // Stable key — only changes when the actual set of event IDs changes, preventing
+  // the subscription from tearing down and re-registering on every applyBootstrap call.
+  const eventIdsKey = useMemo(() => events.map((e) => e.id).join("|"), [events]);
+
   useEffect(() => {
     if (service.mode !== "supabase" || !authUser || role === "customer" || events.length === 0)
       return;
@@ -215,7 +219,7 @@ export default function App() {
       if (refreshTimer) window.clearTimeout(refreshTimer);
       unsubscribe();
     };
-  }, [service, authUser, role, events.map((event) => event.id).join("|")]);
+  }, [service, authUser, role, eventIdsKey]);
 
   useEffect(() => {
     const handlePopState = () => {
@@ -418,13 +422,6 @@ export default function App() {
     applyBootstrap(await service.loadMoreCustomers());
   };
 
-  const handleSendDirectMessage = async (
-    customerId: string,
-    payload: { channel: "sms" | "email"; subject?: string; message: string },
-  ) => {
-    applyBootstrap(await service.messageCustomer(customerId, payload));
-  };
-
   const handleUpdateSecurityConfig = async (cfg: Partial<SecurityConfig>) => {
     applyBootstrap(await service.updateSecurityConfig(cfg));
   };
@@ -544,7 +541,6 @@ export default function App() {
               onUpdateCustomer={handleUpdateCustomer}
               onLoadMoreCustomers={handleLoadMoreCustomers}
               onBulkCustomers={handleBulkCustomers}
-              onSendDirectMessage={handleSendDirectMessage}
               tickets={tickets}
               campaigns={campaigns}
               onSendCampaign={handleSendCampaign}
