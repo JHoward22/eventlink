@@ -972,7 +972,7 @@ function FanProfileView({
   );
 }
 
-function EventDetailView({
+export function EventDetailView({
   event,
   onBack,
   onSelectTier,

@@ -11,6 +11,7 @@ import {
   Database,
   DollarSign,
   ExternalLink,
+  Eye,
   Home,
   Layout,
   Lock,
@@ -75,6 +76,7 @@ import {
   hapticFeedback,
 } from "./MobileShell";
 import { AlertsHubView, CRMView, CustomerProfileView } from "./AlertsCRMViews";
+import { EventDetailView } from "./CustomerViews";
 import { OrdersView, ReportsView, SettingsView } from "./EnterpriseViews";
 
 const compactMoney = new Intl.NumberFormat("en-US", {
@@ -2113,6 +2115,8 @@ function EventManagementView({
     Object.fromEntries(crew.map((m) => [m.id, { canScan: false, isAdmin: m.role?.toLowerCase().includes("admin") || false }]))
   );
 
+  const [showFanPreview, setShowFanPreview] = useState(false);
+
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [heroCollapsed, setHeroCollapsed] = useState(false);
 
@@ -2946,18 +2950,17 @@ function EventManagementView({
                 <Copy size={16} className="text-white/35 shrink-0" />
               </button>
 
-              <a
-                href={event.publicSlug ? `/?slug=${event.publicSlug}` : `/?event=${event.id}`}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => setShowFanPreview(true)}
                 className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4"
               >
                 <div>
-                  <p className="text-[14px] font-semibold text-white">View Event Page</p>
-                  <p className="text-[12px] text-white/35 mt-0.5">Preview the fan-facing ticket store</p>
+                  <p className="text-[14px] font-semibold text-white text-left">View Event Page</p>
+                  <p className="text-[12px] text-white/35 mt-0.5 text-left">Preview the fan-facing ticket store</p>
                 </div>
-                <ExternalLink size={15} className="text-white/25 shrink-0" />
-              </a>
+                <Eye size={15} className="text-white/25 shrink-0" />
+              </button>
 
               <button type="button" onClick={onEditEvent} className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4">
                 <p className="text-[14px] font-semibold text-white">Edit Event Details</p>
@@ -3057,6 +3060,46 @@ function EventManagementView({
           </Drawer.Content>
         </Drawer.Portal>
       </Drawer.Root>
+
+      {/* Fan-facing event page preview overlay */}
+      <AnimatePresence>
+        {showFanPreview && (
+          <motion.div
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 24 }}
+            transition={{ duration: 0.22, ease: "easeOut" }}
+            className="fixed inset-0 z-[200] bg-black flex flex-col"
+          >
+            {/* Preview banner */}
+            <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-2.5 bg-[#F5A524]/10 border-b border-[#F5A524]/20">
+              <div className="flex items-center gap-2">
+                <Eye size={14} className="text-[#F5A524]" />
+                <span className="text-[12px] font-semibold text-[#F5A524]">Fan Preview — purchase disabled</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowFanPreview(false)}
+                className="flex items-center justify-center min-h-[30px] min-w-[30px] rounded-full bg-white/[0.08] text-white/60 hover:text-white"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto">
+              <EventDetailView
+                event={event}
+                showToast={(m) => showToast(m)}
+                onBack={() => setShowFanPreview(false)}
+                onSelectTier={() => showToast("Purchase disabled in preview.")}
+                onRequestVipTable={async () => { showToast("Purchase disabled in preview."); }}
+                onUnlockEvent={async () => { showToast("Purchase disabled in preview."); }}
+                userProfile={null}
+                onQuickRSVP={() => showToast("Purchase disabled in preview.")}
+              />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </>
   );
 }
