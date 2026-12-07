@@ -13,8 +13,7 @@ export const PromoterRailContext = createContext<RailNavContextValue | null>(nul
 
 export const MOBILE_HEADER_HEIGHT_CLASS = "h-[62px] md:h-[68px]";
 export const MOBILE_HEADER_FRAME_CLASS = `safe-top flex ${MOBILE_HEADER_HEIGHT_CLASS} shrink-0 items-center justify-between gap-3 px-3 sm:px-5 lg:px-6`;
-const HEADER_HIDE_SCROLL_THRESHOLD = 50;
-const HEADER_HIDE_MIN_SCROLL_RANGE = 120;
+const HEADER_SCROLL_DIRECTION_TOLERANCE = 12;
 
 export const hapticFeedback = (
   type: "light" | "medium" | "heavy" | "success" | "warning" | "error" = "light",
@@ -146,22 +145,49 @@ export function MobileScreen({
   const isPromoterNavBottomBar = Boolean(rail && bottomBar && rail.mobileBottomNav === bottomBar);
 
   const mainRef = useRef<HTMLElement>(null);
+  const headerRef = useRef<HTMLDivElement>(null);
   const lastScrollY = useRef(0);
+  const scrollDirection = useRef<"up" | "down" | null>(null);
+  const scrollDirectionStartY = useRef(0);
+  const headerHiddenRef = useRef(false);
   const [headerHidden, setHeaderHidden] = useState(false);
 
   useEffect(() => {
     const main = mainRef.current;
     if (!main) return;
     const onScroll = () => {
-      const y = main.scrollTop;
-      const scrollRange = main.scrollHeight - main.clientHeight;
-      const canHideHeader = scrollRange >= HEADER_HIDE_MIN_SCROLL_RANGE;
+      const scrollRange = Math.max(0, main.scrollHeight - main.clientHeight);
+      const y = Math.max(0, Math.min(main.scrollTop, scrollRange));
+      const previousY = lastScrollY.current;
+      const nextDirection = y > previousY ? "down" : y < previousY ? "up" : null;
 
-      if (canHideHeader && y > lastScrollY.current && y > HEADER_HIDE_SCROLL_THRESHOLD) {
+      if (!nextDirection) return;
+
+      if (nextDirection !== scrollDirection.current) {
+        scrollDirection.current = nextDirection;
+        scrollDirectionStartY.current = previousY;
+      }
+
+      const directionDistance = Math.abs(y - scrollDirectionStartY.current);
+      const headerHeight = headerRef.current?.offsetHeight || 62;
+
+      if (
+        !headerHiddenRef.current &&
+        nextDirection === "down" &&
+        y >= headerHeight &&
+        directionDistance >= HEADER_SCROLL_DIRECTION_TOLERANCE
+      ) {
+        headerHiddenRef.current = true;
         setHeaderHidden(true);
-      } else {
+      } else if (
+        headerHiddenRef.current &&
+        nextDirection === "up" &&
+        (y === 0 || directionDistance >= HEADER_SCROLL_DIRECTION_TOLERANCE)
+      ) {
+        headerHiddenRef.current = false;
         setHeaderHidden(false);
       }
+
       lastScrollY.current = y;
     };
     main.addEventListener("scroll", onScroll, { passive: true });
@@ -186,26 +212,25 @@ export function MobileScreen({
 
       {/* Active Viewport Column */}
       <div className="flex-1 min-w-0 flex flex-col min-h-0 overflow-hidden relative z-10">
-        {header && (
-          <div
-            className={`shrink-0 overflow-hidden transition-[height] duration-[220ms] ease-out ${
-              headerHidden ? "h-0" : MOBILE_HEADER_HEIGHT_CLASS
-            }`}
-          >
-            <div
-              className="transition-transform duration-[220ms] ease-out"
-              style={{ transform: headerHidden ? "translateY(-100%)" : "translateY(0)" }}
-            >
-              {header}
-            </div>
-          </div>
-        )}
         <main
           ref={mainRef as React.RefObject<HTMLElement>}
           className={`flex-1 min-h-0 ${
             fullHeight ? "flex flex-col overflow-hidden" : "overflow-y-auto no-scrollbar"
           } ${className}`}
         >
+          {header && (
+            <div
+              ref={headerRef}
+              className={`sticky top-0 z-30 shrink-0 overflow-hidden ${MOBILE_HEADER_HEIGHT_CLASS}`}
+            >
+              <div
+                className="transition-transform duration-[220ms] ease-out"
+                style={{ transform: headerHidden ? "translateY(-100%)" : "translateY(0)" }}
+              >
+                {header}
+              </div>
+            </div>
+          )}
           {fullHeight ? (
             <div className={`w-full ${maxWidthClass} mx-auto flex-1 min-h-0 flex flex-col`}>
               {children}

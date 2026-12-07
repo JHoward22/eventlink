@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { MobileHeader, MobileScreen } from "./MobileShell";
 
 describe("MobileScreen", () => {
-  it("collapses the header space while scrolling down and restores it while scrolling up", () => {
+  it("slides the header away without changing its layout height and restores it after a clear upward scroll", () => {
     const { container } = render(
       <MobileScreen header={<MobileHeader title="Events" />}>
         <section>Event list</section>
@@ -26,14 +26,30 @@ describe("MobileScreen", () => {
 
     main.scrollTop = 80;
     fireEvent.scroll(main);
-    expect(headerShell).toHaveClass("h-0");
+    expect(headerShell).toHaveClass("h-[62px]", "md:h-[68px]");
+    expect(screen.getByRole("banner").parentElement).toHaveStyle({
+      transform: "translateY(-100%)",
+    });
+
+    main.scrollTop = 74;
+    fireEvent.scroll(main);
+    expect(screen.getByRole("banner").parentElement).toHaveStyle({
+      transform: "translateY(-100%)",
+    });
+
+    main.scrollTop = 78;
+    fireEvent.scroll(main);
+    expect(screen.getByRole("banner").parentElement).toHaveStyle({
+      transform: "translateY(-100%)",
+    });
 
     main.scrollTop = 60;
     fireEvent.scroll(main);
+    expect(screen.getByRole("banner").parentElement).toHaveStyle({ transform: "translateY(0)" });
     expect(headerShell).toHaveClass("h-[62px]", "md:h-[68px]");
   });
 
-  it("keeps the header visible when the page has too little scroll range", () => {
+  it("hides after one header height even when the page has a short scroll range", () => {
     const { container } = render(
       <MobileScreen header={<MobileHeader title="Settings" />}>
         <section>Settings</section>
@@ -51,8 +67,11 @@ describe("MobileScreen", () => {
       scrollHeight: { configurable: true, value: 590 },
     });
 
-    main.scrollTop = 80;
+    main.scrollTop = 70;
     fireEvent.scroll(main);
     expect(headerShell).toHaveClass("h-[62px]", "md:h-[68px]");
+    expect(screen.getByRole("banner").parentElement).toHaveStyle({
+      transform: "translateY(-100%)",
+    });
   });
 });
