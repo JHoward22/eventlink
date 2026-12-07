@@ -214,21 +214,10 @@ export function PromoterLayout({
   // Sticky-collapse sentinels
   const homeSentinelRef = useRef<HTMLDivElement>(null);
   const [homeHeroScrolled, setHomeHeroScrolled] = useState(false);
-  const eventsSentinelRef = useRef<HTMLDivElement>(null);
-  const [eventsFilterScrolled, setEventsFilterScrolled] = useState(false);
-
   useEffect(() => {
     const el = homeSentinelRef.current;
     if (!el) return;
     const obs = new IntersectionObserver(([e]) => { if (e) setHomeHeroScrolled(!e.isIntersecting); }, { threshold: 0 });
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, []);
-
-  useEffect(() => {
-    const el = eventsSentinelRef.current;
-    if (!el) return;
-    const obs = new IntersectionObserver(([e]) => { if (e) setEventsFilterScrolled(!e.isIntersecting); }, { threshold: 0 });
     obs.observe(el);
     return () => obs.disconnect();
   }, []);
@@ -835,8 +824,7 @@ export function PromoterLayout({
         >
           <div className="space-y-4">
             {/* Sticky filter bar */}
-            <div ref={eventsSentinelRef} style={{ height: 1 }} />
-            <div className={`sticky top-0 z-10 -mx-4 px-4 pb-3 pt-2 flex flex-col gap-3 transition-all ${eventsFilterScrolled ? "bg-black border-b border-white/[0.07]" : "bg-transparent"}`}>
+            <div className="sticky top-0 z-10 -mx-4 px-4 pb-3 pt-2 flex flex-col gap-3 bg-black border-b border-white/[0.07]">
               <div className="posh-segment">
                 {(["Upcoming", "Past"] as const).map((f) => (
                   <button
