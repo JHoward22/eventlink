@@ -1,5 +1,5 @@
 // @ts-nocheck -- ported prototype code; strict types pending
-import { z } from "zod";
+import { z } from "@/lib/zod";
 
 export const idSchema = z.string().trim().min(1).max(160);
 

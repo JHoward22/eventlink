@@ -1,5 +1,5 @@
 // @ts-nocheck -- ported prototype code; strict types pending
-import { z } from "zod";
+import { z } from "@/lib/zod";
 import { requireSupabase } from "../integrations/supabase/client";
 import {
   checkoutInputSchema,

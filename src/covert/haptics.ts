@@ -70,6 +70,8 @@ function iosTick() {
     const input = document.createElement("input");
     input.type = "checkbox";
     input.setAttribute("switch", "");
+    // Named so Chrome doesn't flag a form field with neither an id nor a name.
+    input.name = "covert-haptic-switch";
     input.tabIndex = -1;
     label.appendChild(input);
     document.body.appendChild(label);
