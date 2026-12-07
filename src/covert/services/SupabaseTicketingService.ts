@@ -1526,7 +1526,6 @@ export class SupabaseTicketingService implements TicketingService {
       syncStatus: "confirmed",
     }));
     this.snapshot = { ...this.snapshot, tickets: [...records, ...this.snapshot.tickets] };
-    const deviceId = await ensureScannerDevice(event.id);
     for (const ticket of records) {
       await this.scan({
         eventId: event.id,
