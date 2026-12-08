@@ -33,6 +33,7 @@ describe("staff guide", () => {
       "money",
       "reports",
       "team",
+      "integrations",
       "app",
     ]);
     expect(

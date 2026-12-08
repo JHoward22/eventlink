@@ -1,11 +1,16 @@
 /**
- * Email and SMS delivery. Pick a provider with secrets only:
+ * Email and SMS delivery.
+ *
+ * Each team can connect its own accounts in Settings › Integrations (ticketing-integrations;
+ * stored by ticketing_store_integration). Messages go out through the team's own account when it
+ * has one, otherwise through the platform's default, set with Supabase secrets:
  *
  *   Email  TICKETING_EMAIL_PROVIDER=resend   TICKETING_EMAIL_API_KEY=re_...   TICKETING_EMAIL_FROM="Covert Tickets <tickets@yourdomain.com>"
+ *          TICKETING_EMAIL_PROVIDER=sendgrid TICKETING_EMAIL_API_KEY=SG...    TICKETING_EMAIL_FROM=...
  *   SMS    TICKETING_SMS_PROVIDER=twilio     TICKETING_SMS_ACCOUNT_SID=AC...  TICKETING_SMS_API_KEY=<auth token>
  *          TICKETING_SMS_FROM=+15551234567 (or a Messaging Service SID, MG...)
  *
- * Any other provider name posts JSON to TICKETING_<EMAIL|SMS>_ENDPOINT with a Bearer
+ * Any other platform provider name posts JSON to TICKETING_<EMAIL|SMS>_ENDPOINT with a Bearer
  * TICKETING_<EMAIL|SMS>_API_KEY, for a relay of your own.
  */
 
@@ -28,18 +33,99 @@ export type EmailMessage = {
   relay?: Record<string, unknown>;
 };
 
+export type EmailAccount = { provider: "resend" | "sendgrid"; apiKey: string; fromEmail: string; fromName?: string };
+export type SmsAccount = { provider: "twilio"; accountSid: string; authToken: string; from: string };
+export type TeamAccounts = { email?: EmailAccount; sms?: SmsAccount };
+
 const env = (name: string) => (Deno.env.get(name) || "").trim();
 
 export function providerName(channel: Channel) {
   return (
-    env(
-      channel === "email" ? "TICKETING_EMAIL_PROVIDER" : "TICKETING_SMS_PROVIDER",
-    ).toLowerCase() || "none"
+    env(channel === "email" ? "TICKETING_EMAIL_PROVIDER" : "TICKETING_SMS_PROVIDER").toLowerCase() || "none"
   );
 }
 
+/** "Name <email@x>" or "email@x" into its parts. */
+export function parseFrom(value: string): { fromEmail: string; fromName?: string } {
+  const match = /^\s*(.*?)\s*<\s*([^>]+)\s*>\s*$/.exec(value);
+  if (match) return { fromEmail: match[2]!, ...(match[1] ? { fromName: match[1].replace(/^"|"$/g, "") } : {}) };
+  return { fromEmail: value.trim() };
+}
+
+/** The platform's default email account, when one is set in the secrets. */
+export function platformEmailAccount(): EmailAccount | null {
+  const provider = providerName("email");
+  if (provider !== "resend" && provider !== "sendgrid") return null;
+  const apiKey = env("TICKETING_EMAIL_API_KEY");
+  const from = env("TICKETING_EMAIL_FROM");
+  if (!apiKey || !from) return null;
+  return { provider, apiKey, ...parseFrom(from) };
+}
+
+/** The platform's default SMS account, when one is set in the secrets. */
+export function platformSmsAccount(): SmsAccount | null {
+  if (providerName("sms") !== "twilio") return null;
+  const accountSid = env("TICKETING_SMS_ACCOUNT_SID");
+  const authToken = env("TICKETING_SMS_API_KEY");
+  const from = env("TICKETING_SMS_FROM");
+  if (!accountSid || !authToken || !from) return null;
+  return { provider: "twilio", accountSid, authToken, from };
+}
+
+function relayConfigured(channel: Channel) {
+  const prefix = channel === "email" ? "TICKETING_EMAIL" : "TICKETING_SMS";
+  const name = providerName(channel);
+  return name !== "none" && name !== "resend" && name !== "sendgrid" && name !== "twilio" &&
+    Boolean(env(`${prefix}_ENDPOINT`) && env(`${prefix}_API_KEY`));
+}
+
+/** Is there any way to send on this channel (the team's own account or the platform's)? */
+export function canDeliver(channel: Channel, team: TeamAccounts = {}) {
+  if (channel === "email") return Boolean(team.email || platformEmailAccount() || relayConfigured("email"));
+  return Boolean(team.sms || platformSmsAccount() || relayConfigured("sms"));
+}
+
+type Admin = { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
+
+/** The team's own connected accounts (Settings › Integrations). */
+export async function teamAccounts(admin: Admin, organizationId: string): Promise<TeamAccounts> {
+  const out: TeamAccounts = {};
+  for (const channel of ["email", "sms"] as const) {
+    const { data, error } = await admin.rpc("ticketing_integration_credentials", {
+      p_org: organizationId,
+      p_channel: channel,
+    });
+    if (error || !data) continue;
+    const row = data as { provider: string; config: Record<string, string>; secret: string };
+    if (channel === "email" && (row.provider === "resend" || row.provider === "sendgrid") && row.config.fromEmail) {
+      out.email = {
+        provider: row.provider,
+        apiKey: row.secret,
+        fromEmail: row.config.fromEmail,
+        ...(row.config.fromName ? { fromName: row.config.fromName } : {}),
+      };
+    }
+    if (channel === "sms" && row.provider === "twilio" && row.config.from) {
+      const split = row.secret.indexOf(":");
+      if (split > 0) {
+        out.sms = {
+          provider: "twilio",
+          accountSid: row.secret.slice(0, split),
+          authToken: row.secret.slice(split + 1),
+          from: row.config.from,
+        };
+      }
+    }
+  }
+  return out;
+}
+
 function notConfigured(channel: Channel): never {
-  throw new Error(`${channel === "email" ? "Email" : "SMS"} delivery is not configured`);
+  throw new Error(
+    `${channel === "email" ? "Email" : "SMS"} delivery is not set up. Connect ${
+      channel === "email" ? "an email account" : "Twilio"
+    } in Settings › Integrations.`,
+  );
 }
 
 async function relay(channel: Channel, body: Record<string, unknown>) {
@@ -55,42 +141,76 @@ async function relay(channel: Channel, body: Record<string, unknown>) {
   if (!response.ok) throw new Error(`${providerName(channel)} returned ${response.status}`);
 }
 
-export async function sendEmail(message: EmailMessage) {
-  const provider = providerName("email");
-  if (provider === "none") notConfigured("email");
-  if (provider === "resend") {
-    const apiKey = env("TICKETING_EMAIL_API_KEY");
-    const from = env("TICKETING_EMAIL_FROM");
-    if (!apiKey || !from) notConfigured("email");
-    const response = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
-      body: JSON.stringify({
-        from,
-        to: [message.to],
-        subject: message.subject,
-        text: message.text,
-        ...(message.html ? { html: message.html } : {}),
-        ...(message.attachments?.length
-          ? {
-              attachments: message.attachments.map((file) => ({
-                filename: file.filename,
-                content: file.content,
-                ...(file.contentId ? { content_id: file.contentId } : {}),
-                ...(file.contentType ? { content_type: file.contentType } : {}),
-              })),
-            }
-          : {}),
-      }),
-    });
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      throw new Error(
-        `Resend returned ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ""}`,
-      );
-    }
-    return provider;
+async function failure(provider: string, response: Response) {
+  const detail = await response.text().catch(() => "");
+  return new Error(`${provider} returned ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ""}`);
+}
+
+const fromHeader = (account: EmailAccount) =>
+  account.fromName ? `${account.fromName.replace(/[<>"]/g, "")} <${account.fromEmail}>` : account.fromEmail;
+
+async function sendWithResend(account: EmailAccount, message: EmailMessage) {
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.apiKey}` },
+    body: JSON.stringify({
+      from: fromHeader(account),
+      to: [message.to],
+      subject: message.subject,
+      text: message.text,
+      ...(message.html ? { html: message.html } : {}),
+      ...(message.attachments?.length
+        ? {
+            attachments: message.attachments.map((file) => ({
+              filename: file.filename,
+              content: file.content,
+              ...(file.contentId ? { content_id: file.contentId } : {}),
+              ...(file.contentType ? { content_type: file.contentType } : {}),
+            })),
+          }
+        : {}),
+    }),
+  });
+  if (!response.ok) throw await failure("Resend", response);
+}
+
+async function sendWithSendGrid(account: EmailAccount, message: EmailMessage) {
+  const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.apiKey}` },
+    body: JSON.stringify({
+      personalizations: [{ to: [{ email: message.to }] }],
+      from: { email: account.fromEmail, ...(account.fromName ? { name: account.fromName } : {}) },
+      subject: message.subject,
+      content: [
+        { type: "text/plain", value: message.text },
+        ...(message.html ? [{ type: "text/html", value: message.html }] : []),
+      ],
+      ...(message.attachments?.length
+        ? {
+            attachments: message.attachments.map((file) => ({
+              content: file.content,
+              filename: file.filename,
+              type: file.contentType || "application/octet-stream",
+              disposition: file.contentId ? "inline" : "attachment",
+              ...(file.contentId ? { content_id: file.contentId } : {}),
+            })),
+          }
+        : {}),
+    }),
+  });
+  if (!response.ok) throw await failure("SendGrid", response);
+}
+
+/** Sends an email through the given account, else the platform's. Returns the provider used. */
+export async function sendEmail(message: EmailMessage, account?: EmailAccount | null) {
+  const use = account || platformEmailAccount();
+  if (use) {
+    if (use.provider === "sendgrid") await sendWithSendGrid(use, message);
+    else await sendWithResend(use, message);
+    return use.provider;
   }
+  if (!relayConfigured("email")) notConfigured("email");
   await relay("email", {
     to: message.to,
     channel: "email",
@@ -98,40 +218,37 @@ export async function sendEmail(message: EmailMessage) {
     message: message.text,
     ...(message.relay || {}),
   });
-  return provider;
+  return providerName("email");
 }
 
-export async function sendSms(to: string, text: string, meta: Record<string, unknown> = {}) {
-  const provider = providerName("sms");
-  if (provider === "none") notConfigured("sms");
-  if (provider === "twilio") {
-    const sid = env("TICKETING_SMS_ACCOUNT_SID");
-    const token = env("TICKETING_SMS_API_KEY");
-    const from = env("TICKETING_SMS_FROM");
-    if (!sid || !token || !from) notConfigured("sms");
+/** Sends a text through the given Twilio account, else the platform's. Returns the provider used. */
+export async function sendSms(
+  to: string,
+  text: string,
+  meta: Record<string, unknown> = {},
+  account?: SmsAccount | null,
+) {
+  const use = account || platformSmsAccount();
+  if (use) {
     const form = new URLSearchParams({ To: to, Body: text });
-    form.set(from.startsWith("MG") ? "MessagingServiceSid" : "From", from);
+    form.set(use.from.startsWith("MG") ? "MessagingServiceSid" : "From", use.from);
     const response = await fetch(
-      `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`,
+      `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(use.accountSid)}/Messages.json`,
       {
         method: "POST",
         headers: {
           "Content-Type": "application/x-www-form-urlencoded",
-          Authorization: `Basic ${btoa(`${sid}:${token}`)}`,
+          Authorization: `Basic ${btoa(`${use.accountSid}:${use.authToken}`)}`,
         },
         body: form,
       },
     );
-    if (!response.ok) {
-      const detail = await response.text().catch(() => "");
-      throw new Error(
-        `Twilio returned ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ""}`,
-      );
-    }
-    return provider;
+    if (!response.ok) throw await failure("Twilio", response);
+    return "twilio";
   }
+  if (!relayConfigured("sms")) notConfigured("sms");
   await relay("sms", { to, channel: "sms", message: text, ...meta });
-  return provider;
+  return providerName("sms");
 }
 
 export const escapeHtml = (value: string) =>

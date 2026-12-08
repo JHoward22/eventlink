@@ -140,7 +140,10 @@ export function AlertsHubView({
   onBack,
   showToast,
   bottomNav,
+  onOpenIntegrations,
 }: {
+  /** Managers: open Settings › Integrations when nothing can send. */
+  onOpenIntegrations?: () => void;
   customers: Customer[];
   events: Event[];
   tickets?: TicketRecord[];
@@ -173,6 +176,25 @@ export function AlertsHubView({
       : "blasts",
   );
   const service = useMemo(() => getTicketingService(), []);
+  // Which channels can actually send (the team's own account or the platform's default).
+  const [missingChannels, setMissingChannels] = useState<string[]>([]);
+  useEffect(() => {
+    if (!onOpenIntegrations) return;
+    let alive = true;
+    service
+      .getIntegrations()
+      .then((status) => {
+        if (!alive) return;
+        const has = (channel: "email" | "sms") =>
+          status.integrations.some((i) => i.channel === channel && i.status === "connected") ||
+          Boolean(channel === "email" ? status.platform.email : status.platform.sms);
+        setMissingChannels([!has("email") ? "email" : "", !has("sms") ? "SMS" : ""].filter(Boolean));
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [service, onOpenIntegrations]);
   const selectable = events.filter((e) => !e.isTemplate);
   const defaultEvent = selectable.find((e) => e.status === "Live" && !e.isPast) || selectable[0];
 
@@ -375,6 +397,19 @@ export function AlertsHubView({
               </button>
             ))}
           </div>
+          {missingChannels.length > 0 && onOpenIntegrations && (
+            <button
+              type="button"
+              onClick={onOpenIntegrations}
+              className="mt-2 w-full rounded-xl border border-[#F5A524]/25 bg-[#F5A524]/10 px-3 py-2 text-left text-[12px] text-white/80"
+            >
+              <span className="font-semibold text-white">Nothing to send {missingChannels.join(" or ")} through yet.</span>{" "}
+              Connect {missingChannels.includes("email") ? "an email account" : ""}
+              {missingChannels.length === 2 ? " and " : ""}
+              {missingChannels.includes("SMS") ? "Twilio" : ""} in Settings › Integrations{" "}
+              <span className="font-semibold text-[#F5A524]">Open</span>
+            </button>
+          )}
           <p className="mt-2 text-[12px] text-[#8C92A0]">
             {tab === "blasts"
               ? "A blast goes out once, now or at a time you pick, to the people you choose."

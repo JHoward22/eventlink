@@ -87,6 +87,7 @@ import { MessageComposer } from "./MessageComposer";
 import { FinancesView } from "./FinancesView";
 import { TeamAccessView } from "./TeamAccessView";
 import { NewEventWizard } from "./NewEventWizard";
+import { IntegrationsView } from "./IntegrationsView";
 import { PlatformAdminView } from "./PlatformAdminView";
 import { audienceLabel } from "../messaging";
 import { getTicketingService } from "../services";
@@ -735,6 +736,7 @@ export function PromoterLayout({
     if (activeTab === "alerts") {
       return (
         <AlertsHubView
+          {...(access.canManageTeam ? { onOpenIntegrations: () => setActiveTab("integrations") } : {})}
           customers={customers}
           events={liveEvents}
           tickets={tickets}
@@ -805,6 +807,10 @@ export function PromoterLayout({
       );
     }
 
+    if (activeTab === "integrations" && access.canManageTeam) {
+      return <IntegrationsView bottomNav={bottomNav} onBack={goBack} canManageMoney={access.finance} />;
+    }
+
     if (activeTab === "platform" && access.platformAdmin) {
       return <PlatformAdminView showToast={showToast} bottomNav={bottomNav} onBack={goBack} />;
     }
@@ -852,6 +858,7 @@ export function PromoterLayout({
           onViewFinances={() => setActiveTab("finances")}
           onViewPlatform={() => setActiveTab("platform")}
           onViewTeam={() => setActiveTab("team")}
+          onViewIntegrations={() => setActiveTab("integrations")}
           onResetDemo={onResetDemo}
           onPreviewStore={onPreviewCustomerStore}
           onOpenScanner={onEnterDoorMode}

@@ -34,6 +34,9 @@ import type {
   SecurityConfig,
   StaffAccessChoice,
   TicketRecord,
+  ConnectEmailInput,
+  ConnectSmsInput,
+  IntegrationsStatus,
 } from "../types";
 import type {
   CheckoutResult,
@@ -87,6 +90,59 @@ const PAYMENTS_SCHEMA_VERSION = 6;
 const ACCESS_SCHEMA_VERSION = 7;
 /** Door access at chosen events, the scanner honouring door access, and new events from here. */
 const EVENT_CREATE_SCHEMA_VERSION = 10;
+/** Settings › Integrations and delivery that runs every minute. */
+const INTEGRATIONS_SCHEMA_VERSION = 11;
+
+const integrationsSchema = z.object({
+  integrations: z
+    .array(
+      z.object({
+        channel: z.enum(["email", "sms"]),
+        provider: z.enum(["resend", "sendgrid", "twilio"]),
+        config: z.record(z.string(), z.unknown()).transform((c) =>
+          Object.fromEntries(Object.entries(c).map(([k, v]) => [k, String(v ?? "")])),
+        ),
+        status: z.enum(["connected", "error"]),
+        verifiedAt: z.string().nullable().optional(),
+        lastTestAt: z.string().nullable().optional(),
+        lastError: z.string().nullable().optional(),
+        connectedBy: z.string().optional(),
+        updatedAt: z.string().optional(),
+      }),
+    )
+    .catch([]),
+  delivery: z
+    .object({
+      scheduled: z.boolean(),
+      lastRunAt: z.string().nullable(),
+      lastFailed: z.number().catch(0),
+      lastError: z.string().nullable(),
+      pendingJobs: z.number().catch(0),
+    })
+    .nullable()
+    .catch(null),
+  platform: z.object({
+    email: z.object({ provider: z.string(), fromEmail: z.string() }).nullable(),
+    sms: z.object({ provider: z.string(), from: z.string() }).nullable(),
+    stripe: z.object({ ready: z.boolean(), mode: z.string() }),
+  }),
+  stripeAccount: z
+    .object({
+      charges_enabled: z.boolean(),
+      payouts_enabled: z.boolean(),
+      details_submitted: z.boolean(),
+      requirements_due: z.array(z.string()).catch([]),
+      disabled_reason: z.string().nullable(),
+      bank_name: z.string().nullable(),
+      bank_last4: z.string().nullable(),
+    })
+    .nullable()
+    .catch(null),
+  checklist: z
+    .array(z.object({ key: z.string(), label: z.string(), done: z.boolean(), detail: z.string() }))
+    .nullable()
+    .catch(null),
+});
 
 /** A random id this browser keeps, so a visit to an event page counts once per visitor per day. */
 function pageVisitorId(): string {
@@ -2333,6 +2389,7 @@ export class SupabaseTicketingService implements TicketingService {
           : new Date().toISOString(),
       });
       if (schedule.error) throw await edgeError(schedule.error);
+      if (!campaign.scheduledFor || new Date(campaign.scheduledFor).getTime() <= Date.now()) this.kickDelivery();
     }
     this.snapshot = { ...this.snapshot, campaigns: await this.queryCampaigns() };
     return this.snapshot;
@@ -2343,6 +2400,7 @@ export class SupabaseTicketingService implements TicketingService {
       p_scheduled_at: new Date().toISOString(),
     });
     if (response.error) throw await edgeError(response.error);
+    this.kickDelivery();
     this.snapshot = { ...this.snapshot, campaigns: await this.queryCampaigns() };
     return this.snapshot;
   }
@@ -2403,6 +2461,35 @@ export class SupabaseTicketingService implements TicketingService {
     if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, automations: await this.queryAutomations() };
     return this.snapshot;
+  }
+  async getIntegrations(): Promise<IntegrationsStatus> {
+    this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Integrations");
+    return this.invoke("ticketing-integrations", { action: "status" }, integrationsSchema) as Promise<IntegrationsStatus>;
+  }
+  async connectEmailIntegration(input: ConnectEmailInput): Promise<IntegrationsStatus> {
+    this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Integrations");
+    await this.invoke("ticketing-integrations", { action: "connect_email", ...input }, z.unknown());
+    return this.getIntegrations();
+  }
+  async connectSmsIntegration(input: ConnectSmsInput): Promise<IntegrationsStatus> {
+    this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Integrations");
+    await this.invoke("ticketing-integrations", { action: "connect_sms", ...input }, z.unknown());
+    return this.getIntegrations();
+  }
+  async testIntegration(channel: "email" | "sms", to: string): Promise<IntegrationsStatus> {
+    this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Integrations");
+    await this.invoke("ticketing-integrations", { action: "test", channel, to }, z.unknown());
+    return this.getIntegrations();
+  }
+  async disconnectIntegration(channel: "email" | "sms"): Promise<IntegrationsStatus> {
+    this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Integrations");
+    await this.invoke("ticketing-integrations", { action: "disconnect", channel }, z.unknown());
+    return this.getIntegrations();
+  }
+  /** Send now: ask the delivery function to run right away instead of at the next minute. */
+  private kickDelivery() {
+    if (this.schemaVersion < INTEGRATIONS_SCHEMA_VERSION) return;
+    void requireSupabase().functions.invoke("ticketing-outbox", { body: {} }).catch(() => undefined);
   }
   async listTeam(): Promise<TeamMember[]> {
     this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");

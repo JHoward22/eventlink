@@ -979,6 +979,7 @@ export function SettingsView({
   onViewFinances,
   onViewPlatform,
   onViewTeam,
+  onViewIntegrations,
   bottomNav,
 }: {
   providerState: ProviderState;
@@ -993,6 +994,7 @@ export function SettingsView({
   onViewFinances?: () => void;
   onViewPlatform?: () => void;
   onViewTeam?: () => void;
+  onViewIntegrations?: () => void;
   bottomNav: React.ReactNode;
 }) {
   const [subPage, setSubPage] = useState<"notif-prefs" | "guide" | "install" | null>(null);
@@ -1082,6 +1084,7 @@ export function SettingsView({
           <StickySectionHeader label="Organization" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
             {access.canManageTeam && onViewTeam && settingsRow("Team & access", "Full access, or the door scanner at every event or chosen events", onViewTeam)}
+            {access.canManageTeam && onViewIntegrations && settingsRow("Integrations", "Connect Stripe, your email and Twilio accounts", onViewIntegrations)}
             {settingsRow("Notifications", "Push alerts for sales and door scans", () => setSubPage("notif-prefs"))}
           </div>
         </Reveal>

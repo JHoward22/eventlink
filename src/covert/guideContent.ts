@@ -276,6 +276,30 @@ export const GUIDE_TOPICS: GuideTopic[] = [
     ],
   },
   {
+    id: "integrations",
+    title: "Integrations",
+    summary: "Connect Stripe, your email account and Twilio.",
+    audience: "team",
+    sections: [
+      {
+        heading: "Connect your accounts",
+        steps: [
+          "Open Settings › Integrations (managers only).",
+          "Stripe: tap Connect Stripe and fill in Stripe's form. Ticket money then lands in your own Stripe balance; withdraw it from Finances.",
+          "Email: pick Resend or SendGrid, paste an API key and the address emails come from. The domain must be verified with the provider first.",
+          "SMS: paste your Twilio Account SID, Auth Token and the number (or Messaging Service) to send from.",
+          "Send yourself a test from each card. A connection that stops working is marked Needs attention with the provider's reason.",
+        ],
+        points: [
+          "Every key is checked with the provider before it's saved, stored encrypted, and never shown again. Change account replaces it; Disconnect deletes it.",
+          "Without your own email or Twilio account, messages use the platform's default if there is one. Campaigns says so when nothing can send.",
+          "Texting US numbers needs A2P 10DLC registration in Twilio.",
+          "The banner at the top shows whether automatic delivery is running and how many messages are waiting.",
+        ],
+      },
+    ],
+  },
+  {
     id: "platform",
     title: "Platform console",
     summary: "Service fees and the platform's own balance.",

@@ -487,6 +487,52 @@ export interface TeamMember {
   doorEventIds?: string[];
 }
 
+/** A team's own messaging account (Settings › Integrations). Secrets never reach the browser. */
+export interface IntegrationConnection {
+  channel: "email" | "sms";
+  provider: "resend" | "sendgrid" | "twilio";
+  /** Sender address or number, display name, masked account id, notes. */
+  config: Record<string, string>;
+  status: "connected" | "error";
+  verifiedAt?: string | null;
+  lastTestAt?: string | null;
+  lastError?: string | null;
+  connectedBy?: string;
+  updatedAt?: string;
+}
+
+export interface IntegrationsStatus {
+  integrations: IntegrationConnection[];
+  /** Is the every-minute delivery run set up, and how did it last go? */
+  delivery: {
+    scheduled: boolean;
+    lastRunAt: string | null;
+    lastFailed: number;
+    lastError: string | null;
+    pendingJobs: number;
+  } | null;
+  /** The platform's defaults for teams that haven't connected their own. */
+  platform: {
+    email: { provider: string; fromEmail: string } | null;
+    sms: { provider: string; from: string } | null;
+    stripe: { ready: boolean; mode: string };
+  };
+  stripeAccount: {
+    charges_enabled: boolean;
+    payouts_enabled: boolean;
+    details_submitted: boolean;
+    requirements_due: string[];
+    disabled_reason: string | null;
+    bank_name: string | null;
+    bank_last4: string | null;
+  } | null;
+  /** Platform owner only: what the platform still needs. */
+  checklist: { key: string; label: string; done: boolean; detail: string }[] | null;
+}
+
+export type ConnectEmailInput = { provider: "resend" | "sendgrid"; apiKey: string; fromEmail: string; fromName: string };
+export type ConnectSmsInput = { accountSid: string; authToken: string; from: string };
+
 /** What a manager can set in Team & access ("events" = the door at chosen events). */
 export type StaffAccessChoice = "full" | "door" | "events" | "none";
 

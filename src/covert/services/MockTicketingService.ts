@@ -43,6 +43,9 @@ import type {
   Order,
   SecurityConfig,
   StaffAccessChoice,
+  ConnectEmailInput,
+  ConnectSmsInput,
+  IntegrationsStatus,
   TeamMember,
   TicketRecord,
 } from "../types";
@@ -1432,6 +1435,54 @@ export class MockTicketingService implements TicketingService {
       member.level = level === "events" ? (doorEventIds.length ? "event_door" : "none") : level;
     });
     return structuredClone(snapshot.mockTeam || []);
+  }
+
+  // Demo: connections are checked for shape only and nothing is sent.
+  private demoIntegrations: IntegrationsStatus["integrations"] = [];
+  private integrationsStatus(): IntegrationsStatus {
+    return {
+      integrations: structuredClone(this.demoIntegrations),
+      delivery: { scheduled: true, lastRunAt: nowIso(), lastFailed: 0, lastError: null, pendingJobs: 0 },
+      platform: { email: null, sms: null, stripe: { ready: false, mode: "off" } },
+      stripeAccount: null,
+      checklist: null,
+    };
+  }
+  async getIntegrations() {
+    return this.integrationsStatus();
+  }
+  async connectEmailIntegration(input: ConnectEmailInput) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.fromEmail.trim())) {
+      throw new Error("Enter the address emails come from, like tickets@yourdomain.com.");
+    }
+    if (input.apiKey.trim().length < 8) throw new Error("Paste the API key from your email provider.");
+    this.demoIntegrations = [
+      ...this.demoIntegrations.filter((i) => i.channel !== "email"),
+      { channel: "email", provider: input.provider, config: { fromEmail: input.fromEmail.trim(), fromName: input.fromName.trim() },
+        status: "connected", verifiedAt: nowIso(), lastTestAt: null, lastError: null, connectedBy: "You" },
+    ];
+    return this.integrationsStatus();
+  }
+  async connectSmsIntegration(input: ConnectSmsInput) {
+    if (!/^AC[0-9a-fA-F]{32}$/.test(input.accountSid.trim())) {
+      throw new Error("The Account SID starts with AC and has 34 characters (Twilio Console › Account info).");
+    }
+    this.demoIntegrations = [
+      ...this.demoIntegrations.filter((i) => i.channel !== "sms"),
+      { channel: "sms", provider: "twilio", config: { accountSid: `AC…${input.accountSid.trim().slice(-4)}`, from: input.from.trim() },
+        status: "connected", verifiedAt: nowIso(), lastTestAt: null, lastError: null, connectedBy: "You" },
+    ];
+    return this.integrationsStatus();
+  }
+  async testIntegration(channel: "email" | "sms") {
+    const found = this.demoIntegrations.find((i) => i.channel === channel);
+    if (!found) throw new Error(`Connect ${channel === "email" ? "an email account" : "Twilio"} first.`);
+    found.lastTestAt = nowIso();
+    return this.integrationsStatus();
+  }
+  async disconnectIntegration(channel: "email" | "sms") {
+    this.demoIntegrations = this.demoIntegrations.filter((i) => i.channel !== channel);
+    return this.integrationsStatus();
   }
 
   async getEventWizardOptions() {

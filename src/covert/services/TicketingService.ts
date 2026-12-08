@@ -26,6 +26,9 @@ import type {
   SecurityConfig,
   StaffAccessChoice,
   TeamMember,
+  ConnectEmailInput,
+  ConnectSmsInput,
+  IntegrationsStatus,
   TicketRecord,
 } from "../types";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
@@ -186,6 +189,14 @@ export interface TicketingService {
   /** Managers only: every team member and their ticketing access. */
   listTeam(): Promise<TeamMember[]>;
   setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]>;
+  /** Settings › Integrations (managers): the team's own email/SMS accounts, Stripe and delivery health. */
+  getIntegrations(): Promise<IntegrationsStatus>;
+  /** Checks the credentials with the provider, then saves them. */
+  connectEmailIntegration(input: ConnectEmailInput): Promise<IntegrationsStatus>;
+  connectSmsIntegration(input: ConnectSmsInput): Promise<IntegrationsStatus>;
+  /** Sends a real test message through the team's own account. */
+  testIntegration(channel: "email" | "sms", to: string): Promise<IntegrationsStatus>;
+  disconnectIntegration(channel: "email" | "sms"): Promise<IntegrationsStatus>;
   /** The new-event wizard's choices: readiness checklists, team, Crew contacts, venues. */
   getEventWizardOptions(): Promise<EventWizardOptions>;
   /** Creates the canonical Covert OS event (same document and channel as Covert OS's wizard). */
