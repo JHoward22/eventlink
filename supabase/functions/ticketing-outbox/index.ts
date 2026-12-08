@@ -8,6 +8,8 @@ import {
 import { publicPart, sha256, signCredential } from "../_shared/credentials.ts";
 import {
   canDeliver,
+  deliverEmail,
+  deliverSms,
   escapeHtml,
   sendEmail,
   sendSms,
@@ -15,6 +17,7 @@ import {
   textToHtml,
   type TeamAccounts,
 } from "../_shared/delivery.ts";
+import { linksIn, openPixel, trackBase, withTrackedLinks } from "../_shared/tracking.ts";
 import QRCode from "npm:qrcode@1.5.4";
 
 type Admin = ReturnType<typeof serviceClient>;
@@ -83,6 +86,47 @@ async function sendMessage(
   }, accounts.email);
 }
 
+/**
+ * A campaign message for one person, with results tracking: links become short tracked links,
+ * emails carry an open pixel and texts ask Twilio for a delivery report. If tracking can't be set
+ * up the message still goes out, just untracked.
+ */
+async function sendCampaignMessage(
+  admin: Admin,
+  organizationId: string,
+  recipient: Recipient,
+  subject: string,
+  template: string,
+  meta: Record<string, unknown>,
+) {
+  const accounts = await accountsFor(admin, organizationId);
+  const variables = variablesFor(recipient);
+  let message = renderTemplate(template, variables);
+  const base = trackBase();
+  const tracked = Boolean(base && recipient.id);
+  if (tracked) {
+    const urls = linksIn(message);
+    if (urls.length) {
+      const links = await admin.rpc("ticketing_track_links", { p_recipient: recipient.id, p_urls: urls });
+      if (!links.error && Array.isArray(links.data)) {
+        const keys = new Map((links.data as { url: string; key: string }[]).map((link) => [link.url, link.key]));
+        message = withTrackedLinks(message, keys, base);
+      }
+    }
+  }
+  if (recipient.channel === "sms") {
+    return await deliverSms(recipient.destination, message, meta, accounts.sms,
+      tracked ? { statusCallback: `${base}?s=${recipient.id}` } : {});
+  }
+  return await deliverEmail({
+    to: recipient.destination,
+    subject: renderTemplate(subject, variables) || "An update from Covert Tickets",
+    text: message,
+    html: textToHtml(message) + (tracked ? openPixel(base, recipient.id!) : ""),
+    relay: meta,
+  }, accounts.email);
+}
+
 async function dispatchCampaign(admin: Admin, campaignId: string) {
   const batch = await admin.rpc("ticketing_campaign_dispatch_batch", { p_campaign: campaignId });
   if (batch.error) throw batch.error;
@@ -93,10 +137,8 @@ async function dispatchCampaign(admin: Admin, campaignId: string) {
   let failed = 0;
   for (const recipient of (batch.data.recipients || []) as Recipient[]) {
     try {
-      const provider = await sendMessage(admin, campaign.organizationId, recipient, campaign.subject || "", campaign.message, {
-        campaignId,
-        eventId: campaign.eventId,
-      });
+      const { provider, messageId } = await sendCampaignMessage(admin, campaign.organizationId, recipient,
+        campaign.subject || "", campaign.message, { campaignId, eventId: campaign.eventId });
       await admin.from("ticketing_delivery_attempts").insert({
         organization_id: campaign.organizationId,
         campaign_id: campaignId,
@@ -106,7 +148,12 @@ async function dispatchCampaign(admin: Admin, campaignId: string) {
         provider,
         status: "accepted",
       });
-      await admin.from("ticketing_campaign_recipients").update({ status: "sent", updated_at: new Date().toISOString() }).eq("id", recipient.id);
+      if (messageId) {
+        await admin.from("ticketing_campaign_recipients").update({ provider_message_ref: messageId.slice(0, 200) }).eq("id", recipient.id);
+      }
+      // A delivery report may already have arrived; don't overwrite it.
+      await admin.from("ticketing_campaign_recipients").update({ status: "sent", updated_at: new Date().toISOString() })
+        .eq("id", recipient.id).in("status", ["pending", "queued"]);
       delivered += 1;
     } catch (error) {
       const message = error instanceof Error ? error.message.slice(0, 1000) : "Campaign delivery failed";
@@ -125,16 +172,15 @@ async function dispatchCampaign(admin: Admin, campaignId: string) {
       failed += 1;
     }
   }
-  const totals = await admin.from("ticketing_campaign_recipients").select("status").eq("campaign_id", campaignId);
-  const rows = totals.data || [];
-  const sent = rows.filter((row) => row.status === "sent" || row.status === "delivered").length;
-  const failedTotal = rows.filter((row) => row.status === "failed").length;
+  // Counts come from the recipients (sent, failed, delivered, opens, clicks).
+  const stats = await admin.rpc("ticketing_refresh_campaign_stats", { p_campaign: campaignId });
+  if (stats.error) throw stats.error;
+  const sent = Number((stats.data as { sent?: number }).sent || 0);
+  const failedTotal = Number((stats.data as { failed?: number }).failed || 0);
   await admin.from("ticketing_campaigns").update({
     status: failedTotal > 0 && sent === 0 ? "failed" : "sent",
-    delivered_count: sent,
-    failed_count: failedTotal,
     sent_at: new Date().toISOString(),
-    last_error: failedTotal > 0 ? `${failedTotal} of ${rows.length} deliveries failed` : null,
+    last_error: failedTotal > 0 ? `${failedTotal} of ${sent + failedTotal} deliveries failed` : null,
     updated_at: new Date().toISOString(),
   }).eq("id", campaignId);
   return { delivered, failed };

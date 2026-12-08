@@ -1480,6 +1480,16 @@ export class MockTicketingService implements TicketingService {
     found.lastTestAt = nowIso();
     return this.integrationsStatus();
   }
+  async sendTestMessage(input: { channel: "email" | "sms"; to: string; subject: string; message: string }) {
+    const to = input.to.trim();
+    if (input.channel === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+      throw new Error("This is an email: enter an email address to send the test to.");
+    }
+    if (input.channel === "sms" && !/^\+[1-9]\d{7,14}$/.test(to.replace(/[\s()-]/g, ""))) {
+      throw new Error("This is a text: enter a mobile number like +15551234567.");
+    }
+    // Demo: nothing is sent.
+  }
   async disconnectIntegration(channel: "email" | "sms") {
     this.demoIntegrations = this.demoIntegrations.filter((i) => i.channel !== channel);
     return this.integrationsStatus();

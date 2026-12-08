@@ -197,6 +197,8 @@ export interface TicketingService {
   /** Sends a real test message through the team's own account. */
   testIntegration(channel: "email" | "sms", to: string): Promise<IntegrationsStatus>;
   disconnectIntegration(channel: "email" | "sms"): Promise<IntegrationsStatus>;
+  /** Campaigns: send the message as written to yourself (marked [Test]). */
+  sendTestMessage(input: { channel: "email" | "sms"; to: string; subject: string; message: string }): Promise<void>;
   /** The new-event wizard's choices: readiness checklists, team, Crew contacts, venues. */
   getEventWizardOptions(): Promise<EventWizardOptions>;
   /** Creates the canonical Covert OS event (same document and channel as Covert OS's wizard). */

@@ -45,6 +45,14 @@ const inputSchema = z.discriminatedUnion("action", [
     to: z.string().min(3).max(254),
   }),
   z.object({ action: z.literal("disconnect"), channel: z.enum(["email", "sms"]) }),
+  // Campaigns › Message › Send a test to me: the message as written (sample names filled in).
+  z.object({
+    action: z.literal("send_test_message"),
+    channel: z.enum(["email", "sms"]),
+    to: z.string().min(3).max(254),
+    subject: z.string().max(200).default(""),
+    message: z.string().min(1).max(2000),
+  }),
 ]);
 
 type Listed = { organizationId: string; integrations: Record<string, unknown>[] };
@@ -56,8 +64,49 @@ Deno.serve(async (request) => {
   try {
     const user = await authenticatedUser(request);
     const input = inputSchema.parse(await request.json());
-    // Managers only: the database checks it (and names the team) for every action.
     const mine = authenticatedClient(request);
+
+    // Anyone who can send campaigns (managers and full-access staff) can test a message on
+    // themselves, through the team's own account or the platform's default.
+    if (input.action === "send_test_message") {
+      const access = await mine.rpc("ticketing_my_access");
+      const me = access.data as { organizationId?: string; level?: string } | null;
+      if (access.error || !me?.organizationId || !["owner", "manager", "full"].includes(String(me.level))) {
+        throw new Error("Access denied");
+      }
+      const admin = serviceClient();
+      const scope = Array.from(
+        new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`test-message:${user.id}`))),
+        (b) => b.toString(16).padStart(2, "0"),
+      ).join("");
+      const allowed = await admin.rpc("ticketing_consume_rate_limit", { p_scope_hash: scope, p_max_requests: 10, p_window_seconds: 3600 });
+      if (allowed.data !== true) return json({ error: "That's 10 tests this hour. Try again later." }, 429);
+      const to = input.to.trim().replace(input.channel === "sms" ? /[\s()-]/g : /^$/, "");
+      if (input.channel === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+        return json({ error: "This is an email: enter an email address to send the test to." }, 422);
+      }
+      if (input.channel === "sms" && !/^\+[1-9]\d{7,14}$/.test(to)) {
+        return json({ error: "This is a text: enter a mobile number like +15551234567." }, 422);
+      }
+      const accounts = await teamAccounts(admin, me.organizationId);
+      try {
+        if (input.channel === "email") {
+          await sendEmail({
+            to,
+            subject: `[Test] ${input.subject.trim() || "Message preview"}`,
+            text: input.message,
+            html: textToHtml(input.message),
+          }, accounts.email);
+        } else {
+          await sendSms(to, `[Test] ${input.message}`, {}, accounts.sms);
+        }
+        return json({ ok: true });
+      } catch (error) {
+        return json({ error: error instanceof Error ? error.message.slice(0, 500) : "The test didn't send." }, 422);
+      }
+    }
+
+    // Everything else is managers only: the database checks it (and names the team).
     const listed = await mine.rpc("ticketing_list_integrations");
     if (listed.error) throw new Error("Access denied");
     const org = (listed.data as Listed).organizationId;

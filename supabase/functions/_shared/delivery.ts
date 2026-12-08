@@ -149,7 +149,10 @@ async function failure(provider: string, response: Response) {
 const fromHeader = (account: EmailAccount) =>
   account.fromName ? `${account.fromName.replace(/[<>"]/g, "")} <${account.fromEmail}>` : account.fromEmail;
 
-async function sendWithResend(account: EmailAccount, message: EmailMessage) {
+/** What the provider accepted: its name and its id for the message (when it gives one). */
+export type Delivered = { provider: string; messageId: string | null };
+
+async function sendWithResend(account: EmailAccount, message: EmailMessage): Promise<string | null> {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.apiKey}` },
@@ -172,9 +175,11 @@ async function sendWithResend(account: EmailAccount, message: EmailMessage) {
     }),
   });
   if (!response.ok) throw await failure("Resend", response);
+  const body = (await response.json().catch(() => null)) as { id?: string } | null;
+  return body?.id || null;
 }
 
-async function sendWithSendGrid(account: EmailAccount, message: EmailMessage) {
+async function sendWithSendGrid(account: EmailAccount, message: EmailMessage): Promise<string | null> {
   const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.apiKey}` },
@@ -200,15 +205,15 @@ async function sendWithSendGrid(account: EmailAccount, message: EmailMessage) {
     }),
   });
   if (!response.ok) throw await failure("SendGrid", response);
+  return response.headers.get("x-message-id");
 }
 
-/** Sends an email through the given account, else the platform's. Returns the provider used. */
-export async function sendEmail(message: EmailMessage, account?: EmailAccount | null) {
+/** Sends an email through the given account, else the platform's. */
+export async function deliverEmail(message: EmailMessage, account?: EmailAccount | null): Promise<Delivered> {
   const use = account || platformEmailAccount();
   if (use) {
-    if (use.provider === "sendgrid") await sendWithSendGrid(use, message);
-    else await sendWithResend(use, message);
-    return use.provider;
+    const messageId = use.provider === "sendgrid" ? await sendWithSendGrid(use, message) : await sendWithResend(use, message);
+    return { provider: use.provider, messageId };
   }
   if (!relayConfigured("email")) notConfigured("email");
   await relay("email", {
@@ -218,20 +223,33 @@ export async function sendEmail(message: EmailMessage, account?: EmailAccount | 
     message: message.text,
     ...(message.relay || {}),
   });
-  return providerName("email");
+  return { provider: providerName("email"), messageId: null };
 }
 
-/** Sends a text through the given Twilio account, else the platform's. Returns the provider used. */
-export async function sendSms(
+/** Sends an email; returns the provider used. */
+export async function sendEmail(message: EmailMessage, account?: EmailAccount | null) {
+  return (await deliverEmail(message, account)).provider;
+}
+
+/** The Twilio account a text goes out through (the team's, else the platform's). */
+export const smsAccountFor = (account?: SmsAccount | null) => account || platformSmsAccount();
+
+/**
+ * Sends a text through the given Twilio account, else the platform's. statusCallback asks Twilio
+ * to report delivery there (campaign results).
+ */
+export async function deliverSms(
   to: string,
   text: string,
   meta: Record<string, unknown> = {},
   account?: SmsAccount | null,
-) {
-  const use = account || platformSmsAccount();
+  options: { statusCallback?: string } = {},
+): Promise<Delivered> {
+  const use = smsAccountFor(account);
   if (use) {
     const form = new URLSearchParams({ To: to, Body: text });
     form.set(use.from.startsWith("MG") ? "MessagingServiceSid" : "From", use.from);
+    if (options.statusCallback) form.set("StatusCallback", options.statusCallback);
     const response = await fetch(
       `https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(use.accountSid)}/Messages.json`,
       {
@@ -244,11 +262,22 @@ export async function sendSms(
       },
     );
     if (!response.ok) throw await failure("Twilio", response);
-    return "twilio";
+    const body = (await response.json().catch(() => null)) as { sid?: string } | null;
+    return { provider: "twilio", messageId: body?.sid || null };
   }
   if (!relayConfigured("sms")) notConfigured("sms");
   await relay("sms", { to, channel: "sms", message: text, ...meta });
-  return providerName("sms");
+  return { provider: providerName("sms"), messageId: null };
+}
+
+/** Sends a text; returns the provider used. */
+export async function sendSms(
+  to: string,
+  text: string,
+  meta: Record<string, unknown> = {},
+  account?: SmsAccount | null,
+) {
+  return (await deliverSms(to, text, meta, account)).provider;
 }
 
 export const escapeHtml = (value: string) =>
@@ -257,6 +286,18 @@ export const escapeHtml = (value: string) =>
     (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[char]!,
   );
 
-/** Plain text with line breaks as simple, readable HTML. */
-export const textToHtml = (text: string) =>
-  `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.5;color:#111">${escapeHtml(text).replace(/\n/g, "<br>")}</div>`;
+/** Web links in a message (trailing punctuation stays outside the link). */
+export const LINK_PATTERN = /https?:\/\/[^\s<>"'()\]]+/g;
+export const splitTrailing = (match: string) => {
+  const link = match.replace(/[.,!?;:]+$/, "");
+  return { link, tail: match.slice(link.length) };
+};
+
+/** Plain text with line breaks as simple, readable HTML; web links can be tapped. */
+export const textToHtml = (text: string) => {
+  const linked = escapeHtml(text).replace(LINK_PATTERN, (match) => {
+    const { link, tail } = splitTrailing(match);
+    return `<a href="${link}" style="color:#B7791F">${link}</a>${tail}`;
+  });
+  return `<div style="font-family:-apple-system,Segoe UI,Roboto,sans-serif;font-size:15px;line-height:1.5;color:#111">${linked.replace(/\n/g, "<br>")}</div>`;
+};

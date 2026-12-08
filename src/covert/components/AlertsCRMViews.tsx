@@ -36,7 +36,8 @@ import {
 import { AudiencePicker } from "./AudiencePicker";
 import { AutomationSettingsView } from "./AutomationSettingsView";
 import { MessageComposer, type MessageChannel } from "./MessageComposer";
-import { audienceLabel } from "../messaging";
+import { audienceLabel, renderTemplate, sampleVariables } from "../messaging";
+import { formatSuggestion, timingSuggestions, toLocalInput } from "../campaignTiming";
 import { getTicketingService } from "../services";
 
 function deriveLifecycleStage(c: Customer): NonNullable<Customer["lifecycleStage"]> {
@@ -179,6 +180,16 @@ export function AlertsHubView({
   const [sentFilter, setSentFilter] = useState<"all" | "email" | "sms" | "failed">("all");
   const [sentLimit, setSentLimit] = useState(15);
   const [showName, setShowName] = useState(false);
+  // Send a test to me: the address is remembered on this device.
+  const [testTo, setTestTo] = useState(() => {
+    try {
+      return localStorage.getItem("covert-campaign-test-to") || "";
+    } catch {
+      return "";
+    }
+  });
+  const [testing, setTesting] = useState(false);
+  const [testNote, setTestNote] = useState<{ ok: boolean; text: string } | null>(null);
   const service = useMemo(() => getTicketingService(), []);
   // Which channels can actually send (the team's own account or the platform's default).
   const [missingChannels, setMissingChannels] = useState<string[]>([]);
@@ -337,10 +348,13 @@ export function AlertsHubView({
             ? `Sends ${formatWhen(c.scheduledFor)}`
             : "Sending now…"
         : formatWhen(c.sentAt);
+    const r = results(c);
     const stats =
       kind === "sent"
         ? [
             c.deliveredCount != null ? `${c.deliveredCount} sent` : c.recipientCount ? `${c.recipientCount} people` : "",
+            r.openRate != null ? `${r.openRate}% opened` : "",
+            r.clickRate != null ? `${r.clickRate}% clicked` : "",
             c.failedCount ? `${c.failedCount} failed` : "",
           ]
         : [c.recipientCount ? `${c.recipientCount} ${c.recipientCount === 1 ? "person" : "people"}` : ""];
@@ -371,6 +385,22 @@ export function AlertsHubView({
               {channelName(c)} · {c.segment}
               {c.subject ? ` · “${c.subject}”` : ""}
             </p>
+            {kind === "sent" && (c.deliveredCount || c.failedCount) ? (
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" aria-label="Results">
+                <ResultTile label="Sent" value={c.deliveredCount ?? 0} />
+                {c.channel !== "email" && (c.confirmedCount ?? 0) > 0 && (
+                  <ResultTile label="Texts delivered" value={c.confirmedCount ?? 0} />
+                )}
+                {r.openRate != null && <ResultTile label="Opened" value={c.openCount ?? 0} rate={r.openRate} />}
+                <ResultTile label="Clicked" value={c.clickCount ?? 0} rate={r.clickRate ?? 0} />
+                <ResultTile label="Failed" value={c.failedCount ?? 0} warn={(c.failedCount ?? 0) > 0} />
+              </div>
+            ) : null}
+            {kind === "sent" && r.openRate != null && (
+              <p className="text-[10px] text-[#676C7A]">
+                Opens are approximate: some mail apps load images without the email being opened.
+              </p>
+            )}
             <p className="whitespace-pre-wrap rounded-xl bg-white/[0.03] p-3 text-[13px] leading-relaxed text-[#C8CDD8]">{c.message}</p>
             {c.lastError && <p className="text-[11px] text-[#F87171]">{c.lastError}</p>}
             <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
@@ -433,6 +463,35 @@ export function AlertsHubView({
     (a.status === "draft" ? 1 : 0) - (b.status === "draft" ? 1 : 0) ||
     String(a.scheduledFor || a.sentAt).localeCompare(String(b.scheduledFor || b.sentAt)),
   );
+
+  // Suggested send times for the chosen template and event (event's own timezone).
+  const suggestions = timingSuggestions(recipeId, event);
+
+  // Which channel a test goes out on: the message's, or for SMS + Email whatever was typed.
+  const testChannel: "email" | "sms" = channel === "both" ? (testTo.includes("@") ? "email" : "sms") : channel;
+  const sendTest = async () => {
+    setTesting(true);
+    setTestNote(null);
+    const vars = sampleVariables(event, sampleName);
+    try {
+      await service.sendTestMessage({
+        channel: testChannel,
+        to: testTo.trim(),
+        subject: renderTemplate(subject, vars),
+        message: renderTemplate(message, vars),
+      });
+      try {
+        localStorage.setItem("covert-campaign-test-to", testTo.trim());
+      } catch {
+        // Storage unavailable: nothing to remember.
+      }
+      setTestNote({ ok: true, text: `Test sent to ${testTo.trim()}. It can take a minute to arrive.` });
+    } catch (cause) {
+      setTestNote({ ok: false, text: cause instanceof Error ? cause.message : "The test didn't send." });
+    } finally {
+      setTesting(false);
+    }
+  };
 
   // Why the send button can't be used yet, in plain words (shown under it).
   const blockedReason = !message.trim()
@@ -671,6 +730,37 @@ export function AlertsHubView({
                 sampleEvent={event}
                 sampleName={sampleName}
               />
+              <div className="space-y-1.5 border-t border-white/[0.06] pt-3">
+                <span className="block text-[11px] font-semibold text-[#8C92A0]">Send a test to me</span>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                  <input
+                    value={testTo}
+                    onChange={(e) => setTestTo(e.target.value)}
+                    aria-label="Send a test to"
+                    type={channel === "sms" ? "tel" : channel === "email" ? "email" : "text"}
+                    placeholder={channel === "sms" ? "+15551234567" : channel === "email" ? "you@example.com" : "Email or mobile number"}
+                    className="co-input py-2 text-[13px]"
+                  />
+                  <button
+                    type="button"
+                    disabled={testing || !testTo.trim() || !message.trim()}
+                    onClick={() => void sendTest()}
+                    className="flex min-h-[40px] items-center gap-1.5 whitespace-nowrap rounded-xl border border-white/10 px-3 text-[12px] font-semibold text-white/80 disabled:opacity-40"
+                  >
+                    <Send size={13} /> {testing ? "Sending…" : "Send test"}
+                  </button>
+                </div>
+                {testNote && (
+                  <p className={`text-[11px] ${testNote.ok ? "text-emerald-300" : "text-[#F87171]"}`} role="status">
+                    {testNote.text}
+                  </p>
+                )}
+                {!testNote && (
+                  <p className="text-[10px] text-[#676C7A]">
+                    Sample names fill the merge fields; it arrives marked [Test].
+                  </p>
+                )}
+              </div>
             </Card>
 
             <Card className="space-y-3">
@@ -691,6 +781,35 @@ export function AlertsHubView({
                   </button>
                 ))}
               </div>
+              {suggestions.length > 0 && (
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-semibold text-[#8C92A0]">Suggested</span>
+                  <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5">
+                    {suggestions.map((s) => {
+                      const value = toLocalInput(s.at);
+                      const on = when === "later" && scheduledAt === value;
+                      return (
+                        <button
+                          key={s.id}
+                          type="button"
+                          aria-pressed={on}
+                          onClick={() => {
+                            setWhen("later");
+                            setScheduledAt(value);
+                            hapticFeedback("light");
+                          }}
+                          className={`flex shrink-0 flex-col items-start whitespace-nowrap rounded-xl border px-3 py-1.5 text-left ${
+                            on ? "border-[#F5A524]/50 bg-[#F5A524]/12" : "border-white/[0.08] bg-[#0B0C10]"
+                          }`}
+                        >
+                          <span className={`text-[12px] font-semibold ${on ? "text-[#F5A524]" : "text-[#F0F1F5]"}`}>{s.label}</span>
+                          <span className="text-[10px] tabular-nums text-[#8C92A0]">{formatSuggestion(s.at)}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               {when === "later" && (
                 <input
                   type="datetime-local"
@@ -735,6 +854,28 @@ export function AlertsHubView({
         )}
       </div>
     </MobileScreen>
+  );
+}
+
+/** Open and click rates for a sent campaign (null when they don't apply). */
+function results(c: Campaign) {
+  const sent = c.deliveredCount ?? 0;
+  const emails = c.emailSentCount ?? 0;
+  return {
+    openRate: emails > 0 ? Math.round(((c.openCount ?? 0) / emails) * 100) : null,
+    clickRate: sent > 0 && c.clickCount != null ? Math.round(((c.clickCount ?? 0) / sent) * 100) : null,
+  };
+}
+
+function ResultTile({ label, value, rate, warn }: { label: string; value: number; rate?: number; warn?: boolean }) {
+  return (
+    <div className="rounded-xl bg-white/[0.04] px-3 py-2">
+      <p className={`text-[16px] font-bold tabular-nums ${warn ? "text-[#F87171]" : "text-[#F0F1F5]"}`}>
+        {value}
+        {rate != null && <span className="ml-1 text-[11px] font-semibold text-[#8C92A0]">{rate}%</span>}
+      </p>
+      <p className="text-[11px] text-[#8C92A0]">{label}</p>
+    </div>
   );
 }
 

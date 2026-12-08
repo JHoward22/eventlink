@@ -660,6 +660,9 @@ export class SupabaseTicketingService implements TicketingService {
         category: eventCategory(row.event_type),
         date: row.event_date || "",
         time: row.show_time || row.doors_time || "",
+        doorsTime: row.doors_time || undefined,
+        showTime: row.show_time || undefined,
+        timezone: row.timezone || undefined,
         venue: row.venue || "",
         city: row.city || "",
         image: row.artwork_url || "",
@@ -983,6 +986,10 @@ export class SupabaseTicketingService implements TicketingService {
       scheduledFor: row.scheduled_at || undefined,
       deliveredCount: row.delivered_count,
       failedCount: row.failed_count,
+      emailSentCount: row.email_sent_count,
+      confirmedCount: row.confirmed_count,
+      openCount: row.open_count,
+      clickCount: row.click_count,
       version: row.version,
       lastError: row.last_error || undefined,
     }));
@@ -2485,6 +2492,10 @@ export class SupabaseTicketingService implements TicketingService {
     this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Integrations");
     await this.invoke("ticketing-integrations", { action: "disconnect", channel }, z.unknown());
     return this.getIntegrations();
+  }
+  async sendTestMessage(input: { channel: "email" | "sms"; to: string; subject: string; message: string }) {
+    this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Test messages");
+    await this.invoke("ticketing-integrations", { action: "send_test_message", ...input }, z.unknown());
   }
   /** Send now: ask the delivery function to run right away instead of at the next minute. */
   private kickDelivery() {

@@ -137,6 +137,10 @@ export interface Event {
   /** People who opened the public ticket page (one per visitor per day); staff only. */
   pageVisits?: number;
   publicSlug?: string;
+  /** "HH:mm" in the event's own timezone (from the Covert OS brief). */
+  doorsTime?: string;
+  showTime?: string;
+  timezone?: string;
   salesStartAt?: string;
   salesEndAt?: string;
   ticketingPolicy?: EventPolicy;
@@ -298,6 +302,11 @@ export interface Campaign {
   scheduledFor?: string;
   deliveredCount?: number;
   failedCount?: number;
+  /** Results: emails sent, texts Twilio confirmed delivered, people who opened (email) or clicked. */
+  emailSentCount?: number;
+  confirmedCount?: number;
+  openCount?: number;
+  clickCount?: number;
   version?: number;
   lastError?: string;
 }

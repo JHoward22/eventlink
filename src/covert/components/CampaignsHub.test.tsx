@@ -2,12 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Campaign } from "../types";
 
-const service = { previewAudience: vi.fn(), getIntegrations: vi.fn() };
+const service = { previewAudience: vi.fn(), getIntegrations: vi.fn(), sendTestMessage: vi.fn() };
 vi.mock("../services", () => ({ getTicketingService: () => service }));
 
 import { AlertsHubView } from "./AlertsCRMViews";
 
-const event = { id: "EV-1", name: "Spring Clash", status: "Live", tiers: [], date: "2027-05-02" } as never;
+const event = {
+  id: "EV-1", name: "Spring Clash", status: "Live", tiers: [], date: "2099-05-02", venue: "Hall",
+  doorsTime: "19:00", timezone: "America/New_York",
+} as never;
 const sent = (i: number, patch: Partial<Campaign> = {}): Campaign => ({
   id: `c${i}`,
   name: `Blast ${i}`,
@@ -102,5 +105,66 @@ describe("Campaigns", () => {
     fireEvent.click(row);
     expect(screen.getByRole("button", { name: /Send now/ })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel Blast 4" })).toBeInTheDocument();
+  });
+
+  it("shows each sent message's results: sent, opened, clicked and failed", () => {
+    renderHub([sent(2, { channel: "email", deliveredCount: 200, emailSentCount: 200, openCount: 90, clickCount: 30, failedCount: 4 })]);
+    fireEvent.click(screen.getByRole("tab", { name: /^Sent$/ }));
+    const row = screen.getByRole("button", { name: /Blast 2/ });
+    expect(within(row).getByText(/200 sent · 45% opened · 15% clicked · 4 failed/)).toBeInTheDocument();
+    fireEvent.click(row);
+    const results = screen.getByLabelText("Results");
+    expect(within(results).getByText("Opened")).toBeInTheDocument();
+    expect(within(results).getByText("45%")).toBeInTheDocument();
+    expect(within(results).getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByText(/Opens are approximate/)).toBeInTheDocument();
+  });
+
+  it("texts show Twilio-confirmed deliveries and no open rate", () => {
+    renderHub([sent(3, { channel: "sms", deliveredCount: 50, confirmedCount: 48, clickCount: 5, emailSentCount: 0 })]);
+    fireEvent.click(screen.getByRole("tab", { name: /^Sent$/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Blast 3/ }));
+    const results = screen.getByLabelText("Results");
+    expect(within(results).getByText("Texts delivered")).toBeInTheDocument();
+    expect(within(results).queryByText("Opened")).not.toBeInTheDocument();
+  });
+
+  it("sends a test of the message, with sample names filled in", async () => {
+    service.sendTestMessage.mockResolvedValue(undefined);
+    renderHub();
+    fireEvent.click(screen.getByRole("button", { name: "Doors tonight" }));
+    fireEvent.change(screen.getByLabelText("Send a test to"), { target: { value: "+15555550100" } });
+    fireEvent.click(screen.getByRole("button", { name: /Send test/ }));
+    await waitFor(() => expect(service.sendTestMessage).toHaveBeenCalled());
+    const sentTest = service.sendTestMessage.mock.calls[0][0];
+    expect(sentTest.channel).toBe("sms");
+    expect(sentTest.to).toBe("+15555550100");
+    expect(sentTest.message).toContain("Spring Clash");
+    expect(sentTest.message).not.toContain("{{");
+    expect(await screen.findByText(/Test sent to \+15555550100/)).toBeInTheDocument();
+  });
+
+  it("shows why a test didn't send", async () => {
+    service.sendTestMessage.mockRejectedValue(new Error("SMS delivery is not set up. Connect Twilio in Settings › Integrations."));
+    renderHub();
+    fireEvent.click(screen.getByRole("button", { name: "Doors tonight" }));
+    fireEvent.change(screen.getByLabelText("Send a test to"), { target: { value: "+15555550100" } });
+    fireEvent.click(screen.getByRole("button", { name: /Send test/ }));
+    expect(await screen.findByText(/Connect Twilio in Settings/)).toBeInTheDocument();
+  });
+
+  it("suggests send times for the template and fills in the schedule", () => {
+    renderHub();
+    fireEvent.click(screen.getByRole("button", { name: "Doors tonight" }));
+    const chip = screen.getByRole("button", { name: /3 hours before doors/ });
+    fireEvent.click(chip);
+    expect(chip).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("Send at")).toHaveValue(
+      (() => {
+        const at = new Date("2099-05-02T20:00:00Z");
+        const pad = (n: number) => String(n).padStart(2, "0");
+        return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}T${pad(at.getHours())}:${pad(at.getMinutes())}`;
+      })(),
+    );
   });
 });
