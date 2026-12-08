@@ -11,19 +11,16 @@ const inputSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('revoke'), deviceId: z.string().uuid() })
 ]);
 
+// One rule for who may scan an event, kept in the database (ticketing_actor_can_scan, 0088): managers,
+// full-access and every-event door staff scan every event of their organization; chosen-event door
+// staff scan the events a manager gave them. The scan itself (ticketing_accept_scan) checks the same.
 async function access(admin: ReturnType<typeof serviceClient>, eventId: string, userId: string) {
   const event = await admin.from('ticketing_events').select('organization_id').eq('event_id', eventId).single();
   if (event.error) throw event.error;
-  const [membership, assignment, capability] = await Promise.all([
-    admin.from('organization_memberships').select('role,active,status').eq('organization_id', event.data.organization_id).eq('user_id', userId).maybeSingle(),
-    admin.from('ticketing_event_assignments').select('assignment_role,valid_from,valid_until').eq('event_id', eventId).eq('user_id', userId).in('assignment_role', ['manager','scanner']),
-    admin.from('ticketing_staff_capabilities').select('capability').eq('organization_id', event.data.organization_id).eq('user_id', userId).eq('capability', 'ticketing.scan').maybeSingle()
-  ]);
-  const manager = membership.data?.active && membership.data.status === 'active' && ['owner_admin','manager_producer'].includes(membership.data.role);
-  const now = Date.now();
-  const assigned = (assignment.data || []).some((row) => (!row.valid_from || new Date(row.valid_from).getTime() <= now) && (!row.valid_until || new Date(row.valid_until).getTime() >= now));
-  if (!manager && !(assigned && capability.data)) throw new Error('Access denied');
-  return { organizationId: event.data.organization_id, manager };
+  const allowed = await admin.rpc('ticketing_actor_can_scan', { p_event: eventId, p_actor: userId });
+  if (allowed.error) throw allowed.error;
+  if (allowed.data !== true) throw new Error('Access denied');
+  return { organizationId: event.data.organization_id };
 }
 
 Deno.serve(async (request) => {

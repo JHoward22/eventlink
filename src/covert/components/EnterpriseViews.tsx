@@ -1081,7 +1081,7 @@ export function SettingsView({
         <Reveal as="section" index={1} className="space-y-2">
           <StickySectionHeader label="Organization" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-            {access.canManageTeam && onViewTeam && settingsRow("Team & access", "Choose who gets full access or the door scanner only", onViewTeam)}
+            {access.canManageTeam && onViewTeam && settingsRow("Team & access", "Full access, or the door scanner at every event or chosen events", onViewTeam)}
             {settingsRow("Notifications", "Push alerts for sales and door scans", () => setSubPage("notif-prefs"))}
           </div>
         </Reveal>

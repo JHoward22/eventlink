@@ -10,7 +10,6 @@ import {
   Copy,
   Database,
   DollarSign,
-  ExternalLink,
   Eye,
   Home,
   Layout,
@@ -87,6 +86,7 @@ import { AudiencePicker } from "./AudiencePicker";
 import { MessageComposer } from "./MessageComposer";
 import { FinancesView } from "./FinancesView";
 import { TeamAccessView } from "./TeamAccessView";
+import { NewEventWizard } from "./NewEventWizard";
 import { PlatformAdminView } from "./PlatformAdminView";
 import { audienceLabel } from "../messaging";
 import { getTicketingService } from "../services";
@@ -287,6 +287,12 @@ export function PromoterLayout({
   const viewingEvent = events.find((e) => e.id === viewingEventId) || null;
   const viewingCustomer = customers.find((c) => c.id === viewingCustomerId) || null;
   const productionMode = providerState.dataMode === "supabase";
+  // Managers create the canonical event here with the same wizard as Covert OS.
+  const canCreateEvents = !productionMode || access.canManageTeam;
+  const openNewEvent = () => {
+    setEditingEvent(null);
+    setSubPage("create-event");
+  };
   const unreadNotifs = notifications.filter((n) => !n.isRead).length;
 
   const navItems = [
@@ -323,19 +329,29 @@ export function PromoterLayout({
     ["home", "events", "alerts", "ops"].includes(item.id),
   );
   const quickActions = [
-    {
-      label: productionMode ? "Event setup" : "New event",
-      hint: productionMode ? "Configure the next event's products" : "Create a demo event",
-      icon: Calendar,
-      run: () => {
-        if (productionMode && nextEvent) onOpenTicketSetup(nextEvent.id);
-        else if (productionMode) setActiveTab("events");
-        else {
-          setEditingEvent(null);
-          setSubPage("create-event");
-        }
-      },
-    },
+    ...(canCreateEvents
+      ? [
+          {
+            label: "New event",
+            hint: productionMode ? "Same wizard as Covert OS" : "Create a demo event",
+            icon: Plus,
+            run: openNewEvent,
+          },
+        ]
+      : []),
+    ...(productionMode
+      ? [
+          {
+            label: "Event setup",
+            hint: "Configure the next event's products",
+            icon: Calendar,
+            run: () => {
+              if (nextEvent) onOpenTicketSetup(nextEvent.id);
+              else setActiveTab("events");
+            },
+          },
+        ]
+      : []),
     {
       label: "Door scanner",
       hint: "Open assigned-event check-in",
@@ -580,14 +596,11 @@ export function PromoterLayout({
       </div>
 
       <div className="space-y-2.5 pt-5 border-t border-white/[0.08]">
-        {!productionMode && (
+        {canCreateEvents && (
           <Button
             variant="primary"
             className="w-full min-h-[42px] text-[13px]"
-            onClick={() => {
-              setEditingEvent(null);
-              setSubPage("create-event");
-            }}
+            onClick={openNewEvent}
           >
             <Plus size={16} />
             New Event
@@ -615,39 +628,19 @@ export function PromoterLayout({
 
   const renderContent = () => {
     if (subPage === "create-event") {
-      if (productionMode && !editingEvent) {
+      // New events use the Covert OS wizard (demo mode too); the old editor only edits demo events.
+      if (!editingEvent) {
         return (
-          <MobileScreen header={<MobileHeader title="New Event" onBack={() => setSubPage(null)} />}>
-            <div className="flex flex-col items-center justify-center min-h-[60vh] text-center px-6 gap-5">
-              <div className="grid h-14 w-14 place-items-center rounded-2xl bg-[#F5A524]/12">
-                <ExternalLink size={26} className="text-[#F5A524]" />
-              </div>
-              <div className="space-y-2">
-                <h2 className="text-[22px] font-bold text-white tracking-[-0.02em]">Create events in Covert OS</h2>
-                <p className="text-[14px] text-white/50 leading-relaxed max-w-[320px]">
-                  Events are created and managed in Covert OS. Once published there, they sync here automatically for ticketing setup.
-                </p>
-              </div>
-              {covertOsBaseUrl ? (
-                <a
-                  href={`${covertOsBaseUrl}/events`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-2 min-h-[48px] px-6 rounded-full bg-[#F5A524] text-black font-bold text-[15px]"
-                >
-                  Open Covert OS <ExternalLink size={15} />
-                </a>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setSubPage(null)}
-                  className="inline-flex items-center gap-2 min-h-[48px] px-6 rounded-full bg-white/[0.08] text-white font-semibold text-[15px] border border-white/10"
-                >
-                  Back to Events
-                </button>
-              )}
-            </div>
-          </MobileScreen>
+          <NewEventWizard
+            covertOsBaseUrl={covertOsBaseUrl}
+            onCancel={() => setSubPage(null)}
+            onCreated={(eventId, setUpTickets, name) => {
+              setSubPage(null);
+              if (setUpTickets) onOpenTicketSetup(eventId);
+              else setActiveTab("events");
+              showToast(`${name || "Event"} created.${productionMode ? " It's in Covert OS too." : ""}`);
+            }}
+          />
         );
       }
       return (
@@ -807,6 +800,7 @@ export function PromoterLayout({
           bottomNav={bottomNav}
           onBack={goBack}
           covertOsBaseUrl={covertOsBaseUrl}
+          events={liveEvents}
         />
       );
     }
@@ -885,11 +879,11 @@ export function PromoterLayout({
             <MobileHeader
               title="Events"
               rightAction={
-                !productionMode ? (
+                canCreateEvents ? (
                   <button
                     type="button"
                     aria-label="New Event"
-                    onClick={() => { setEditingEvent(null); setSubPage("create-event"); }}
+                    onClick={openNewEvent}
                     className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-full bg-[#F5A524] px-4 text-[13px] font-bold text-black"
                   >
                     <Plus size={16} />
@@ -997,12 +991,12 @@ export function PromoterLayout({
                 <p className="text-sm text-muted-foreground">
                   No {eventFilter === "Past" ? "past" : "upcoming"} events.
                 </p>
-                {!productionMode ? (
-                  <Button variant="primary" onClick={() => { setEditingEvent(null); setSubPage("create-event"); }} className="mx-auto">
+                {canCreateEvents ? (
+                  <Button variant="primary" onClick={openNewEvent} className="mx-auto">
                     Create Event
                   </Button>
                 ) : (
-                  <p className="text-xs text-muted-foreground">Create the canonical event in Covert OS.</p>
+                  <p className="text-xs text-muted-foreground">A manager creates events here or in Covert OS.</p>
                 )}
               </Card>
             )}
@@ -1115,11 +1109,9 @@ export function PromoterLayout({
               </span>
               <div className="grid grid-cols-2 gap-2.5">
                 {[
-                  {
-                    label: productionMode ? "Events & tickets" : "New Event",
-                    icon: productionMode ? Calendar : Plus,
-                    action: () => { if (productionMode) setActiveTab("events"); else { setEditingEvent(null); setSubPage("create-event"); } }
-                  },
+                  canCreateEvents
+                    ? { label: "New Event", icon: Plus, action: openNewEvent }
+                    : { label: "Events & tickets", icon: Calendar, action: () => setActiveTab("events") },
                   { label: "Door Scanner", icon: Scan, action: onEnterDoorMode },
                   { label: productionMode ? "Orders" : "Campaigns", icon: productionMode ? ShoppingBag : Megaphone, action: () => setActiveTab(productionMode ? "orders" : "alerts") },
                   { label: "Reports", icon: BarChart3, action: () => setActiveTab("reports") },
@@ -2135,10 +2127,25 @@ function CreateEventFlow({
 
 // --- Event Management — 8-tab Posh-identical layout ---
 
-/** Who can work this event: access is set once per person for every event, in Team & access. */
-function EventTeamPanel({ onManageTeam }: { onManageTeam?: (() => void) | undefined }) {
+/**
+ * Who can work this event. Managers and full-access staff run every event; door staff scan every
+ * event or only the events a manager picked. Managers give or take the door at this event here
+ * (the rest of each person's access is set in Team & access).
+ */
+function EventTeamPanel({
+  eventId,
+  onManageTeam,
+  showToast,
+}: {
+  eventId: string;
+  onManageTeam?: (() => void) | undefined;
+  showToast?: (message: string) => void;
+}) {
   const [team, setTeam] = useState<TeamMember[] | null>(null);
   const [hidden, setHidden] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const canAssign = Boolean(onManageTeam);
   useEffect(() => {
     let alive = true;
     getTicketingService()
@@ -2149,20 +2156,45 @@ function EventTeamPanel({ onManageTeam }: { onManageTeam?: (() => void) | undefi
       alive = false;
     };
   }, []);
+  const doorHere = (m: TeamMember) => m.level === "event_door" && (m.doorEventIds || []).includes(eventId);
   const groups = [
     { label: "Full access", members: (team || []).filter((m) => m.level === "manager" || m.level === "full") },
-    { label: "Door scanner", members: (team || []).filter((m) => m.level === "door") },
+    { label: "Door · every event", members: (team || []).filter((m) => m.level === "door") },
+    { label: "Door · this event", members: (team || []).filter(doorHere) },
   ];
+  // Staff without organization-wide access can be given the door at this event.
+  const assignable = (team || []).filter(
+    (m) => (m.level === "none" || m.level === "event_door") && !doorHere(m),
+  );
+  const setDoor = async (member: TeamMember, active: boolean) => {
+    setBusy(member.userId);
+    setError(null);
+    try {
+      const service = getTicketingService();
+      await service.setScannerAssignment({ eventId, userId: member.userId, active });
+      setTeam(await service.listTeam());
+      showToast?.(active ? `${member.name} can scan this event.` : `${member.name} no longer scans this event.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "That change didn't save. Try again.");
+    } finally {
+      setBusy(null);
+    }
+  };
   return (
     <div className="space-y-4">
       <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 text-[12px] leading-relaxed text-white/55">
-        Managers and full-access staff can run this event. Door staff can scan tickets at every event.
-        Access is set once per person in Team &amp; access.
+        Managers and full-access staff can run this event. Door staff scan tickets at every event, or only at the
+        events a manager gives them{canAssign ? " (give the door at this event below)" : ""}.
       </div>
       {!hidden && !team && (
         <div className="flex justify-center py-6">
           <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
         </div>
+      )}
+      {error && (
+        <p className="rounded-xl bg-red-500/10 p-3 text-[12px] text-red-300" role="alert">
+          {error}
+        </p>
       )}
       {team &&
         groups.map((group) => (
@@ -2180,13 +2212,58 @@ function EventTeamPanel({ onManageTeam }: { onManageTeam?: (() => void) | undefi
                       {m.name.charAt(0).toUpperCase()}
                     </div>
                     <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-white">{m.name}</p>
-                    <span className="text-[11px] text-white/35">{m.level === "manager" ? "Manager" : group.label}</span>
+                    {group.label === "Door · this event" && canAssign ? (
+                      <button
+                        type="button"
+                        disabled={busy === m.userId}
+                        onClick={() => void setDoor(m, false)}
+                        className="rounded-full border border-white/10 px-3 py-1 text-[11px] font-semibold text-white/60 hover:text-red-300 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    ) : (
+                      <span className="text-[11px] text-white/35">{m.level === "manager" ? "Manager" : group.label}</span>
+                    )}
                   </div>
                 ))}
               </div>
             )}
           </div>
         ))}
+      {team && canAssign && (
+        <div className="space-y-2">
+          <p className="text-[13px] font-bold text-white">Give door access at this event</p>
+          {assignable.length === 0 ? (
+            <p className="text-[12px] text-white/35">Everyone on the team can already scan this event.</p>
+          ) : (
+            <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
+              {assignable.map((m) => (
+                <div key={m.userId} className="flex items-center gap-3 px-4 py-3">
+                  <div className="grid size-8 shrink-0 place-items-center rounded-full bg-white/[0.06] text-[12px] font-bold text-white/70">
+                    {m.name.charAt(0).toUpperCase()}
+                  </div>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-[13px] font-semibold text-white">{m.name}</span>
+                    <span className="block text-[11px] text-white/35">
+                      {m.level === "event_door"
+                        ? `Door at ${(m.doorEventIds || []).length} other event${(m.doorEventIds || []).length === 1 ? "" : "s"}`
+                        : "No access yet"}
+                    </span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={busy === m.userId}
+                    onClick={() => void setDoor(m, true)}
+                    className="flex items-center gap-1 rounded-full bg-[#F5A524] px-3 py-1.5 text-[11px] font-bold text-black disabled:opacity-50"
+                  >
+                    <Scan size={13} /> Door
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
       {onManageTeam && (
         <Button variant="outline" className="w-full" onClick={onManageTeam}>
           <Users size={16} /> Manage team access
@@ -3023,7 +3100,7 @@ function EventManagementView({
           )}
 
           {/* Team */}
-          {tab === "team" && <EventTeamPanel onManageTeam={onManageTeam} />}
+          {tab === "team" && <EventTeamPanel eventId={event.id} onManageTeam={onManageTeam} showToast={showToast} />}
 
           {/* Settings */}
           {tab === "settings" && (

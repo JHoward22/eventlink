@@ -654,7 +654,7 @@ export default function App() {
           <p className="text-[17px] font-bold">You don't have access yet</p>
           <p className="mt-2 text-[13px] leading-relaxed text-[#8C92A0]">
             Ask a manager to give you access in Settings › Team &amp; access. They can give you full
-            access or the door scanner only.
+            access, or the door scanner at every event or at chosen events.
           </p>
           <button
             type="button"
@@ -695,8 +695,8 @@ export default function App() {
               <div className="max-w-[360px] text-center">
                 <p className="text-[17px] font-bold">Event not found</p>
                 <p className="mt-2 text-[13px] leading-relaxed text-[#8C92A0]">
-                  This event isn't in Covert Tickets yet, or you don't have access to it. Events
-                  made in Covert OS appear here within a few seconds.
+                  This event isn't in Covert Tickets yet, or you don't have access to it. New events
+                  appear here within a few seconds.
                 </p>
                 <button
                   type="button"

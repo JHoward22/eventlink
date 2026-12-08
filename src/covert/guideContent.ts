@@ -69,7 +69,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         audience: "full",
         points: [
           "Covert Tickets sells and scans tickets for the events your team runs in Covert OS. Both apps share one account and one database.",
-          "Events are created in Covert OS. Once an event exists there, it shows up here for ticket setup.",
+          "Managers create events here (Events › New, or + › New event) or in Covert OS. Both use the same wizard and make the same event: it shows up in both apps, with its crew, checklist and production channel in Covert OS and its ticket setup here.",
           "Fans never see this side of the app. They buy from the public store page for each event.",
         ],
       },
@@ -79,13 +79,13 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         points: [
           "The bottom bar has Home, Events, the + button for quick actions, Campaigns and Settings. On a computer the same places are in the sidebar.",
           "Home shows your next event, quick links, the sales overview and recent activity.",
-          "The + button opens quick actions: event setup, the door scanner, reports, finances (if you have access) and a fan preview of the store.",
+          "The + button opens quick actions: new event (managers), event setup, the door scanner, reports, finances (if you have access) and a fan preview of the store.",
         ],
       },
       {
         heading: "Door scanner staff",
         points: [
-          "With door scanner access, the app opens straight to the scanner for the events you're assigned to. Everything else stays with your managers.",
+          "With door scanner access, the app opens straight to the scanner: for every event, or only the events a manager picked for you. Everything else stays with your managers.",
         ],
       },
     ],
@@ -96,6 +96,19 @@ export const GUIDE_TOPICS: GuideTopic[] = [
     summary: "Products, prices, release windows, codes and the public page.",
     audience: "full",
     sections: [
+      {
+        heading: "Create an event",
+        steps: [
+          "Open Events and tap New (or + › New event). Managers only.",
+          "Basics: the event type, name, codename (optional), client, city and venue, date and key times. A venue you type can be saved to Venues.",
+          "Crew: Autofill puts the 4th Rope personnel from Crew in their roles (the default for 4th Rope shows), or Enter manually. Pick team logins or Crew contacts, or type a name.",
+          "Paperwork: add timeline tasks. Files go in the event's Files page in Covert OS after it's created.",
+          "Review, leave Set up tickets next on, and tap Create workspace. Ticket setup opens for the new event.",
+        ],
+        points: [
+          "It's the same wizard as Covert OS and creates the same event: the readiness checklist for its type, the crew, the key times in the brief and a production channel.",
+        ],
+      },
       {
         heading: "Set up tickets for an event",
         steps: [
@@ -252,10 +265,11 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         heading: "Choose someone's access",
         steps: [
           "Open Settings › Team & access.",
-          "Pick a level for each person: Full access (events, orders, refunds, campaigns, reports and the scanner), Door scanner only (scans tickets at every event, nothing else) or No access.",
+          "Pick a level for each person: Full access (events, orders, refunds, campaigns, reports and the scanner), Door · every event (scans tickets at every event, nothing else), Door · chosen events (then tick the events they can scan) or No access.",
+          "To give someone the door at one event, open the event › Team and tap Door next to their name; Remove takes it away.",
         ],
         points: [
-          "Owner/Admins and Managers always have full access, including the Stripe balance, withdrawals and refunds.",
+          "Owner/Admins and Managers always have full access, including the Stripe balance, withdrawals and refunds. Only they can give or take door access.",
           "The same setting is in Covert OS under Settings › Admin › People, so you can change it from either app.",
         ],
       },

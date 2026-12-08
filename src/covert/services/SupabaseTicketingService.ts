@@ -32,6 +32,7 @@ import type {
   ScannerAssignment,
   ScannerDevice,
   SecurityConfig,
+  StaffAccessChoice,
   TicketRecord,
 } from "../types";
 import type {
@@ -66,6 +67,7 @@ import {
 } from "./supabaseSchemas";
 import { isPastEventDate } from "../eventLifecycle";
 import { friendlySaveError, normalizeSetup, setupProblems, slugify } from "../ticketSetup";
+import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
 import {
   acceptOffline,
   ensureScannerDevice,
@@ -83,6 +85,8 @@ const MESSAGING_SCHEMA_VERSION = 5;
 const PAYMENTS_SCHEMA_VERSION = 6;
 /** Access levels (platform owner, managers, full or door-only staff) and Team & access. */
 const ACCESS_SCHEMA_VERSION = 7;
+/** Door access at chosen events, the scanner honouring door access, and new events from here. */
+const EVENT_CREATE_SCHEMA_VERSION = 10;
 
 /** A random id this browser keeps, so a visit to an event page counts once per visitor per day. */
 function pageVisitorId(): string {
@@ -117,6 +121,7 @@ const myAccessSchema = z.object({
   canManageTeam: z.boolean(),
   finance: z.boolean(),
   doorOnly: z.boolean(),
+  doorScope: z.enum(["all", "events"]).nullable().optional(),
 });
 
 const teamSchema = z.array(
@@ -125,9 +130,54 @@ const teamSchema = z.array(
     name: z.string(),
     orgRole: z.string(),
     isSelf: z.boolean(),
-    level: z.enum(["manager", "full", "door", "none"]),
+    level: z
+      .string()
+      .transform((level) =>
+        level === "owner"
+          ? "manager"
+          : ["manager", "full", "door", "event_door"].includes(level)
+            ? (level as "manager" | "full" | "door" | "event_door")
+            : "none",
+      ),
+    doorEventIds: z.array(z.string()).optional().default([]),
   }),
 );
+
+const roleSchema = z.object({ category: z.string(), role: z.string().catch("") });
+const wizardOptionsSchema = z.object({
+  readiness: z
+    .record(
+      z.string(),
+      z.array(z.object({ phase: z.string(), task: z.string(), templateKey: z.string() })),
+    )
+    .catch({}),
+  team: z
+    .array(
+      z.object({
+        userId: z.string(),
+        name: z.string(),
+        title: z.string().nullable().catch("").transform((v) => v || ""),
+        role: z.string(),
+      }),
+    )
+    .catch([]),
+  contacts: z
+    .array(
+      z.object({
+        id: z.string(),
+        name: z.string(),
+        category: z.string(),
+        role: z.string().nullable().transform((v) => v || ""),
+        roles: z.array(roleSchema).catch([]),
+        linkedUserId: z.string().nullable().catch(null),
+        linkedRole: z.string().nullable().catch(null),
+        sortOrder: z.number().catch(0),
+      }),
+    )
+    .catch([]),
+  venues: z.array(z.object({ id: z.string(), name: z.string(), city: z.string() })).catch([]),
+});
+
 
 const emptySnapshot = (): TicketingSnapshot => ({
   version: MIN_SCHEMA_VERSION,
@@ -273,6 +323,7 @@ export class SupabaseTicketingService implements TicketingService {
         platformAdmin: mine.platformOwner,
         canManageTeam: mine.canManageTeam,
         doorOnly: mine.doorOnly,
+        doorScope: mine.doorScope ?? null,
       };
     }
     // Databases before access levels: owners/admins manage everything, everyone else scans.
@@ -1260,7 +1311,24 @@ export class SupabaseTicketingService implements TicketingService {
     return unavailable("Demo reset");
   }
   async createEvent(_event: Event) {
-    return unavailable("Event creation; create canonical events in Covert OS");
+    return unavailable("Event creation; use the New event wizard");
+  }
+
+  async getEventWizardOptions(): Promise<EventWizardOptions> {
+    this.requireSchema(EVENT_CREATE_SCHEMA_VERSION, "New event");
+    return this.rpc("ticketing_event_wizard_options", {}, wizardOptionsSchema) as Promise<EventWizardOptions>;
+  }
+
+  /** The database builds and saves the Covert OS event, then ticketing gets its draft. */
+  async createCanonicalEvent(draft: NewEventDraft) {
+    this.requireSchema(EVENT_CREATE_SCHEMA_VERSION, "New event");
+    const created = await this.rpc(
+      "ticketing_create_event",
+      { p_draft: draft },
+      z.object({ eventId: z.string(), codename: z.string().optional() }),
+    );
+    const snapshot = await this.refreshEventData().catch(() => this.snapshot);
+    return { eventId: created.eventId, snapshot };
   }
 
   async updateEvent(input: Event): Promise<TicketingSnapshot> {
@@ -2340,7 +2408,7 @@ export class SupabaseTicketingService implements TicketingService {
     this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");
     return this.rpc("ticketing_list_team", {}, teamSchema);
   }
-  async setStaffAccess(userId: string, level: "full" | "door" | "none"): Promise<TeamMember[]> {
+  async setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]> {
     this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");
     await this.rpc("ticketing_set_staff_access", { p_user: userId, p_level: level }, z.unknown());
     return this.listTeam();

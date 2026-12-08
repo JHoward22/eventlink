@@ -10,6 +10,7 @@ import {
   type VipInquiryInput,
 } from "../domain/contracts";
 import { normalizeSetup } from "../ticketSetup";
+import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
 import {
   SEED_AUTOMATIONS,
   SEED_CAMPAIGNS,
@@ -41,6 +42,7 @@ import type {
   Message,
   Order,
   SecurityConfig,
+  StaffAccessChoice,
   TeamMember,
   TicketRecord,
 } from "../types";
@@ -82,6 +84,47 @@ const DEMO_ACCESS = {
   platformAdmin: true,
   canManageTeam: true,
   doorOnly: false,
+};
+
+/** The demo's wizard choices: a short checklist per type, the demo team, a few Crew contacts. */
+const DEMO_WIZARD_OPTIONS: EventWizardOptions = {
+  readiness: {
+    "4th Rope": [
+      { phase: "Advance", task: "Confirm venue, ring and barricade load-in", templateKey: "event-readiness-1" },
+      { phase: "Advance", task: "Lock the match card and talent travel", templateKey: "event-readiness-2" },
+      { phase: "Show day", task: "Run the production meeting", templateKey: "event-readiness-3" },
+    ],
+    Concert: [
+      { phase: "Advance", task: "Confirm the artist advance and rider", templateKey: "concert-readiness-1" },
+      { phase: "Show day", task: "Sound check and doors call", templateKey: "concert-readiness-2" },
+    ],
+    "Pop-up": [
+      { phase: "Advance", task: "Confirm stock, fixtures and staffing", templateKey: "popup-readiness-1" },
+    ],
+    General: [{ phase: "Advance", task: "Confirm the venue and run of show", templateKey: "general-readiness-1" }],
+  },
+  team: [
+    { userId: "demo-manager", name: "Jordan Reyes", title: "Producer", role: "manager_producer" },
+    { userId: "demo-staff-1", name: "Maya Brooks", title: "Box office", role: "crew" },
+    { userId: "demo-staff-2", name: "Dre Coleman", title: "Door lead", role: "crew" },
+    { userId: "demo-staff-3", name: "Sam Ortiz", title: "", role: "crew" },
+  ],
+  contacts: [
+    { id: "demo-contact-1", name: "Prime", category: "fr_executive", role: "Director of Operations / Executive Producer",
+      roles: [{ category: "fr_executive", role: "Director of Operations / Executive Producer" }],
+      linkedUserId: "demo-manager", linkedRole: "manager_producer", sortOrder: 1 },
+    { id: "demo-contact-2", name: "Kai Monroe", category: "fr_broadcast", role: "Head of Production and Broadcast",
+      roles: [{ category: "fr_broadcast", role: "Head of Production and Broadcast" }],
+      linkedUserId: null, linkedRole: null, sortOrder: 2 },
+    { id: "demo-contact-3", name: "Lena Park", category: "fr_operations", role: "Director of Security",
+      roles: [{ category: "fr_operations", role: "Director of Security" }], linkedUserId: null, linkedRole: null, sortOrder: 3 },
+    { id: "demo-contact-4", name: "The Hurricane", category: "wrestling_talent", role: "Wrestler",
+      roles: [{ category: "wrestling_talent", role: "Wrestler" }], linkedUserId: null, linkedRole: null, sortOrder: 4 },
+  ],
+  venues: [
+    { id: "demo-venue-1", name: "The Masquerade", city: "Atlanta, GA" },
+    { id: "demo-venue-2", name: "Coca-Cola Roxy", city: "Atlanta, GA" },
+  ],
 };
 
 const defaultTeam = (): TeamMember[] => [
@@ -801,6 +844,10 @@ export class MockTicketingService implements TicketingService {
       draft.scannerAssignments = draft.scannerAssignments.filter(
         (assignment) => assignment.eventId !== input.eventId || assignment.userId !== input.userId,
       );
+      const member = (draft.mockTeam ||= defaultTeam()).find((m) => m.userId === input.userId);
+      if (input.active && member && ["manager", "full", "door"].includes(member.level)) {
+        throw new Error('They already scan every event. Choose "Door · chosen events" for them first.');
+      }
       if (input.active)
         draft.scannerAssignments.push({
           eventId: input.eventId,
@@ -808,6 +855,12 @@ export class MockTicketingService implements TicketingService {
           validFrom: input.validFrom,
           validUntil: input.validUntil,
         });
+      if (member && member.level !== "manager") {
+        member.doorEventIds = draft.scannerAssignments
+          .filter((a) => a.userId === input.userId)
+          .map((a) => a.eventId);
+        member.level = member.doorEventIds.length ? "event_door" : "none";
+      }
     });
   }
 
@@ -1364,14 +1417,48 @@ export class MockTicketingService implements TicketingService {
   async listTeam() {
     return structuredClone((await this.current()).mockTeam || defaultTeam());
   }
-  async setStaffAccess(userId: string, level: "full" | "door" | "none") {
+  async setStaffAccess(userId: string, level: StaffAccessChoice) {
     const snapshot = await this.mutate((draft) => {
       const member = (draft.mockTeam ||= defaultTeam()).find((m) => m.userId === userId);
       if (!member) throw new Error("That person is not on this team.");
       if (member.level === "manager") throw new Error("Managers always have full access.");
-      member.level = level;
+      if (level === "none") {
+        draft.scannerAssignments = draft.scannerAssignments.filter((a) => a.userId !== userId);
+      }
+      const doorEventIds = draft.scannerAssignments
+        .filter((a) => a.userId === userId)
+        .map((a) => a.eventId);
+      member.doorEventIds = level === "events" ? doorEventIds : [];
+      member.level = level === "events" ? (doorEventIds.length ? "event_door" : "none") : level;
     });
     return structuredClone(snapshot.mockTeam || []);
+  }
+
+  async getEventWizardOptions() {
+    return structuredClone(DEMO_WIZARD_OPTIONS);
+  }
+
+  async createCanonicalEvent(draft: NewEventDraft) {
+    const id = uid("evt");
+    const snapshot = await this.mutate((state) => {
+      state.events.unshift({
+        id,
+        name: draft.name.trim() || "Untitled project",
+        category: draft.type === "Pop-up" ? "Pop-Up" : draft.type === "4th Rope" ? "4th Rope Wrestling" : "Afterparty",
+        date: draft.date,
+        time: draft.brief.doors || draft.brief.showStart || "",
+        venue: draft.venue,
+        city: draft.city,
+        image: "",
+        status: "Draft",
+        ticketsSold: 0,
+        revenue: 0,
+        tiers: [],
+        checkedIn: 0,
+      });
+      state.auditEvents.unshift(audit("event.created", draft.name));
+    });
+    return { eventId: id, snapshot };
   }
   addCrew(member: { name: string; role: string; phone: string }) {
     return this.mutate((draft) => {

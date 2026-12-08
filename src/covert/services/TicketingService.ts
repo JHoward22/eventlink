@@ -24,9 +24,11 @@ import type {
   ScannerDevice,
   ScannerAssignment,
   SecurityConfig,
+  StaffAccessChoice,
   TeamMember,
   TicketRecord,
 } from "../types";
+import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
 import type {
   CheckoutInput,
   DirectMessageInput,
@@ -183,7 +185,11 @@ export interface TicketingService {
   }): Promise<PlatformOverview>;
   /** Managers only: every team member and their ticketing access. */
   listTeam(): Promise<TeamMember[]>;
-  setStaffAccess(userId: string, level: "full" | "door" | "none"): Promise<TeamMember[]>;
+  setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]>;
+  /** The new-event wizard's choices: readiness checklists, team, Crew contacts, venues. */
+  getEventWizardOptions(): Promise<EventWizardOptions>;
+  /** Creates the canonical Covert OS event (same document and channel as Covert OS's wizard). */
+  createCanonicalEvent(draft: NewEventDraft): Promise<{ eventId: string; snapshot: TicketingSnapshot }>;
   addCrew(member: { name: string; role: string; phone: string }): Promise<TicketingSnapshot>;
   removeCrew(id: string): Promise<TicketingSnapshot>;
   markNotificationsRead(): Promise<TicketingSnapshot>;

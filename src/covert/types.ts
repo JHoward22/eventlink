@@ -473,6 +473,8 @@ export interface AccessInfo {
   platformAdmin: boolean;
   canManageTeam: boolean;
   doorOnly: boolean;
+  /** Door staff: every event ("all") or only the events a manager chose ("events"). */
+  doorScope?: "all" | "events" | null;
 }
 
 export interface TeamMember {
@@ -480,8 +482,13 @@ export interface TeamMember {
   name: string;
   orgRole: string;
   isSelf: boolean;
-  level: "manager" | "full" | "door" | "none";
+  /** "event_door": the door scanner at the events in doorEventIds only. */
+  level: "manager" | "full" | "door" | "event_door" | "none";
+  doorEventIds?: string[];
 }
+
+/** What a manager can set in Team & access ("events" = the door at chosen events). */
+export type StaffAccessChoice = "full" | "door" | "events" | "none";
 
 export interface CrewMember {
   id: string;
