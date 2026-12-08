@@ -10,7 +10,7 @@ const LEVELS: { value: StaffLevel; label: string; detail: string; icon: typeof S
   {
     value: "full",
     label: "Full access",
-    detail: "Events, orders, refunds, messages, reports and the scanner",
+    detail: "Events, orders, refunds, campaigns, reports and the scanner",
     icon: ShieldCheck,
   },
   {

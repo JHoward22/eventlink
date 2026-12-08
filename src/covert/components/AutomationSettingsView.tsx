@@ -272,7 +272,7 @@ export function AutomationSettingsView({
   onDeleteAutomation: (id: string) => Promise<void>;
   onBack?: () => void;
   bottomNav?: React.ReactNode;
-  /** Inside Messages: no screen chrome of its own. */
+  /** Inside Campaigns: no screen chrome of its own. */
   embedded?: boolean;
 }) {
   const [draft, setDraft] = useState<Draft | null>(null);

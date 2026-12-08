@@ -77,7 +77,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         heading: "Getting around",
         audience: "full",
         points: [
-          "The bottom bar has Home, Events, the + button for quick actions, Messages and Settings. On a computer the same places are in the sidebar.",
+          "The bottom bar has Home, Events, the + button for quick actions, Campaigns and Settings. On a computer the same places are in the sidebar.",
           "Home shows your next event, quick links, the sales overview and recent activity.",
           "The + button opens quick actions: event setup, the door scanner, reports, finances (if you have access) and a fan preview of the store.",
         ],
@@ -165,14 +165,14 @@ export const GUIDE_TOPICS: GuideTopic[] = [
   },
   {
     id: "messages",
-    title: "Messages & fans",
+    title: "Campaigns & fans",
     summary: "Blasts, automations and the customer CRM.",
     audience: "full",
     sections: [
       {
         heading: "Send a blast",
         steps: [
-          "Open Messages and start a new blast.",
+          "Open Campaigns and start a new blast.",
           "Choose who gets it (everyone with tickets to an event, a saved list, or a smart list from the CRM) and pick the event it's about. The event name, venue, date and links fill in.",
           "Write the subject and message, then send now or pick a time under Send at. Scheduled & drafts keeps the ones waiting.",
         ],
@@ -181,7 +181,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
       {
         heading: "Automations",
         points: [
-          "Automations send messages on their own, such as order confirmations and day-of-show reminders. Turn each one on or off in Messages.",
+          "Automations send messages on their own, such as order confirmations and day-of-show reminders. Turn each one on or off in Campaigns.",
         ],
       },
       {
@@ -252,7 +252,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         heading: "Choose someone's access",
         steps: [
           "Open Settings › Team & access.",
-          "Pick a level for each person: Full access (events, orders, refunds, messages, reports and the scanner), Door scanner only (scans tickets at every event, nothing else) or No access.",
+          "Pick a level for each person: Full access (events, orders, refunds, campaigns, reports and the scanner), Door scanner only (scans tickets at every event, nothing else) or No access.",
         ],
         points: [
           "Owner/Admins and Managers always have full access, including the Stripe balance, withdrawals and refunds.",

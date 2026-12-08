@@ -132,6 +132,8 @@ export interface Event {
   requiredFields?: ("email" | "phone")[];
   isTemplate?: boolean;
   ticketingVersion?: number;
+  /** Sales paused because Covert OS changed the date, time or venue; publish again after review. */
+  pausedForReview?: boolean;
   /** People who opened the public ticket page (one per visitor per day); staff only. */
   pageVisits?: number;
   publicSlug?: string;

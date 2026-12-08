@@ -47,7 +47,7 @@
       "icons": [{ "src": "/icons/covert-tickets-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
-      "name": "Messages",
+      "name": "Campaigns",
       "url": "/app/alerts",
       "icons": [{ "src": "/icons/covert-tickets-192.png", "sizes": "192x192", "type": "image/png" }]
     }

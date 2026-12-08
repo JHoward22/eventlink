@@ -564,6 +564,8 @@ export class SupabaseTicketingService implements TicketingService {
               ? "Ended"
               : "Draft",
         isPast: row.publication_status === "ended" || isPastEventDate(row.event_date, row.timezone),
+        // Covert OS changed the date, time or venue of a published event: sales paused for review.
+        pausedForReview: row.publication_status === "paused" || row.change_review_required === true,
         ticketsSold: summary?.sold ?? 0,
         revenue: (summary?.gross_minor ?? 0) / 100,
         checkedIn: summary?.checked_in ?? 0,

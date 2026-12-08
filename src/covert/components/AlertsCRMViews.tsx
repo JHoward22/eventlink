@@ -122,7 +122,7 @@ const formatWhen = (value?: string) => {
 };
 
 /**
- * Messages: Blasts (send once, now or later, to an audience you pick) and Automations
+ * Campaigns: Blasts (send once, now or later, to an audience you pick) and Automations
  * (rules that send on their own when something happens). Both use the same composer.
  */
 export function AlertsHubView({
@@ -343,7 +343,7 @@ export function AlertsHubView({
 
   return (
     <MobileScreen
-      header={<MobileHeader title="Messages" subtitle="Blasts and automations" onBack={onBack} />}
+      header={<MobileHeader title="Campaigns" subtitle="Blasts and automations" onBack={onBack} />}
       bottomBar={bottomNav}
     >
       <div

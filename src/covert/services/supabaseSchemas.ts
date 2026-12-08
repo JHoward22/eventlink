@@ -86,6 +86,7 @@ export const eventCatalogRowSchema = z.object({
   organization_id: z.string().optional(),
   public_slug: z.string().nullable().optional(),
   publication_status: z.enum(["draft", "published", "paused", "ended", "cancelled", "archived"]),
+  change_review_required: z.boolean().optional(),
   artwork_url: z.string().nullable().optional(),
   public_description: z.string().nullable().optional(),
   version: z.coerce.number().optional(),

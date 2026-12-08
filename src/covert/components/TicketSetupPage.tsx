@@ -303,7 +303,11 @@ export function TicketSetupPage({
             <span
               className={`size-1.5 rounded-full ${published ? "bg-[#34D399]" : "bg-white/40"}`}
             />
-            {published ? "Published · on sale" : "Draft · not on sale"}
+            {published
+              ? "Published · on sale"
+              : event.pausedForReview
+                ? "Paused · review needed"
+                : "Draft · not on sale"}
           </span>
           {editing && (
             <span className="rounded-full bg-[#F5A524]/12 px-3 py-1 text-[12px] font-bold text-[#F5A524]">
@@ -312,6 +316,15 @@ export function TicketSetupPage({
           )}
         </div>
 
+        {event.pausedForReview && !published && (
+          <div className="mb-5 rounded-2xl border border-[#F5A524]/30 bg-[#F5A524]/10 p-3.5 text-[13px] text-white">
+            <p className="font-bold text-[#F5A524]">Sales paused: the event changed in Covert OS</p>
+            <p className="mt-1 text-white/75">
+              The date, time or venue was changed in Covert OS, so ticket sales were paused. Check the
+              details fans will see, then publish again to reopen sales.
+            </p>
+          </div>
+        )}
         {editing ? (
           <EditForm
             draft={draft}

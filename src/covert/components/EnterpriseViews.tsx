@@ -1087,10 +1087,10 @@ export function SettingsView({
         </Reveal>
 
         <Reveal as="section" index={1} className="space-y-2">
-          <StickySectionHeader label="Money & Messaging" />
+          <StickySectionHeader label="Money & Campaigns" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
             {access.finance && onViewFinances && settingsRow("Finances", "Balance, withdrawals, refunds and payout account", onViewFinances)}
-            {onViewMessages && settingsRow("Messages", `Blasts and automations · ${automations.filter((rule) => rule.enabled && !rule.systemKey).length} automations on`, onViewMessages)}
+            {onViewMessages && settingsRow("Campaigns", `Blasts and automations · ${automations.filter((rule) => rule.enabled && !rule.systemKey).length} automations on`, onViewMessages)}
             {onViewReports && settingsRow("Reports", "Sales, refunds, attendance and exports", onViewReports)}
           </div>
         </Reveal>

@@ -292,7 +292,7 @@ export function PromoterLayout({
   const navItems = [
     { id: "home", label: "Home", icon: Home },
     { id: "events", label: "Events", icon: Calendar },
-    { id: "alerts", label: "Messages", icon: Megaphone },
+    { id: "alerts", label: "Campaigns", icon: Megaphone },
     { id: "reports", label: "Reports", icon: BarChart3 },
     ...(access.finance ? [{ id: "finances", label: "Finances", icon: Wallet }] : []),
     { id: "ops", label: "Settings", icon: Settings },
@@ -951,9 +951,9 @@ export function PromoterLayout({
                         <p className="text-[17px] font-bold text-white tracking-[-0.02em] leading-tight">
                           {ev.name}
                         </p>
-                        <span className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : ev.isPast ? "text-white/35" : "text-[#C4B5FD]"}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : ev.isPast ? "bg-white/25" : "bg-[#C4B5FD]"}`} />
-                          {ev.isPast ? "Past" : ev.status === "Live" ? "Live" : "Upcoming"}
+                        <span className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : ev.isPast ? "text-white/35" : ev.pausedForReview ? "text-[#F5A524]" : "text-[#C4B5FD]"}`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : ev.isPast ? "bg-white/25" : ev.pausedForReview ? "bg-[#F5A524]" : "bg-[#C4B5FD]"}`} />
+                          {ev.isPast ? "Past" : ev.status === "Live" ? "Live" : ev.pausedForReview ? "Paused · review" : "Upcoming"}
                         </span>
                       </div>
                       <p className="text-[12px] text-white/65">
@@ -1121,7 +1121,7 @@ export function PromoterLayout({
                     action: () => { if (productionMode) setActiveTab("events"); else { setEditingEvent(null); setSubPage("create-event"); } }
                   },
                   { label: "Door Scanner", icon: Scan, action: onEnterDoorMode },
-                  { label: productionMode ? "Orders" : "Messages", icon: productionMode ? ShoppingBag : Megaphone, action: () => setActiveTab(productionMode ? "orders" : "alerts") },
+                  { label: productionMode ? "Orders" : "Campaigns", icon: productionMode ? ShoppingBag : Megaphone, action: () => setActiveTab(productionMode ? "orders" : "alerts") },
                   { label: "Reports", icon: BarChart3, action: () => setActiveTab("reports") },
                 ].map(({ label, icon: Icon, action }, i) => (
                   <button
@@ -3030,8 +3030,8 @@ function EventManagementView({
             <div className="space-y-3">
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[14px] font-bold text-white">{event.status === "Live" ? "Published" : "Draft"}</p>
-                  <p className="text-[12px] text-white/40 mt-0.5">{event.status === "Live" ? "Visible to ticket buyers" : "Hidden from public"}</p>
+                  <p className="text-[14px] font-bold text-white">{event.status === "Live" ? "Published" : event.pausedForReview ? "Paused" : "Draft"}</p>
+                  <p className="text-[12px] text-white/40 mt-0.5">{event.status === "Live" ? "Visible to ticket buyers" : event.pausedForReview ? "The date, time or venue changed in Covert OS. Review it, then publish again." : "Hidden from public"}</p>
                 </div>
                 <button
                   type="button"
@@ -3168,7 +3168,7 @@ function EventManagementView({
               {smsBlastTab === "past" && (
                 <div className="space-y-2 pb-4">
                   {eventCampaigns.length === 0 ? (
-                    <div className="py-10 text-center"><p className="text-[13px] text-white/35">No messages sent for this event yet.</p></div>
+                    <div className="py-10 text-center"><p className="text-[13px] text-white/35">No campaigns sent for this event yet.</p></div>
                   ) : (
                     eventCampaigns.map((c) => (
                       <div key={c.id} className="rounded-xl border border-white/[0.07] bg-white/[0.03] px-4 py-3">
