@@ -901,7 +901,8 @@ export function PromoterLayout({
           }
           bottomBar={bottomNav}
         >
-          <div className="space-y-4">
+          {/* Tablets and computers: a readable column instead of the full page width. */}
+          <div className="space-y-4 md:max-w-[960px]">
             {/* Sticky filter bar */}
             <div
               data-mobile-header-lock
@@ -939,12 +940,13 @@ export function PromoterLayout({
                   <div
                     key={ev.id}
                     onClick={() => { setViewingEventId(ev.id); setSubPage("event-stats"); }}
-                    className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform"
+                    // Phones: picture on top. Tablets and computers: one compact row, picture left.
+                    className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform md:flex md:items-stretch"
                   >
-                    <div className="aspect-video w-full overflow-hidden bg-[#1A1A1A]">
+                    <div className="aspect-video w-full overflow-hidden bg-[#1A1A1A] md:aspect-auto md:min-h-[132px] md:w-[220px] md:shrink-0">
                       <EventImage src={resolveEventImage(ev.image)} alt={ev.name} className="w-full h-full object-cover" />
                     </div>
-                    <div className="p-4 space-y-2.5">
+                    <div className="p-4 space-y-2.5 md:flex md:min-w-0 md:flex-1 md:flex-col md:justify-center">
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-[17px] font-bold text-white tracking-[-0.02em] leading-tight">
                           {ev.name}
