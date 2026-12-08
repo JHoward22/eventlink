@@ -65,7 +65,6 @@ import {
   TicketRecord,
   AuditEvent,
   AccessInfo,
-  TeamMember,
 } from "../types";
 import { resolveEventImage } from "../eventAssets";
 import {
@@ -85,6 +84,7 @@ import { FinancesView } from "./FinancesView";
 import { TeamAccessView } from "./TeamAccessView";
 import { NewEventWizard } from "./NewEventWizard";
 import { IntegrationsView } from "./IntegrationsView";
+import { EventTeamPanel } from "./EventTeamPanel";
 import { PlatformAdminView } from "./PlatformAdminView";
 import { getTicketingService } from "../services";
 import type { DirectMessageInput } from "../domain/contracts";
@@ -702,6 +702,7 @@ export function PromoterLayout({
           {...(access.canManageTeam
             ? { onManageTeam: () => setActiveTab("team"), onOpenIntegrations: () => setActiveTab("integrations") }
             : {})}
+          covertOsBaseUrl={covertOsBaseUrl}
         />
       );
     }
@@ -2139,152 +2140,6 @@ function CreateEventFlow({
 
 // --- Event Management — 8-tab Posh-identical layout ---
 
-/**
- * Who can work this event. Managers and full-access staff run every event; door staff scan every
- * event or only the events a manager picked. Managers give or take the door at this event here
- * (the rest of each person's access is set in Team & access).
- */
-function EventTeamPanel({
-  eventId,
-  onManageTeam,
-  showToast,
-}: {
-  eventId: string;
-  onManageTeam?: (() => void) | undefined;
-  showToast?: (message: string) => void;
-}) {
-  const [team, setTeam] = useState<TeamMember[] | null>(null);
-  const [hidden, setHidden] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const canAssign = Boolean(onManageTeam);
-  useEffect(() => {
-    let alive = true;
-    getTicketingService()
-      .listTeam()
-      .then((members) => alive && setTeam(members))
-      .catch(() => alive && setHidden(true));
-    return () => {
-      alive = false;
-    };
-  }, []);
-  const doorHere = (m: TeamMember) => m.level === "event_door" && (m.doorEventIds || []).includes(eventId);
-  const groups = [
-    { label: "Full access", members: (team || []).filter((m) => m.level === "manager" || m.level === "full") },
-    { label: "Door · every event", members: (team || []).filter((m) => m.level === "door") },
-    { label: "Door · this event", members: (team || []).filter(doorHere) },
-  ];
-  // Staff without organization-wide access can be given the door at this event.
-  const assignable = (team || []).filter(
-    (m) => (m.level === "none" || m.level === "event_door") && !doorHere(m),
-  );
-  const setDoor = async (member: TeamMember, active: boolean) => {
-    setBusy(member.userId);
-    setError(null);
-    try {
-      const service = getTicketingService();
-      await service.setScannerAssignment({ eventId, userId: member.userId, active });
-      setTeam(await service.listTeam());
-      showToast?.(active ? `${member.name} can scan this event.` : `${member.name} no longer scans this event.`);
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "That change didn't save. Try again.");
-    } finally {
-      setBusy(null);
-    }
-  };
-  return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 text-[12px] leading-relaxed text-white/55">
-        Managers and full-access staff can run this event. Door staff scan tickets at every event, or only at the
-        events a manager gives them{canAssign ? " (give the door at this event below)" : ""}.
-      </div>
-      {!hidden && !team && (
-        <div className="flex justify-center py-6">
-          <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
-        </div>
-      )}
-      {error && (
-        <p className="rounded-xl bg-red-500/10 p-3 text-[12px] text-red-300" role="alert">
-          {error}
-        </p>
-      )}
-      {team &&
-        groups.map((group) => (
-          <div key={group.label} className="space-y-2">
-            <p className="text-[13px] font-bold text-[#F5A524]">
-              {group.label} · {group.members.length}
-            </p>
-            {group.members.length === 0 ? (
-              <p className="text-[12px] text-white/35">Nobody yet.</p>
-            ) : (
-              <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
-                {group.members.map((m) => (
-                  <div key={m.userId} className="flex items-center gap-3 px-4 py-3">
-                    <div className="grid size-8 shrink-0 place-items-center rounded-full bg-[#F5A524]/15 text-[12px] font-bold text-[#F5A524]">
-                      {m.name.charAt(0).toUpperCase()}
-                    </div>
-                    <p className="min-w-0 flex-1 truncate text-[13px] font-semibold text-white">{m.name}</p>
-                    {group.label === "Door · this event" && canAssign ? (
-                      <button
-                        type="button"
-                        disabled={busy === m.userId}
-                        onClick={() => void setDoor(m, false)}
-                        className="rounded-full border border-white/10 px-3 py-1 text-[11px] font-semibold text-white/60 hover:text-red-300 disabled:opacity-50"
-                      >
-                        Remove
-                      </button>
-                    ) : (
-                      <span className="text-[11px] text-white/35">{m.level === "manager" ? "Manager" : group.label}</span>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        ))}
-      {team && canAssign && (
-        <div className="space-y-2">
-          <p className="text-[13px] font-bold text-white">Give door access at this event</p>
-          {assignable.length === 0 ? (
-            <p className="text-[12px] text-white/35">Everyone on the team can already scan this event.</p>
-          ) : (
-            <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
-              {assignable.map((m) => (
-                <div key={m.userId} className="flex items-center gap-3 px-4 py-3">
-                  <div className="grid size-8 shrink-0 place-items-center rounded-full bg-white/[0.06] text-[12px] font-bold text-white/70">
-                    {m.name.charAt(0).toUpperCase()}
-                  </div>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[13px] font-semibold text-white">{m.name}</span>
-                    <span className="block text-[11px] text-white/35">
-                      {m.level === "event_door"
-                        ? `Door at ${(m.doorEventIds || []).length} other event${(m.doorEventIds || []).length === 1 ? "" : "s"}`
-                        : "No access yet"}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    disabled={busy === m.userId}
-                    onClick={() => void setDoor(m, true)}
-                    className="flex items-center gap-1 rounded-full bg-[#F5A524] px-3 py-1.5 text-[11px] font-bold text-black disabled:opacity-50"
-                  >
-                    <Scan size={13} /> Door
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-      {onManageTeam && (
-        <Button variant="outline" className="w-full" onClick={onManageTeam}>
-          <Users size={16} /> Manage team access
-        </Button>
-      )}
-    </div>
-  );
-}
-
 function EventManagementView({
   event,
   tickets,
@@ -2300,6 +2155,7 @@ function EventManagementView({
   onCreateAutomation,
   onDeleteAutomation,
   onOpenIntegrations,
+  covertOsBaseUrl,
   crew,
   onUpdateEvent,
   onEditEvent,
@@ -2335,6 +2191,7 @@ function EventManagementView({
   onManageTeam?: () => void;
   /** Managers: open Settings › Integrations when nothing can send. */
   onOpenIntegrations?: () => void;
+  covertOsBaseUrl?: string | undefined;
 }) {
   type MgmtTab = "overview" | "analytics" | "attendees" | "tickets" | "orders" | "marketing" | "team" | "settings";
   const [tab, setTab] = useState<MgmtTab>("overview");
@@ -2399,6 +2256,11 @@ function EventManagementView({
   const recentOrders = [...orders]
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 5);
+
+  // Only this event's buyers (Marketing uses them for sample names in previews).
+  const eventCustomers = customers.filter((c) =>
+    orders.some((o) => (o.customerId && o.customerId === c.id) || (o.customerEmail && o.customerEmail === c.email)),
+  );
 
   const filteredAttendees = tickets.filter((t) => {
     const q = attendeeQuery.trim().toLowerCase();
@@ -3035,7 +2897,7 @@ function EventManagementView({
               embedded
               lockedEventId={event.id}
               presetAudience={marketingPreset}
-              customers={customers}
+              customers={eventCustomers}
               events={[event]}
               campaigns={campaigns}
               onSendCampaign={onSendCampaign}
@@ -3052,7 +2914,9 @@ function EventManagementView({
           )}
 
           {/* Team */}
-          {tab === "team" && <EventTeamPanel eventId={event.id} onManageTeam={onManageTeam} showToast={showToast} />}
+          {tab === "team" && (
+            <EventTeamPanel event={event} tickets={tickets} onManageTeam={onManageTeam} showToast={showToast} covertOsBaseUrl={covertOsBaseUrl} />
+          )}
 
           {/* Settings */}
           {tab === "settings" && (

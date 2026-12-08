@@ -289,7 +289,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         steps: [
           "Open Settings › Team & access.",
           "Pick a level for each person: Full access (events, orders, refunds, campaigns, reports and the scanner), Door · every event (scans tickets at every event, nothing else), Door · chosen events (then tick the events they can scan) or No access.",
-          "To give someone the door at one event, open the event › Team and tap Door next to their name; Remove takes it away.",
+          "To give someone the door at one event, open the event › Team › Door scanners › Add door scanner and pick them; Remove takes it away. Check-ins shows how the door is going, and Full access lists who can run the event.",
         ],
         points: [
           "Owner/Admins and Managers always have full access, including the Stripe balance, withdrawals and refunds. Only they can give or take door access.",
