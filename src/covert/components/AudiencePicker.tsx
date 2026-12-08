@@ -27,7 +27,13 @@ export function AudiencePicker({
   onPreview,
   onReachable,
   lockedEventId,
+  hideEventSelect = false,
+  onSuggestChannel,
 }: {
+  /** The event is picked elsewhere on the screen (Campaigns › About which event). */
+  hideEventSelect?: boolean;
+  /** Offer switching channel when nobody is reachable on this one but some are on the other. */
+  onSuggestChannel?: (channel: "sms" | "email") => void;
   value: AudienceDefinition;
   onChange: (next: AudienceDefinition) => void;
   events: Event[];
@@ -42,6 +48,8 @@ export function AudiencePicker({
 }) {
   const [preview, setPreview] = useState<AudiencePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** How many could get it on the other channel, when nobody can on this one. */
+  const [other, setOther] = useState<{ channel: "sms" | "email"; count: number } | null>(null);
   const key = JSON.stringify(value) + channel;
   const selectableEvents = events.filter((e) => !e.isTemplate);
 
@@ -55,6 +63,13 @@ export function AudiencePicker({
           if (cancelled) return;
           setPreview(result);
           onReachable?.(result.unique);
+          setOther(null);
+          if (result.unique === 0 && result.matched > 0 && channel !== "both" && onSuggestChannel) {
+            const alt = channel === "sms" ? "email" : "sms";
+            onPreview(value, alt)
+              .then((r) => !cancelled && r.unique > 0 && setOther({ channel: alt, count: r.unique }))
+              .catch(() => undefined);
+          }
         })
         .catch((cause) => {
           if (cancelled) return;
@@ -133,7 +148,7 @@ export function AudiencePicker({
 
           {value.kind === "event_ticket_holders" && (
             <div className="grid gap-2 sm:grid-cols-2">
-              {!lockedEventId && (
+              {!lockedEventId && !hideEventSelect && (
                 <select
                   aria-label="Event"
                   value={value.event_id}
@@ -184,6 +199,20 @@ export function AudiencePicker({
 
       {error ? (
         <p className="text-[11px] text-[#F87171]">{error}</p>
+      ) : preview && preview.unique === 0 ? (
+        <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[#0B0C10] p-3 text-[12px] text-[#C8CDD8]" role="status">
+          <p>{nobodyReason(value, preview, channel)}</p>
+          {other && onSuggestChannel && (
+            <button
+              type="button"
+              onClick={() => onSuggestChannel(other.channel)}
+              className="font-semibold text-[#F5A524]"
+            >
+              Send by {other.channel === "sms" ? "SMS" : "email"} instead · {other.count}{" "}
+              {other.count === 1 ? "person" : "people"} can get it
+            </button>
+          )}
+        </div>
       ) : preview && preview.matched > preview.unique ? (
         <p className="text-[11px] text-[#676C7A]">
           {preview.matched - preview.unique} more match but haven't opted in to{" "}
@@ -192,4 +221,31 @@ export function AudiencePicker({
       ) : null}
     </div>
   );
+}
+
+const channelWord = (channel: "sms" | "email" | "both") =>
+  channel === "both" ? "SMS or email" : channel === "sms" ? "SMS" : "email";
+
+/** Why nobody in the audience can get this message, in plain words. */
+export function nobodyReason(value: AudienceDefinition, preview: AudiencePreview, channel: "sms" | "email" | "both") {
+  if (preview.matched > 0) {
+    const contact = channel === "sms" ? "a mobile number" : channel === "email" ? "an email address" : "a contact";
+    return `${preview.matched} ${preview.matched === 1 ? "person matches" : "people match"}, but none of them have opted in to ${channelWord(channel)} with ${contact} on file.`;
+  }
+  switch (value.kind) {
+    case "event_ticket_holders":
+      return value.checked_in === true
+        ? "Nobody has checked in at this event yet."
+        : value.checked_in === false
+          ? "Everyone with a ticket has already checked in."
+          : "Nobody has a ticket to this event yet. Ticket buyers and RSVPs join this audience automatically.";
+    case "past_attendees":
+      return "Nobody has checked in at a show yet. People join this audience when their ticket is scanned.";
+    case "repeat_buyers":
+      return `No fan has bought tickets for ${value.min_orders || 2} or more events yet.`;
+    case "fan_ids":
+      return `The selected people can't be reached by ${channelWord(channel)}.`;
+    default:
+      return "No fans yet. People are added when they buy tickets or RSVP, and can opt in to messages then.";
+  }
 }

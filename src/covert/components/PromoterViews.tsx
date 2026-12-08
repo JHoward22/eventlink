@@ -3228,6 +3228,7 @@ function EventManagementView({
                       lockedEventId={event.id}
                       onPreview={(def, ch) => getTicketingService().previewAudience(def, ch)}
                       onReachable={setBlastReach}
+                      onSuggestChannel={setBlastChannel}
                     />
                   )}
                   <MessageComposer

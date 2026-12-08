@@ -450,6 +450,11 @@
     white-space: nowrap;
   }
 
+  /* Four or more tabs: tighter, so they fit a phone (the row still scrolls if not). */
+  .posh-segment.posh-segment-compact button {
+    padding: 0 13px;
+  }
+
   .posh-segment button.is-active {
     background: rgba(255, 255, 255, 0.11);
     color: #ffffff;

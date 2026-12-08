@@ -170,11 +170,15 @@ export function AlertsHubView({
     observer.observe(bar);
     return () => observer.disconnect();
   }, []);
-  const [tab, setTab] = useState<"blasts" | "automations">(() =>
-    typeof window !== "undefined" && new URLSearchParams(window.location.search).get("tab") === "automations"
-      ? "automations"
-      : "blasts",
-  );
+  type HubTab = "new" | "upcoming" | "sent" | "automations";
+  const [tab, setTab] = useState<HubTab>(() => {
+    const asked = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
+    return asked === "automations" || asked === "upcoming" || asked === "sent" ? asked : "new";
+  });
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [sentFilter, setSentFilter] = useState<"all" | "email" | "sms" | "failed">("all");
+  const [sentLimit, setSentLimit] = useState(15);
+  const [showName, setShowName] = useState(false);
   const service = useMemo(() => getTicketingService(), []);
   // Which channels can actually send (the team's own account or the platform's default).
   const [missingChannels, setMissingChannels] = useState<string[]>([]);
@@ -235,6 +239,7 @@ export function AlertsHubView({
   };
 
   const reset = () => {
+    setShowName(false);
     setRecipeId("");
     setSubject("");
     setMessage("");
@@ -277,6 +282,8 @@ export function AlertsHubView({
           : `Sending to ${reachable} ${reachable === 1 ? "person" : "people"}.`,
       );
       reset();
+      // Show it where it now lives: Upcoming while it's scheduled or sending.
+      setTab("upcoming");
     } catch (cause) {
       showToast(cause instanceof Error ? cause.message : "Couldn't send this message.");
     } finally {
@@ -294,8 +301,11 @@ export function AlertsHubView({
       setAudience(def);
       if (def.kind === "event_ticket_holders") setEventId(def.event_id);
     }
+    setTab("new");
+    setOpenId(null);
+    setShowName(true);
     window.scrollTo?.({ top: 0, behavior: "smooth" });
-    showToast("Copied into the composer.");
+    showToast("Copied into a new message.");
   };
 
   const act = async (id: string, fn: () => Promise<void>, done: string) => {
@@ -310,58 +320,145 @@ export function AlertsHubView({
     }
   };
 
-  const campaignRow = (c: Campaign) => {
-    const status = CAMPAIGN_STATUS[c.status] || CAMPAIGN_STATUS.draft;
+  const statusOf = (c: Campaign) => CAMPAIGN_STATUS[c.status] || CAMPAIGN_STATUS.draft;
+  const channelIcon = (c: Campaign) =>
+    c.channel === "email" ? <Mail size={15} /> : c.channel === "sms" ? <MessageSquare size={15} /> : <Send size={15} />;
+  const channelName = (c: Campaign) => (c.channel === "both" ? "SMS + Email" : c.channel === "sms" ? "SMS" : "Email");
+
+  /** One compact line per campaign; tap to see the message and its actions. */
+  const campaignRow = (c: Campaign, kind: "upcoming" | "sent") => {
+    const status = statusOf(c);
+    const open = openId === c.id;
+    const when =
+      kind === "upcoming"
+        ? c.status === "draft"
+          ? "Draft"
+          : c.status === "scheduled"
+            ? `Sends ${formatWhen(c.scheduledFor)}`
+            : "Sending now…"
+        : formatWhen(c.sentAt);
+    const stats =
+      kind === "sent"
+        ? [
+            c.deliveredCount != null ? `${c.deliveredCount} sent` : c.recipientCount ? `${c.recipientCount} people` : "",
+            c.failedCount ? `${c.failedCount} failed` : "",
+          ]
+        : [c.recipientCount ? `${c.recipientCount} ${c.recipientCount === 1 ? "person" : "people"}` : ""];
+    const showPill = kind === "upcoming" || c.status !== "sent";
     return (
-      <Card key={c.id} className="space-y-2">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="truncate text-[14px] font-semibold text-[#F0F1F5]">{c.name}</p>
-            <p className="mt-0.5 text-[11px] text-[#8C92A0]">
-              {c.channel === "both" ? "SMS + Email" : c.channel.toUpperCase()} · {c.segment}
+      <div key={c.id} className="border-b border-white/[0.05] last:border-b-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpenId(open ? null : c.id)}
+          className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-white/[0.03]"
+        >
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.05] text-white/70">{channelIcon(c)}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] font-semibold text-[#F0F1F5]">{c.name}</span>
+            <span className="block truncate text-[11px] tabular-nums text-[#8C92A0]">
+              {[when, ...stats].filter(Boolean).join(" · ")}
+            </span>
+          </span>
+          {showPill && (
+            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${status.tone}`}>{status.label}</span>
+          )}
+          <ChevronRight size={15} className={`shrink-0 text-white/25 transition-transform ${open ? "rotate-90" : ""}`} />
+        </button>
+        {open && (
+          <div className="space-y-2.5 px-4 pb-4 pl-16">
+            <p className="text-[11px] text-[#8C92A0]">
+              {channelName(c)} · {c.segment}
+              {c.subject ? ` · “${c.subject}”` : ""}
             </p>
+            <p className="whitespace-pre-wrap rounded-xl bg-white/[0.03] p-3 text-[13px] leading-relaxed text-[#C8CDD8]">{c.message}</p>
+            {c.lastError && <p className="text-[11px] text-[#F87171]">{c.lastError}</p>}
+            <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
+              {(c.status === "draft" || c.status === "scheduled") && onDispatchCampaign && (
+                <button
+                  type="button"
+                  disabled={busyId === c.id}
+                  onClick={() => void act(c.id, () => onDispatchCampaign(c.id), "Sending now.")}
+                  className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-[#F5A524] px-3.5 text-[12px] font-bold text-black disabled:opacity-50"
+                >
+                  <Send size={13} /> Send now
+                </button>
+              )}
+              {c.status === "scheduled" && onDeleteCampaign && (
+                <button
+                  type="button"
+                  aria-label={`Cancel ${c.name}`}
+                  disabled={busyId === c.id}
+                  onClick={() => void act(c.id, () => onDeleteCampaign(c.id), "Scheduled message cancelled.")}
+                  className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/10 px-3.5 text-[12px] font-semibold text-[#F87171] disabled:opacity-50"
+                >
+                  <X size={13} /> Cancel
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => duplicate(c)}
+                className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-full border border-white/10 px-3.5 text-[12px] font-semibold text-white/80"
+              >
+                <Copy size={13} /> Use again
+              </button>
+            </div>
           </div>
-          <span className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${status.tone}`}>{status.label}</span>
-        </div>
-        <p className="line-clamp-2 text-[12px] leading-relaxed text-[#C8CDD8]">{c.message}</p>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2 text-[11px] text-[#8C92A0]">
-          <span className="tabular-nums">
-            {c.status === "scheduled" ? `Sends ${formatWhen(c.scheduledFor)}` : formatWhen(c.sentAt)}
-            {c.recipientCount ? ` · ${c.recipientCount} recipients` : ""}
-            {c.deliveredCount ? ` · ${c.deliveredCount} delivered` : ""}
-            {c.failedCount ? ` · ${c.failedCount} failed` : ""}
-          </span>
-          <span className="flex items-center gap-3">
-            {(c.status === "draft" || c.status === "scheduled") && onDispatchCampaign && (
-              <button
-                type="button"
-                disabled={busyId === c.id}
-                onClick={() => void act(c.id, () => onDispatchCampaign(c.id), "Sending now.")}
-                className="flex items-center gap-1 font-semibold text-[#F5A524]"
-              >
-                <Send size={12} /> Send now
-              </button>
-            )}
-            {c.status === "scheduled" && onDeleteCampaign && (
-              <button
-                type="button"
-                aria-label={`Cancel ${c.name}`}
-                disabled={busyId === c.id}
-                onClick={() => void act(c.id, () => onDeleteCampaign(c.id), "Scheduled message cancelled.")}
-                className="flex items-center gap-1 font-semibold text-[#F87171]"
-              >
-                <X size={12} /> Cancel
-              </button>
-            )}
-            <button type="button" onClick={() => duplicate(c)} className="flex items-center gap-1 font-semibold text-[#9499A6] hover:text-[#F0F1F5]">
-              <Copy size={12} /> Duplicate
-            </button>
-          </span>
-        </div>
-        {c.lastError && <p className="text-[11px] text-[#F87171]">{c.lastError}</p>}
-      </Card>
+        )}
+      </div>
     );
   };
+
+  const shownSent = history.filter((c) =>
+    sentFilter === "all"
+      ? true
+      : sentFilter === "failed"
+        ? c.status === "failed" || Boolean(c.failedCount)
+        : sentFilter === "sms"
+          ? c.channel !== "email"
+          : c.channel !== "sms",
+  );
+  const pagedSent = shownSent.slice(0, sentLimit);
+  const sentGroups: { label: string; items: Campaign[] }[] = [];
+  for (const c of pagedSent) {
+    const date = new Date(c.sentAt);
+    const label = Number.isNaN(date.getTime())
+      ? "Earlier"
+      : date.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+    const group = sentGroups.find((g) => g.label === label);
+    if (group) group.items.push(c);
+    else sentGroups.push({ label, items: [c] });
+  }
+  const upcomingSorted = [...scheduled].sort((a, b) =>
+    (a.status === "draft" ? 1 : 0) - (b.status === "draft" ? 1 : 0) ||
+    String(a.scheduledFor || a.sentAt).localeCompare(String(b.scheduledFor || b.sentAt)),
+  );
+
+  // Why the send button can't be used yet, in plain words (shown under it).
+  const blockedReason = !message.trim()
+    ? "Write your message to continue."
+    : needsSubject
+      ? "Add an email subject."
+      : scheduleInPast
+        ? "Pick a time in the future."
+        : reachable === 0
+          ? "Nobody in this audience can receive it yet (see Who gets it)."
+          : "";
+
+  const tabs = [
+    { id: "new", label: "New" },
+    { id: "upcoming", label: `Upcoming${scheduled.length ? ` · ${scheduled.length}` : ""}` },
+    { id: "sent", label: "Sent" },
+    { id: "automations", label: `Automations${activeCount ? ` · ${activeCount}` : ""}` },
+  ] as const;
+
+  const stepTitle = (n: number, title: string, hint?: string) => (
+    <div className="flex items-baseline gap-2">
+      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-[#F5A524]/15 text-[11px] font-bold text-[#F5A524]">{n}</span>
+      <span className="text-[14px] font-bold text-[#F0F1F5]">{title}</span>
+      {hint && <span className="truncate text-[11px] text-[#676C7A]">{hint}</span>}
+    </div>
+  );
 
   return (
     <MobileScreen
@@ -377,66 +474,144 @@ export function AlertsHubView({
           data-mobile-header-lock
           className="sticky top-0 z-10 -mx-4 bg-black px-4 pb-3 pt-2"
         >
-          <div className="posh-segment" role="tablist">
-            {[
-              { id: "blasts", label: "Blasts" },
-              { id: "automations", label: `Automations${activeCount ? ` (${activeCount} on)` : ""}` },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                aria-selected={tab === t.id}
-                onClick={() => {
-                  hapticFeedback("light");
-                  setTab(t.id as "blasts" | "automations");
-                }}
-                className={tab === t.id ? "is-active" : ""}
-              >
-                {t.label}
-              </button>
-            ))}
+          <div className="no-scrollbar -mx-1 overflow-x-auto px-1">
+            <div className="posh-segment posh-segment-compact" role="tablist">
+              {tabs.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={tab === t.id}
+                  onClick={() => {
+                    hapticFeedback("light");
+                    setTab(t.id);
+                    setOpenId(null);
+                  }}
+                  className={tab === t.id ? "is-active" : ""}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
           </div>
-          {missingChannels.length > 0 && onOpenIntegrations && (
-            <button
-              type="button"
-              onClick={onOpenIntegrations}
-              className="mt-2 w-full rounded-xl border border-[#F5A524]/25 bg-[#F5A524]/10 px-3 py-2 text-left text-[12px] text-white/80"
-            >
-              <span className="font-semibold text-white">Nothing to send {missingChannels.join(" or ")} through yet.</span>{" "}
-              Connect {missingChannels.includes("email") ? "an email account" : ""}
-              {missingChannels.length === 2 ? " and " : ""}
-              {missingChannels.includes("SMS") ? "Twilio" : ""} in Settings › Integrations{" "}
-              <span className="font-semibold text-[#F5A524]">Open</span>
-            </button>
-          )}
-          <p className="mt-2 text-[12px] text-[#8C92A0]">
-            {tab === "blasts"
-              ? "A blast goes out once, now or at a time you pick, to the people you choose."
-              : "Automations send themselves to one person at a time when something happens, like a purchase or an upcoming show."}
-          </p>
         </div>
 
         {tab === "automations" && onCreateAutomation && onUpdateAutomation && onDeleteAutomation ? (
-          <AutomationSettingsView
-            embedded
-            automations={automations}
-            events={selectable}
-            onToggleAutomation={onToggleAutomation}
-            onUpdateAutomation={onUpdateAutomation}
-            onCreateAutomation={onCreateAutomation}
-            onDeleteAutomation={onDeleteAutomation}
-          />
+          <RevealStack key="automations" className="space-y-4">
+            <p className="text-[12px] text-[#8C92A0]">
+              Automations send themselves, one person at a time, when something happens: a purchase, an upcoming show, a change.
+            </p>
+            <AutomationSettingsView
+              embedded
+              automations={automations}
+              events={selectable}
+              onToggleAutomation={onToggleAutomation}
+              onUpdateAutomation={onUpdateAutomation}
+              onCreateAutomation={onCreateAutomation}
+              onDeleteAutomation={onDeleteAutomation}
+            />
+          </RevealStack>
+        ) : tab === "upcoming" ? (
+          <RevealStack key="upcoming" className="space-y-3">
+            {upcomingSorted.length === 0 ? (
+              <EmptyCampaigns
+                title="Nothing scheduled"
+                detail="Messages you schedule, and ones sending right now, show here."
+                action="Write a message"
+                onAction={() => setTab("new")}
+              />
+            ) : (
+              <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
+                {upcomingSorted.map((c) => campaignRow(c, "upcoming"))}
+              </div>
+            )}
+          </RevealStack>
+        ) : tab === "sent" ? (
+          <RevealStack key="sent" className="space-y-4">
+            {history.length === 0 ? (
+              <EmptyCampaigns
+                title="Nothing sent yet"
+                detail="Every message you send shows here with how many people it reached."
+                action="Write a message"
+                onAction={() => setTab("new")}
+              />
+            ) : (
+              <>
+                <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1" role="group" aria-label="Filter sent messages">
+                  {([
+                    ["all", `All · ${history.length}`],
+                    ["email", "Email"],
+                    ["sms", "SMS"],
+                    ["failed", "Had failures"],
+                  ] as const).map(([id, label]) => (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={sentFilter === id}
+                      onClick={() => {
+                        setSentFilter(id);
+                        setSentLimit(15);
+                      }}
+                      className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold ${
+                        sentFilter === id
+                          ? "border-[#F5A524]/50 bg-[#F5A524]/12 text-[#F5A524]"
+                          : "border-white/[0.08] text-[#8C92A0]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {shownSent.length === 0 && <p className="text-center text-[12px] text-[#8C92A0]">Nothing matches this filter.</p>}
+                {sentGroups.map((group) => (
+                  <section key={group.label} className="space-y-2">
+                    <StickySectionHeader label={group.label} />
+                    <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
+                      {group.items.map((c) => campaignRow(c, "sent"))}
+                    </div>
+                  </section>
+                ))}
+                {shownSent.length > sentLimit && (
+                  <button
+                    type="button"
+                    onClick={() => setSentLimit((n) => n + 15)}
+                    className="w-full py-2 text-[13px] font-semibold text-[#F5A524]"
+                  >
+                    Show {Math.min(15, shownSent.length - sentLimit)} more
+                  </button>
+                )}
+              </>
+            )}
+          </RevealStack>
         ) : (
-          <RevealStack key="blasts" className="space-y-5">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-[12px] font-semibold text-[#8C92A0]">Start from</span>
-                <button type="button" onClick={reset} className="text-[11px] font-semibold text-[#8C92A0] hover:text-[#F0F1F5]">
+          <RevealStack key="new" className="space-y-4">
+            {missingChannels.length > 0 && onOpenIntegrations && (
+              <button
+                type="button"
+                onClick={onOpenIntegrations}
+                className="w-full rounded-xl border border-[#F5A524]/25 bg-[#F5A524]/10 px-3 py-2 text-left text-[12px] text-white/80"
+              >
+                <span className="font-semibold text-white">Nothing to send {missingChannels.join(" or ")} through yet.</span>{" "}
+                Connect {missingChannels.includes("email") ? "an email account" : ""}
+                {missingChannels.length === 2 ? " and " : ""}
+                {missingChannels.includes("SMS") ? "Twilio" : ""} in Settings › Integrations{" "}
+                <span className="font-semibold text-[#F5A524]">Open</span>
+              </button>
+            )}
+
+            <Card className="space-y-3">
+              {stepTitle(1, "Start with", "a template or a blank message")}
+              <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1 pb-0.5">
+                <button
+                  type="button"
+                  aria-pressed={!recipeId}
+                  onClick={reset}
+                  className={`min-h-[36px] shrink-0 whitespace-nowrap rounded-xl border px-3 text-[12px] font-semibold ${
+                    !recipeId ? "border-[#F5A524]/60 bg-[#F5A524]/15 text-[#F5A524]" : "border-white/[0.08] bg-[#13151B] text-[#C8CDD8]"
+                  }`}
+                >
                   Blank
                 </button>
-              </div>
-              <div className="no-scrollbar flex gap-2 overflow-x-auto pb-0.5 md:flex-wrap">
                 {BLAST_RECIPES.map((recipe) => (
                   <button
                     key={recipe.id}
@@ -453,11 +628,8 @@ export function AlertsHubView({
                   </button>
                 ))}
               </div>
-            </div>
-
-            <Card className="space-y-4">
               {selectable.length > 0 && (
-                <label className="block space-y-1.5">
+                <label className="block space-y-1">
                   <span className="block text-[11px] font-semibold text-[#8C92A0]">About which event</span>
                   <select value={eventId} onChange={(e) => pickEvent(e.target.value)} className="co-input py-2.5 text-[13px]">
                     {selectable.map((ev) => (
@@ -466,25 +638,29 @@ export function AlertsHubView({
                       </option>
                     ))}
                   </select>
-                  <span className="block text-[10px] text-[#676C7A]">Fills in the event name, venue, date and links.</span>
                 </label>
               )}
-              <div className="border-t border-white/[0.06] pt-3">
-                <AudiencePicker
-                  value={audience}
-                  onChange={(next) => {
-                    setAudience(next);
-                    if (next.kind === "event_ticket_holders") setEventId(next.event_id);
-                  }}
-                  events={selectable}
-                  channel={channel}
-                  onPreview={(def, ch) => service.previewAudience(def, ch)}
-                  onReachable={setReachable}
-                />
-              </div>
             </Card>
 
-            <Card>
+            <Card className="space-y-3">
+              {stepTitle(2, "Who gets it")}
+              <AudiencePicker
+                value={audience}
+                onChange={(next) => {
+                  setAudience(next);
+                  if (next.kind === "event_ticket_holders") setEventId(next.event_id);
+                }}
+                events={selectable}
+                channel={channel}
+                onPreview={(def, ch) => service.previewAudience(def, ch)}
+                onReachable={setReachable}
+                hideEventSelect={selectable.length > 0}
+                onSuggestChannel={setChannel}
+              />
+            </Card>
+
+            <Card className="space-y-3">
+              {stepTitle(3, "Message")}
               <MessageComposer
                 channel={channel}
                 onChannel={setChannel}
@@ -498,6 +674,7 @@ export function AlertsHubView({
             </Card>
 
             <Card className="space-y-3">
+              {stepTitle(4, "When")}
               <div className="grid grid-cols-2 gap-1.5">
                 {(["now", "later"] as const).map((mode) => (
                   <button
@@ -523,48 +700,63 @@ export function AlertsHubView({
                   className="co-input py-2 text-[13px] tabular-nums"
                 />
               )}
-              <input
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="Name for your records (optional)"
-                className="co-input py-2 text-[13px]"
-              />
-              {needsSubject && message.trim() && <p className="text-[11px] text-[#F5A524]">Add an email subject.</p>}
-              {scheduleInPast && <p className="text-[11px] text-[#F87171]">Pick a time in the future.</p>}
+              {showName ? (
+                <input
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="Name for your records"
+                  aria-label="Name for your records"
+                  className="co-input py-2 text-[13px]"
+                />
+              ) : (
+                <button type="button" onClick={() => setShowName(true)} className="text-[12px] font-semibold text-[#8C92A0] hover:text-[#F0F1F5]">
+                  + Name it for your records (optional)
+                </button>
+              )}
               <Button variant="gold" className="w-full" disabled={!canSend} onClick={() => void send()}>
                 {when === "later" ? <CalendarClock size={16} /> : <Send size={16} />}
                 {sending
                   ? "Sending…"
-                  : reachable === 0
-                    ? "Nobody in this audience can be reached"
-                    : reachable == null
-                      ? "Counting audience…"
-                      : when === "later"
-                        ? `Schedule for ${reachable} ${reachable === 1 ? "person" : "people"}`
-                        : `Send to ${reachable} ${reachable === 1 ? "person" : "people"}`}
+                  : reachable && reachable > 0
+                    ? when === "later"
+                      ? `Schedule for ${reachable} ${reachable === 1 ? "person" : "people"}`
+                      : `Send to ${reachable} ${reachable === 1 ? "person" : "people"}`
+                    : when === "later"
+                      ? "Schedule"
+                      : "Send"}
               </Button>
-            </Card>
-
-            {scheduled.length > 0 && (
-              <section className="space-y-2.5">
-                <StickySectionHeader label="Scheduled & drafts" />
-                {scheduled.map(campaignRow)}
-              </section>
-            )}
-            <section className="space-y-2.5">
-              <StickySectionHeader label="Sent" />
-              {history.length === 0 ? (
-                <p className="rounded-2xl border border-dashed border-white/10 p-6 text-center text-[12px] text-[#8C92A0]">
-                  Nothing sent yet.
+              {!sending && blockedReason && (
+                <p className="text-center text-[11px] text-[#8C92A0]" role="status">
+                  {blockedReason}
                 </p>
-              ) : (
-                history.map(campaignRow)
               )}
-            </section>
+            </Card>
           </RevealStack>
         )}
       </div>
     </MobileScreen>
+  );
+}
+
+function EmptyCampaigns({
+  title,
+  detail,
+  action,
+  onAction,
+}: {
+  title: string;
+  detail: string;
+  action: string;
+  onAction: () => void;
+}) {
+  return (
+    <div className="rounded-2xl border border-dashed border-white/10 bg-[#111] p-8 text-center">
+      <p className="text-[14px] font-semibold text-[#F0F1F5]">{title}</p>
+      <p className="mx-auto mt-1 max-w-[300px] text-[12px] text-[#8C92A0]">{detail}</p>
+      <button type="button" onClick={onAction} className="mt-3 text-[13px] font-semibold text-[#F5A524]">
+        {action}
+      </button>
+    </div>
   );
 }
 
