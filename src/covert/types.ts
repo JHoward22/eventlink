@@ -542,6 +542,51 @@ export interface IntegrationsStatus {
 export type ConnectEmailInput = { provider: "resend" | "sendgrid"; apiKey: string; fromEmail: string; fromName: string };
 export type ConnectSmsInput = { accountSid: string; authToken: string; from: string };
 
+/** A tracking link for an event's ticket page (?ref=code), with what it brought in. */
+export interface EventLink {
+  id: string;
+  code: string;
+  name: string;
+  utmSource: string;
+  utmMedium: string;
+  utmCampaign: string;
+  createdAt: string;
+  archivedAt: string | null;
+  visits: number;
+  orders: number;
+  tickets: number;
+  /** Ticket sales after discounts and refunds, in dollars (fees not included). */
+  sales: number;
+}
+
+export type EventLinkInput = {
+  id?: string;
+  name: string;
+  code?: string;
+  utmSource?: string;
+  utmMedium?: string;
+  utmCampaign?: string;
+  archived?: boolean;
+};
+
+/** Where an order came from (promo code, tracking link). */
+export interface OrderSource {
+  promoCode: string | null;
+  linkName: string | null;
+  linkCode: string | null;
+}
+
+/** One order's history for the order desk. */
+export interface OrderDetails {
+  createdAt: string;
+  confirmedAt: string | null;
+  source: OrderSource | null;
+  deliveries: { status: string; attempts: number; lastError: string | null; createdAt: string; updatedAt: string; resend: boolean }[];
+  refunds: { amount: number; status: string; reason: string; createdAt: string }[];
+}
+
+export type ResendResult = { queued: number; skipped: { orderId: string; reason: string }[] };
+
 /** What a manager can set in Team & access ("events" = the door at chosen events). */
 export type StaffAccessChoice = "full" | "door" | "events" | "none";
 

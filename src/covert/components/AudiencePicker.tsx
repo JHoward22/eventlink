@@ -120,11 +120,19 @@ export function AudiencePicker({
       </div>
 
       {value.kind === "fan_ids" ? (
-        <p className="rounded-xl border border-white/[0.08] bg-[#0B0C10] px-3 py-2.5 text-[12px] text-[#C8CDD8]">
-          {value.fan_ids.length === 1
-            ? "1 selected person"
-            : `${value.fan_ids.length} selected people`}
-        </p>
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0B0C10] px-3 py-2.5 text-[12px] text-[#C8CDD8]">
+          <span>{value.fan_ids.length === 1 ? "1 selected person" : `${value.fan_ids.length} selected people`}</span>
+          <button
+            type="button"
+            onClick={() => {
+              const eventId = lockedEventId || selectableEvents.find((e) => e.status === "Live")?.id || selectableEvents[0]?.id;
+              onChange(eventId ? { kind: "event_ticket_holders", event_id: eventId } : { kind: "all_subscribers" });
+            }}
+            className="shrink-0 font-semibold text-[#F5A524]"
+          >
+            Use another audience
+          </button>
+        </div>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">

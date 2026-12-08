@@ -24,6 +24,7 @@ import {
   CancellationRequest,
   RefundRecord,
 } from "./types";
+import { captureTrackingRef } from "./trackingRef";
 import { CustomerLayout } from "./components/CustomerViews";
 import type { ScanOutcome } from "./components/DoorViews";
 import { hapticFeedback, installTapHaptics } from "./haptics";
@@ -106,6 +107,8 @@ export default function App() {
     };
   };
   const initialRoute = routeForLocation();
+  // A ticket page opened from a tracking link (?ref=) remembers the link before anything counts the visit.
+  useState(() => captureTrackingRef());
   const [role, setRole] = useState<UserRole>(initialRoute.role);
   const [activeTab, setActiveTabState] = useState<string>(initialRoute.tab);
   const [initialEventId, setInitialEventId] = useState<string | null>(initialRoute.eventId);

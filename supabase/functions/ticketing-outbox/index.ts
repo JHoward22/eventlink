@@ -386,7 +386,9 @@ Deno.serve(async (request) => {
             .select(
               "id,event_id,attendee_name,admission_number,status,credential_payload,ticketing_order_items(ticketing_products(ticketing_product_entitlements(quantity,ticketing_entitlements(code,name,entitlement_kind))))",
             )
-            .eq("order_id", job.order_id),
+            .eq("order_id", job.order_id)
+            // Refunded or revoked tickets never go out again (resends included).
+            .eq("status", "valid"),
         ]);
         if (orderResponse.error) throw orderResponse.error;
         if (ticketsResponse.error) throw ticketsResponse.error;
@@ -460,6 +462,7 @@ Deno.serve(async (request) => {
             entitlements,
           });
         }
+        if (!passes.length) throw new Error("This order has no valid tickets to send");
         const email = String(
           orderResponse.data.purchaser_snapshot?.email || "",
         );

@@ -138,9 +138,27 @@ export const GUIDE_TOPICS: GuideTopic[] = [
       },
       {
         heading: "Orders",
+        steps: [
+          "Open Orders (or an event's Orders tab) and search by name, email, phone, order number or promo code, or filter: Paid, Partly refunded, Refunded, Door & comps.",
+          "Tap an order to see its tickets (and who checked in), the payment (discount, service fee, refunds) and its history (placed, tickets emailed, refunds).",
+          "From there: Resend tickets (same QR codes), Refund, Message, Email or copy the order number.",
+          "Tap Select to pick orders, or Select all for everything the filter shows, then Resend tickets, Message buyers, Export, or Refund in full (owners and admins; it asks first).",
+        ],
         points: [
-          "Orders lists every purchase with the buyer, tickets and payment status, and is where a refund starts.",
-          "Fans can ask to cancel. Requests show in Activity, and a manager approves or declines them from the order.",
+          "Each order shows where it came from: online, door or comp, plus the promo code and tracking link used.",
+          "Fans can ask to cancel. Requests are pinned at the top of Orders; approving a paid order opens its refund.",
+        ],
+      },
+      {
+        heading: "Tracking links",
+        steps: [
+          "Open an event › Marketing › Tracking links.",
+          "Name a link for each place you promote it (Instagram bio, a flyer, each promoter) and tap Create link. A custom code and UTM tags are optional.",
+          "Copy the link or download its QR code for print.",
+        ],
+        points: [
+          "Each link shows visits, orders, tickets, ticket sales and how many visitors bought. A fan who arrives through a link and buys within 7 days counts for it.",
+          "Archive a link to stop it counting new visits; its results stay.",
         ],
       },
     ],

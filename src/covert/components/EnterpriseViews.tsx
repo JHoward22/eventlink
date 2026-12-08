@@ -8,7 +8,6 @@ import {
   FileText,
   Mail,
   RefreshCcw,
-  Search,
   ShieldCheck,
   ShoppingBag,
   Smartphone,
@@ -41,7 +40,7 @@ import {
 import { hapticFeedback, hapticsEnabled, setHapticsEnabled } from "../haptics";
 import type { ExportTable } from "../exportFiles";
 import { ReportExportSheet, type ExportSection } from "./ReportExportSheet";
-import { RefundSheet, isRefundable } from "./RefundSheet";
+import { OrdersDesk } from "./OrdersDesk";
 import { GuideView } from "./GuideView";
 import { InstallAppView } from "./InstallAppView";
 import type { RefundOrderInput } from "../types";
@@ -89,9 +88,8 @@ export function OrdersView({
   title = "Orders",
   subtitle,
   embedded = false,
+  onMessageBuyers,
 }: {
-  /** Inside another screen (an event's Orders tab): no header, rail or scroll area of its own. */
-  embedded?: boolean;
   orders: Order[];
   tickets?: TicketRecord[];
   cancellationRequests: CancellationRequest[];
@@ -104,285 +102,37 @@ export function OrdersView({
   onBack?: () => void;
   title?: string;
   subtitle?: string;
+  /** Inside another screen (an event's Orders tab): no header, rail or scroll area of its own. */
+  embedded?: boolean;
+  /** Opens a new message to the chosen buyers. */
+  onMessageBuyers?: (fanIds: string[], label: string) => void;
 }) {
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<"all" | Order["status"]>("all");
-  const [refunding, setRefunding] = useState<{ order: Order; requestId?: string; reason?: string } | null>(null);
-  const [resolvingCancellation, setResolvingCancellation] = useState<string | null>(null);
-  const [cancellationError, setCancellationError] = useState<string | null>(null);
-  const activeRefundOrders = useMemo(
-    () => new Set(refunds.filter((refund) => ["requested", "processing"].includes(refund.status)).map((refund) => refund.orderId)),
-    [refunds],
+  const desk = (
+    <OrdersDesk
+      orders={orders}
+      tickets={tickets}
+      cancellationRequests={cancellationRequests}
+      refunds={refunds}
+      onResolveCancellation={onResolveCancellation}
+      {...(onRefundOrder ? { onRefundOrder } : {})}
+      canRefund={canRefund}
+      {...(onMessageBuyers ? { onMessageBuyers } : {})}
+      showEvent={!embedded}
+    />
   );
-  const shown = useMemo(
-    () =>
-      orders.filter((order) => {
-        const matchesQuery =
-          `${order.id} ${order.customerName} ${order.customerEmail} ${order.eventName}`
-            .toLowerCase()
-            .includes(query.toLowerCase());
-        return matchesQuery && (status === "all" || order.status === status);
-      }),
-    [orders, query, status],
-  );
-
-  const body = (
-    <>
-      <div className="space-y-4">
-        {cancellationRequests.some((request) => request.status === "requested") && (
-          <Card className="space-y-3 border-primary/25">
-            <div>
-              <h2 className="font-bold">Cancellation requests</h2>
-              <p className="mt-1 text-xs text-muted-foreground">
-                Approving a paid order opens the refund so the buyer gets their money back.
-              </p>
-            </div>
-            {cancellationError && (
-              <p className="rounded-lg bg-red-500/10 p-2 text-xs text-red-300">
-                {cancellationError}
-              </p>
-            )}
-            {cancellationRequests
-              .filter((request) => request.status === "requested")
-              .map((request) => (
-                <div
-                  key={request.id}
-                  className="flex flex-col gap-3 rounded-xl border border-border bg-muted/15 p-3 md:flex-row md:items-center"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-bold">Order {request.orderId}</p>
-                    <p className="mt-1 text-xs text-[#8C92A0]">{request.reason}</p>
-                    <p className="mt-1 text-[11px] text-[#676C7A]">
-                      {dateTime(request.createdAt)} · {request.eventId}
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="ghost"
-                      disabled={resolvingCancellation === request.id}
-                      onClick={async () => {
-                        setResolvingCancellation(request.id);
-                        setCancellationError(null);
-                        try {
-                          await onResolveCancellation(
-                            request.id,
-                            false,
-                            "Declined by ticket manager",
-                          );
-                        } catch (error) {
-                          setCancellationError(
-                            error instanceof Error ? error.message : "Unable to decline request.",
-                          );
-                        } finally {
-                          setResolvingCancellation(null);
-                        }
-                      }}
-                    >
-                      Decline
-                    </Button>
-                    <Button
-                      variant="gold"
-                      disabled={resolvingCancellation === request.id}
-                      onClick={async () => {
-                        const order = orders.find((o) => o.id === request.orderId);
-                        if (order && isRefundable(order)) {
-                          if (!onRefundOrder || !canRefund) {
-                            setCancellationError("Only an owner or admin can refund paid orders.");
-                            return;
-                          }
-                          setRefunding({ order, requestId: request.id, reason: request.reason || "Buyer asked to cancel" });
-                          return;
-                        }
-                        setResolvingCancellation(request.id);
-                        setCancellationError(null);
-                        try {
-                          await onResolveCancellation(
-                            request.id,
-                            true,
-                            "Approved by ticket manager",
-                          );
-                        } catch (error) {
-                          setCancellationError(
-                            error instanceof Error ? error.message : "Unable to approve request.",
-                          );
-                        } finally {
-                          setResolvingCancellation(null);
-                        }
-                      }}
-                    >
-                      {resolvingCancellation === request.id ? "Working…" : "Approve"}
-                    </Button>
-                  </div>
-                </div>
-              ))}
-          </Card>
-        )}
-        <div className="flex flex-col md:flex-row gap-2">
-          <label className="relative flex-1">
-            <span className="sr-only">Search orders</span>
-            <Search
-              size={17}
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6F7583]"
-            />
-            <input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search order, customer, or event"
-              className="co-input pl-10 min-h-11"
-            />
-          </label>
-          <select
-            value={status}
-            onChange={(event) => setStatus(event.target.value as typeof status)}
-            className="co-input md:w-44 min-h-11"
-            aria-label="Filter order status"
-          >
-            <option value="all">All statuses</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="partially_refunded">Partly refunded</option>
-            <option value="refunded">Refunded</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        </div>
-
-        <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4">
-          <Metric
-            label="Gross sales"
-            value={money(orders.reduce((sum, order) => sum + order.total - (order.refundedAmount || 0), 0))}
-            icon={CircleDollarSign}
-          />
-          <Metric
-            label="Admissions issued"
-            value={String(orders.reduce((sum, order) => sum + order.ticketIds.length, 0))}
-            icon={TicketCheck}
-          />
-          <Metric
-            label="Online"
-            value={String(orders.filter((order) => order.channel === "online").length)}
-            icon={ShoppingBag}
-          />
-          <Metric
-            label="Door + comps"
-            value={String(orders.filter((order) => order.channel !== "online").length)}
-            icon={Users}
-          />
-        </div>
-
-        <div className="co-card overflow-hidden">
-          <div className="hidden lg:grid grid-cols-[1.1fr_1.4fr_1.2fr_.8fr_.7fr_.8fr] gap-4 px-5 py-3 border-b border-border bg-muted/20 text-[11px] uppercase tracking-wider font-bold text-muted-foreground">
-            <span>Order</span>
-            <span>Customer</span>
-            <span>Event</span>
-            <span>Status</span>
-            <span className="text-right">Total</span>
-            <span />
-          </div>
-          {shown.length === 0 ? (
-            <div className="p-10 text-center text-[#8C92A0]">No orders match this filter.</div>
-          ) : (
-            shown.map((order) => (
-              <React.Fragment key={order.id}>
-                <div className="grid items-center gap-3 border-b border-border px-4 py-4 last:border-b-0 md:px-5 lg:grid-cols-[1.1fr_1.4fr_1.2fr_.8fr_.7fr_.8fr] lg:gap-4">
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground lg:hidden">
-                      Order
-                    </p>
-                    <p className="font-mono text-[13px] font-bold text-foreground">{order.id}</p>
-                    <p className="text-[12px] text-muted-foreground">{dateTime(order.createdAt)}</p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground lg:hidden">
-                      Customer
-                    </p>
-                    <p className="text-[14px] font-semibold">{order.customerName}</p>
-                    <p className="truncate text-[12px] text-muted-foreground">
-                      {order.customerEmail}
-                    </p>
-                  </div>
-                  <div>
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground lg:hidden">
-                      Event
-                    </p>
-                    <p className="truncate text-[14px] font-semibold">{order.eventName}</p>
-                    <p className="text-[12px] text-muted-foreground">
-                      {order.ticketIds.length} admission{order.ticketIds.length === 1 ? "" : "s"} ·{" "}
-                      {order.channel}
-                    </p>
-                  </div>
-                  <div>
-                    <StatusPill
-                      tone={
-                        order.paymentStatus === "disputed"
-                          ? "danger"
-                          : order.status === "confirmed"
-                            ? "success"
-                            : order.status === "refunded" || order.status === "partially_refunded"
-                              ? "warning"
-                              : "danger"
-                      }
-                    >
-                      {order.paymentStatus === "disputed"
-                        ? "disputed"
-                        : order.status === "partially_refunded"
-                          ? "partly refunded"
-                          : order.status}
-                    </StatusPill>
-                  </div>
-                  <p className="tabular-nums text-[15px] font-bold lg:text-right">
-                    <span className="mr-2 text-[10px] uppercase tracking-wider text-muted-foreground lg:hidden">
-                      Total
-                    </span>
-                    {money(order.total)}
-                    {order.refundedAmount ? (
-                      <span className="block text-[11px] font-medium text-amber-200">
-                        −{money(order.refundedAmount)} refunded
-                      </span>
-                    ) : null}
-                  </p>
-                  {canRefund && onRefundOrder ? (
-                    <Button
-                      variant="ghost"
-                      disabled={!isRefundable(order) || activeRefundOrders.has(order.id)}
-                      onClick={() => setRefunding({ order })}
-                      className="text-xs"
-                    >
-                      {activeRefundOrders.has(order.id) ? "Refund pending" : "Refund"}
-                    </Button>
-                  ) : (
-                    <span />
-                  )}
-                </div>
-              </React.Fragment>
-            ))
-          )}
-        </div>
-      </div>
-      {refunding && onRefundOrder && (
-        <RefundSheet
-          order={refunding.order}
-          tickets={tickets}
-          requestId={refunding.requestId}
-          initialReason={refunding.reason}
-          onSubmit={onRefundOrder}
-          onClose={() => setRefunding(null)}
-        />
-      )}
-    </>
-  );
-
-  if (embedded) return body;
+  if (embedded) return desk;
   return (
     <MobileScreen
       header={
         <MobileHeader
           title={title}
-          subtitle={subtitle || `${orders.length} orders across every sales channel`}
+          subtitle={subtitle || `${orders.length} order${orders.length === 1 ? "" : "s"}`}
           onBack={onBack}
         />
       }
       bottomBar={bottomNav}
     >
-      {body}
+      <div className="max-w-[960px]">{desk}</div>
     </MobileScreen>
   );
 }

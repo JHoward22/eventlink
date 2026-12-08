@@ -41,6 +41,8 @@ const inputSchema = z.discriminatedUnion("action", [
     holdMinutes: z.number().int().min(2).max(30).default(12),
     accessCode: z.string().trim().max(40).optional(),
     promoCode: z.string().trim().max(40).optional(),
+    // The tracking link (?ref=) the buyer arrived through, if any.
+    trackingRef: z.string().trim().max(40).optional(),
   }),
   z.object({
     action: z.literal("unlock"),
@@ -115,6 +117,11 @@ Deno.serve(async (request) => {
         p_promo_code: input.promoCode || null,
       });
       if (result.error) throw result.error;
+      const holdId = (result.data as { holdId?: string } | null)?.holdId;
+      if (input.trackingRef && holdId) {
+        // Attribution never blocks a purchase: an unknown or archived code is simply ignored.
+        await admin.rpc("ticketing_attach_hold_link", { p_hold: holdId, p_ref: input.trackingRef });
+      }
       return json(result.data);
     }
     if (input.action === "create-provider-checkout") {

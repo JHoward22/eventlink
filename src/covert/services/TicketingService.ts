@@ -29,6 +29,11 @@ import type {
   ConnectEmailInput,
   ConnectSmsInput,
   IntegrationsStatus,
+  EventLink,
+  EventLinkInput,
+  OrderDetails,
+  OrderSource,
+  ResendResult,
   TicketRecord,
 } from "../types";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
@@ -197,6 +202,15 @@ export interface TicketingService {
   /** Sends a real test message through the team's own account. */
   testIntegration(channel: "email" | "sms", to: string): Promise<IntegrationsStatus>;
   disconnectIntegration(channel: "email" | "sms"): Promise<IntegrationsStatus>;
+  /** Tracking links for an event, with visits, orders, tickets and sales per link. */
+  listEventLinks(eventId: string): Promise<EventLink[]>;
+  /** Creates, renames or archives a link; returns the event's links. */
+  saveEventLink(eventId: string, link: EventLinkInput): Promise<EventLink[]>;
+  /** Promo code and tracking link for each order (by order id). */
+  getOrderSources(orderIds: string[]): Promise<Record<string, OrderSource>>;
+  getOrderDetails(orderId: string): Promise<OrderDetails>;
+  /** Sends the tickets email again for these orders. */
+  resendOrderTickets(orderIds: string[]): Promise<ResendResult>;
   /** Campaigns: send the message as written to yourself (marked [Test]). */
   sendTestMessage(input: { channel: "email" | "sms"; to: string; subject: string; message: string }): Promise<void>;
   /** The new-event wizard's choices: readiness checklists, team, Crew contacts, venues. */

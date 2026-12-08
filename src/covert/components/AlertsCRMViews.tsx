@@ -35,6 +35,7 @@ import {
 } from "./MobileShell";
 import { AudiencePicker } from "./AudiencePicker";
 import { AutomationSettingsView } from "./AutomationSettingsView";
+import { TrackingLinksPanel } from "./TrackingLinksPanel";
 import { MessageComposer, type MessageChannel } from "./MessageComposer";
 import { audienceLabel, renderTemplate, sampleVariables } from "../messaging";
 import { formatSuggestion, timingSuggestions, toLocalInput } from "../campaignTiming";
@@ -144,7 +145,10 @@ export function AlertsHubView({
   onOpenIntegrations,
   lockedEventId,
   embedded = false,
+  presetAudience,
 }: {
+  /** Orders › Message buyers: start a new message to these people (key changes each time). */
+  presetAudience?: { fanIds: string[]; label: string; key: number } | null;
   /** Managers: open Settings › Integrations when nothing can send. */
   onOpenIntegrations?: () => void;
   /** An event's Marketing tab: everything here is about this one event. */
@@ -177,10 +181,12 @@ export function AlertsHubView({
     observer.observe(bar);
     return () => observer.disconnect();
   }, []);
-  type HubTab = "new" | "upcoming" | "sent" | "automations";
+  type HubTab = "new" | "upcoming" | "sent" | "automations" | "links";
   const [tab, setTab] = useState<HubTab>(() => {
     const asked = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("tab") : null;
-    return asked === "automations" || asked === "upcoming" || asked === "sent" ? asked : "new";
+    return asked === "automations" || asked === "upcoming" || asked === "sent" || (asked === "links" && lockedEventId)
+      ? (asked as HubTab)
+      : "new";
   });
   const [openId, setOpenId] = useState<string | null>(null);
   const [sentFilter, setSentFilter] = useState<"all" | "email" | "sms" | "failed">("all");
@@ -240,6 +246,18 @@ export function AlertsHubView({
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const event = selectable.find((e) => e.id === eventId);
+
+  // Orders › Message buyers opens a new message to exactly those people.
+  useEffect(() => {
+    if (!presetAudience?.fanIds.length) return;
+    setTab("new");
+    setOpenId(null);
+    setRecipeId("");
+    setAudience({ kind: "fan_ids", fan_ids: presetAudience.fanIds });
+    setName(`Message to ${presetAudience.label}`);
+    setShowName(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [presetAudience?.key]);
   const sampleName = customers[0]?.name.split(" ")[0] || "Jordan";
   const activeCount = scopedAutomations.filter((a) => a.enabled && !a.systemKey).length;
   const scheduled = scopedCampaigns.filter((c) => c.status === "scheduled" || c.status === "queued" || c.status === "sending" || c.status === "draft");
@@ -524,7 +542,9 @@ export function AlertsHubView({
     { id: "upcoming", label: `Upcoming${scheduled.length ? ` · ${scheduled.length}` : ""}` },
     { id: "sent", label: "Sent" },
     { id: "automations", label: `Automations${activeCount ? ` · ${activeCount}` : ""}` },
-  ] as const;
+    // Tracking links belong to one event, so they live on its Marketing tab.
+    ...(lockedEventId ? [{ id: "links", label: "Tracking links" }] : []),
+  ] as { id: HubTab; label: string }[];
 
   const stepTitle = (n: number, title: string, hint?: string) => (
     <div className="flex items-baseline gap-2">
@@ -564,7 +584,11 @@ export function AlertsHubView({
             </div>
         </div>
 
-        {tab === "automations" && onCreateAutomation && onUpdateAutomation && onDeleteAutomation ? (
+        {tab === "links" && lockedEventId && event ? (
+          <RevealStack key="links" className="space-y-4">
+            <TrackingLinksPanel event={event} />
+          </RevealStack>
+        ) : tab === "automations" && onCreateAutomation && onUpdateAutomation && onDeleteAutomation ? (
           <RevealStack key="automations" className="space-y-4">
             <p className="text-[12px] text-[#8C92A0]">
               {lockedEventId

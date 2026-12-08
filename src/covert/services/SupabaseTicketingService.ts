@@ -37,6 +37,11 @@ import type {
   ConnectEmailInput,
   ConnectSmsInput,
   IntegrationsStatus,
+  EventLink,
+  EventLinkInput,
+  OrderDetails,
+  OrderSource,
+  ResendResult,
 } from "../types";
 import type {
   CheckoutResult,
@@ -71,6 +76,7 @@ import {
 import { isPastEventDate } from "../eventLifecycle";
 import { friendlySaveError, normalizeSetup, setupProblems, slugify } from "../ticketSetup";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
+import { trackingRefFor } from "../trackingRef";
 import {
   acceptOffline,
   ensureScannerDevice,
@@ -92,6 +98,8 @@ const ACCESS_SCHEMA_VERSION = 7;
 const EVENT_CREATE_SCHEMA_VERSION = 10;
 /** Settings › Integrations and delivery that runs every minute. */
 const INTEGRATIONS_SCHEMA_VERSION = 11;
+/** Tracking links per event and the order desk (sources, details, resend tickets). */
+const LINKS_SCHEMA_VERSION = 13;
 
 const integrationsSchema = z.object({
   integrations: z
@@ -742,6 +750,7 @@ export class SupabaseTicketingService implements TicketingService {
       refunded_minor: z.coerce.number().optional().default(0),
       fee_refunded_minor: z.coerce.number().optional().default(0),
       purchaser_snapshot: z.record(z.string(), z.unknown()),
+      fan_id: z.string().nullable().optional(),
       channel: z.string(),
       created_at: z.string(),
       ticketing_order_items: z.array(
@@ -848,7 +857,7 @@ export class SupabaseTicketingService implements TicketingService {
         id: row.id,
         eventId: row.event_id,
         eventName: event?.name || "Event",
-        customerId: "",
+        customerId: row.fan_id || "",
         customerName: name,
         customerEmail: email,
         customerPhone: phone,
@@ -1458,6 +1467,16 @@ export class SupabaseTicketingService implements TicketingService {
   }
 
   async recordPageVisit(eventId: string): Promise<void> {
+    // Arrived through a tracking link: the visit is credited to it.
+    const ref = trackingRefFor(this.snapshot.events.find((event) => event.id === eventId) || { id: eventId });
+    if (ref && this.schemaVersion >= LINKS_SCHEMA_VERSION) {
+      await this.rpc(
+        "ticketing_record_link_visit",
+        { p_event: eventId, p_visitor: pageVisitorId(), p_ref: ref },
+        z.unknown(),
+      ).catch(() => undefined);
+      return;
+    }
     await this.rpc(
       "ticketing_record_page_visit",
       { p_event: eventId, p_visitor: pageVisitorId() },
@@ -1554,6 +1573,7 @@ export class SupabaseTicketingService implements TicketingService {
         holdMinutes: 12,
         accessCode: input.accessCode || tier.accessCode,
         promoCode: input.promoCode,
+        ...(trackingRefFor(event) ? { trackingRef: trackingRefFor(event) } : {}),
       },
     });
     if (reserve.error) throw await edgeError(reserve.error);
@@ -1654,6 +1674,7 @@ export class SupabaseTicketingService implements TicketingService {
         holdMinutes: 12,
         accessCode: input.accessCode || tier.accessCode,
         promoCode: input.promoCode,
+        ...(trackingRefFor(event) ? { trackingRef: trackingRefFor(event) } : {}),
       },
     });
     if (reserve.error) throw await edgeError(reserve.error);
@@ -2492,6 +2513,101 @@ export class SupabaseTicketingService implements TicketingService {
     this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Integrations");
     await this.invoke("ticketing-integrations", { action: "disconnect", channel }, z.unknown());
     return this.getIntegrations();
+  }
+  async listEventLinks(eventId: string): Promise<EventLink[]> {
+    this.requireSchema(LINKS_SCHEMA_VERSION, "Tracking links");
+    const rows = await this.rpc(
+      "ticketing_event_link_stats",
+      { p_event: eventId },
+      z.array(
+        z.object({
+          id: z.string(),
+          code: z.string(),
+          name: z.string(),
+          utmSource: z.string().catch(""),
+          utmMedium: z.string().catch(""),
+          utmCampaign: z.string().catch(""),
+          createdAt: z.string(),
+          archivedAt: z.string().nullable(),
+          visits: z.coerce.number(),
+          orders: z.coerce.number(),
+          tickets: z.coerce.number(),
+          salesMinor: z.coerce.number(),
+        }),
+      ),
+    );
+    return rows.map(({ salesMinor, ...row }) => ({ ...row, sales: salesMinor / 100 }));
+  }
+  async saveEventLink(eventId: string, link: EventLinkInput): Promise<EventLink[]> {
+    this.requireSchema(LINKS_SCHEMA_VERSION, "Tracking links");
+    await this.rpc("ticketing_save_event_link", { p_event: eventId, p_link: link }, z.unknown());
+    return this.listEventLinks(eventId);
+  }
+  async getOrderSources(orderIds: string[]): Promise<Record<string, OrderSource>> {
+    if (this.schemaVersion < LINKS_SCHEMA_VERSION || !orderIds.length) return {};
+    const out: Record<string, OrderSource> = {};
+    for (let i = 0; i < orderIds.length; i += 500) {
+      const rows = await this.rpc(
+        "ticketing_order_sources",
+        { p_orders: orderIds.slice(i, i + 500) },
+        z.array(
+          z.object({
+            order_id: z.string(),
+            promo_code: z.string().nullable(),
+            link_name: z.string().nullable(),
+            link_code: z.string().nullable(),
+          }),
+        ),
+      );
+      for (const row of rows) {
+        out[row.order_id] = { promoCode: row.promo_code, linkName: row.link_name, linkCode: row.link_code };
+      }
+    }
+    return out;
+  }
+  async getOrderDetails(orderId: string): Promise<OrderDetails> {
+    this.requireSchema(LINKS_SCHEMA_VERSION, "Order details");
+    const data = await this.rpc(
+      "ticketing_order_details",
+      { p_order: orderId },
+      z.object({
+        createdAt: z.string(),
+        confirmedAt: z.string().nullable(),
+        source: z
+          .object({ promoCode: z.string().nullable(), linkName: z.string().nullable(), linkCode: z.string().nullable() })
+          .nullable(),
+        deliveries: z.array(
+          z.object({
+            status: z.string(),
+            attempts: z.coerce.number(),
+            lastError: z.string().nullable(),
+            createdAt: z.string(),
+            updatedAt: z.string(),
+            resend: z.boolean().catch(false),
+          }),
+        ),
+        refunds: z.array(
+          z.object({ amountMinor: z.coerce.number(), status: z.string(), reason: z.string(), createdAt: z.string() }),
+        ),
+      }),
+    );
+    return {
+      ...data,
+      refunds: data.refunds.map(({ amountMinor, ...refund }) => ({ ...refund, amount: amountMinor / 100 })),
+    };
+  }
+  async resendOrderTickets(orderIds: string[]): Promise<ResendResult> {
+    this.requireSchema(LINKS_SCHEMA_VERSION, "Resend tickets");
+    const result = await this.rpc(
+      "ticketing_resend_order_tickets",
+      { p_orders: orderIds },
+      z.object({
+        queued: z.coerce.number(),
+        skipped: z.array(z.object({ orderId: z.string(), reason: z.string() })),
+      }),
+    );
+    if (result.queued > 0) this.kickDelivery();
+    return result;
   }
   async sendTestMessage(input: { channel: "email" | "sms"; to: string; subject: string; message: string }) {
     this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Test messages");

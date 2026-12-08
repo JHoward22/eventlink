@@ -46,6 +46,11 @@ import type {
   ConnectEmailInput,
   ConnectSmsInput,
   IntegrationsStatus,
+  EventLink,
+  EventLinkInput,
+  OrderDetails,
+  OrderSource,
+  ResendResult,
   TeamMember,
   TicketRecord,
 } from "../types";
@@ -1479,6 +1484,65 @@ export class MockTicketingService implements TicketingService {
     if (!found) throw new Error(`Connect ${channel === "email" ? "an email account" : "Twilio"} first.`);
     found.lastTestAt = nowIso();
     return this.integrationsStatus();
+  }
+  // Demo tracking links: kept in memory with sample results.
+  private demoLinks = new Map<string, EventLink[]>();
+  async listEventLinks(eventId: string) {
+    return structuredClone(this.demoLinks.get(eventId) || []);
+  }
+  async saveEventLink(eventId: string, link: EventLinkInput) {
+    const name = link.name.trim();
+    if (!name || name.length > 80) throw new Error("Give the link a name (up to 80 characters)");
+    const links = this.demoLinks.get(eventId) || [];
+    if (link.id) {
+      const found = links.find((l) => l.id === link.id);
+      if (!found) throw new Error("That link is not on this event");
+      found.name = name;
+      found.utmSource = link.utmSource ?? found.utmSource;
+      found.utmMedium = link.utmMedium ?? found.utmMedium;
+      found.utmCampaign = link.utmCampaign ?? found.utmCampaign;
+      if (link.archived === true) found.archivedAt = found.archivedAt || nowIso();
+      if (link.archived === false) found.archivedAt = null;
+    } else {
+      let base = (link.code || name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34);
+      if (base.length < 3) base = `link-${Math.random().toString(36).slice(2, 8)}`;
+      let code = base;
+      for (let n = 2; links.some((l) => l.code === code); n += 1) code = `${base}-${n}`;
+      links.unshift({
+        id: uid("link"), code, name, utmSource: link.utmSource || "", utmMedium: link.utmMedium || "",
+        utmCampaign: link.utmCampaign || "", createdAt: nowIso(), archivedAt: null,
+        visits: 0, orders: 0, tickets: 0, sales: 0,
+      });
+    }
+    this.demoLinks.set(eventId, links);
+    return structuredClone(links);
+  }
+  async getOrderSources(_orderIds: string[]): Promise<Record<string, OrderSource>> {
+    return {};
+  }
+  async getOrderDetails(orderId: string): Promise<OrderDetails> {
+    const order = (await this.current()).orders.find((o) => o.id === orderId);
+    if (!order) throw new Error("Order not found.");
+    return {
+      createdAt: order.createdAt,
+      confirmedAt: order.createdAt,
+      source: null,
+      deliveries: [{ status: "succeeded", attempts: 1, lastError: null, createdAt: order.createdAt, updatedAt: order.createdAt, resend: false }],
+      refunds: order.refundedAmount ? [{ amount: order.refundedAmount, status: "succeeded", reason: "Refund", createdAt: order.createdAt }] : [],
+    };
+  }
+  async resendOrderTickets(orderIds: string[]): Promise<ResendResult> {
+    const orders = (await this.current()).orders;
+    const skipped: ResendResult["skipped"] = [];
+    let queued = 0;
+    for (const id of orderIds) {
+      const order = orders.find((o) => o.id === id);
+      if (!order) skipped.push({ orderId: id, reason: "Not found" });
+      else if (order.status === "refunded" || order.status === "cancelled") skipped.push({ orderId: id, reason: "Not a paid or confirmed order" });
+      else if (!order.customerEmail.includes("@")) skipped.push({ orderId: id, reason: "No email address" });
+      else queued += 1;
+    }
+    return { queued, skipped };
   }
   async sendTestMessage(input: { channel: "email" | "sms"; to: string; subject: string; message: string }) {
     const to = input.to.trim();

@@ -284,6 +284,8 @@ export function PromoterLayout({
   const viewingEvent = events.find((e) => e.id === viewingEventId) || null;
   const viewingCustomer = customers.find((c) => c.id === viewingCustomerId) || null;
   const productionMode = providerState.dataMode === "supabase";
+  // Orders › Message buyers opens Campaigns › New with those buyers.
+  const [campaignPreset, setCampaignPreset] = useState<{ fanIds: string[]; label: string; key: number } | null>(null);
   // Managers create the canonical event here with the same wizard as Covert OS.
   const canCreateEvents = !productionMode || access.canManageTeam;
   const openNewEvent = () => {
@@ -734,6 +736,7 @@ export function PromoterLayout({
     if (activeTab === "alerts") {
       return (
         <AlertsHubView
+          presetAudience={campaignPreset}
           {...(access.canManageTeam ? { onOpenIntegrations: () => setActiveTab("integrations") } : {})}
           customers={customers}
           events={liveEvents}
@@ -757,6 +760,10 @@ export function PromoterLayout({
     if (activeTab === "orders") {
       return (
         <OrdersView
+          onMessageBuyers={(fanIds, label) => {
+            setCampaignPreset({ fanIds, label, key: Date.now() });
+            setActiveTab("alerts");
+          }}
           orders={orders}
           tickets={tickets}
           cancellationRequests={cancellationRequests}
@@ -2336,6 +2343,8 @@ function EventManagementView({
   const [showPromoForm, setShowPromoForm] = useState(false);
 
   const [attendeeFilter, setAttendeeFilter] = useState<"all" | "checked-in" | "not-checked-in">("all");
+  // Orders › Message buyers: opens Marketing › New with those buyers.
+  const [marketingPreset, setMarketingPreset] = useState<{ fanIds: string[]; label: string; key: number } | null>(null);
   const [attendeeQuery, setAttendeeQuery] = useState("");
 
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
@@ -3005,6 +3014,10 @@ function EventManagementView({
             <div>
               <OrdersView
                 embedded
+                onMessageBuyers={(fanIds, label) => {
+                  setMarketingPreset({ fanIds, label, key: Date.now() });
+                  setTab("marketing");
+                }}
                 orders={orders}
                 tickets={tickets}
                 cancellationRequests={cancellationRequests}
@@ -3021,6 +3034,7 @@ function EventManagementView({
             <AlertsHubView
               embedded
               lockedEventId={event.id}
+              presetAudience={marketingPreset}
               customers={customers}
               events={[event]}
               campaigns={campaigns}
