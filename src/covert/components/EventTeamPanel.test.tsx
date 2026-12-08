@@ -55,7 +55,7 @@ describe("Event › Team", () => {
     expect(within(picker).queryByText("Dre")).not.toBeInTheDocument();
     expect(within(picker).queryByText("Eli")).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Search your team"), { target: { value: "sa" } });
-    fireEvent.click(within(picker).getByRole("button", { name: /Add/ }));
+    fireEvent.click(within(picker).getByRole("button", { name: /^\s*Add$/ }));
     await waitFor(() =>
       expect(service.setScannerAssignment).toHaveBeenCalledWith({ eventId: "EV-1", userId: "n", active: true }),
     );

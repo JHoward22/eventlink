@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from "react";
-import { DoorOpen, ExternalLink, Plus, ScanLine, Search, ShieldCheck, Users, X } from "lucide-react";
+import { DoorOpen, Plus, ScanLine, Search, ShieldCheck, Users, X } from "lucide-react";
 import type { Event, TeamMember, TicketRecord } from "../types";
 import { getTicketingService } from "../services";
 import { hapticFeedback } from "../haptics";
+import { HelpButton } from "./HelpButton";
 
 type Sub = "door" | "checkins" | "full";
 
@@ -20,7 +21,6 @@ export function EventTeamPanel({
   tickets,
   onManageTeam,
   showToast,
-  covertOsBaseUrl,
 }: {
   event: Event;
   tickets: TicketRecord[];
@@ -118,15 +118,24 @@ export function EventTeamPanel({
 
       {sub === "door" && team && (
         <div className="space-y-4">
-          <p className="text-[12px] text-white/45">
-            Door scanners open Covert Tickets straight to the scanner and can only check people in.
-            {canAssign ? " Add someone to give them the door at this event only." : ""}
-          </p>
-
           {error && <p className="rounded-xl bg-red-500/10 p-3 text-[12px] text-red-300" role="alert">{error}</p>}
 
-          {canAssign && (
-            adding ? (
+          <div className="flex flex-wrap items-center gap-2">
+          {canAssign && !adding && (
+            <button type="button" onClick={() => setAdding(true)}
+              className="flex min-h-10 items-center gap-1.5 rounded-full bg-[#F5A524] px-4 text-[13px] font-bold text-black">
+              <Plus size={15} /> Add door scanner
+            </button>
+          )}
+          <HelpButton title="Door scanners" label="How door access works">
+            <p>Door scanners open Covert Tickets straight to the scanner and can only check people in.</p>
+            <p><strong className="text-white">This event only:</strong> people a manager added here. Remove takes their door access for this event away.</p>
+            <p><strong className="text-white">Every event:</strong> staff set to “Door · every event” in Settings › Team &amp; access. Change that there.</p>
+            <p>Someone new? An Owner/Admin adds them in Settings › Team &amp; access › Add team member, then you can add them here.</p>
+          </HelpButton>
+          </div>
+
+          {canAssign && adding && (
               <div className="space-y-2 rounded-2xl border border-white/[0.07] bg-[#111] p-3">
                 <div className="flex items-center gap-2">
                   <label className="relative min-w-0 flex-1">
@@ -162,19 +171,12 @@ export function EventTeamPanel({
                     ))}
                   </div>
                 )}
-                <p className="px-1 text-[11px] text-white/35">
-                  Not on the list? Add them to your team in Covert OS first
-                  {covertOsBaseUrl ? (
-                    <> (<a href={covertOsBaseUrl} target="_blank" rel="noreferrer" className="text-[#F5A524] underline">open Covert OS</a>)</>
-                  ) : null}.
-                </p>
+                {onManageTeam && (
+                  <button type="button" onClick={onManageTeam} className="px-1 text-left text-[12px] font-semibold text-[#F5A524]">
+                    Someone new? Add them in Team &amp; access
+                  </button>
+                )}
               </div>
-            ) : (
-              <button type="button" onClick={() => setAdding(true)}
-                className="flex min-h-10 items-center gap-1.5 rounded-full bg-[#F5A524] px-4 text-[13px] font-bold text-black">
-                <Plus size={15} /> Add door scanner
-              </button>
-            )
           )}
 
           <Group title="This event only" icon={<DoorOpen size={14} />} empty="Nobody yet.">
@@ -195,9 +197,6 @@ export function EventTeamPanel({
               <MemberRow key={m.userId} member={m} role="Door · every event" />
             ))}
           </Group>
-          {canAssign && everyEvent.length > 0 && (
-            <p className="text-[11px] text-white/35">Door at every event is changed in Team &amp; access.</p>
-          )}
         </div>
       )}
 
@@ -248,9 +247,10 @@ export function EventTeamPanel({
 
       {sub === "full" && team && (
         <div className="space-y-4">
-          <p className="text-[12px] text-white/45">
-            Managers and full-access staff can run every event, this one included: tickets, orders, refunds, campaigns and the scanner.
-          </p>
+          <HelpButton title="Full access" label="Who is this?">
+            <p>Managers and full-access staff can run every event, this one included: tickets, orders, refunds, campaigns and the scanner.</p>
+            <p>Full access is set once per person in Settings › Team &amp; access. Manager roles are set in Covert OS.</p>
+          </HelpButton>
           <Group title="Can run this event" icon={<ShieldCheck size={14} />} empty="Nobody yet.">
             {fullAccess.map((m) => (
               <MemberRow key={m.userId} member={m} role={m.level === "manager" ? "Manager" : "Full access"} />
@@ -259,7 +259,7 @@ export function EventTeamPanel({
           {onManageTeam && (
             <button type="button" onClick={onManageTeam}
               className="flex min-h-10 w-full items-center justify-center gap-1.5 rounded-full border border-white/10 text-[13px] font-semibold text-white/85">
-              <Users size={15} /> Manage team access <ExternalLink size={13} className="text-white/40" />
+              <Users size={15} /> Manage team access
             </button>
           )}
         </div>

@@ -39,6 +39,7 @@ import type {
   IntegrationsStatus,
   EventLink,
   EventLinkInput,
+  NewTeamMemberInput,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -100,6 +101,8 @@ const EVENT_CREATE_SCHEMA_VERSION = 10;
 const INTEGRATIONS_SCHEMA_VERSION = 11;
 /** Tracking links per event and the order desk (sources, details, resend tickets). */
 const LINKS_SCHEMA_VERSION = 13;
+/** Owner/Admins add team members from Team & access. */
+const NEW_MEMBER_SCHEMA_VERSION = 14;
 
 const integrationsSchema = z.object({
   integrations: z
@@ -204,6 +207,7 @@ const teamSchema = z.array(
             : "none",
       ),
     doorEventIds: z.array(z.string()).optional().default([]),
+    pending: z.boolean().optional().default(false),
   }),
 );
 
@@ -321,6 +325,7 @@ async function edgeError(error: unknown): Promise<Error> {
 export class SupabaseTicketingService implements TicketingService {
   readonly mode = "supabase" as const;
   private snapshot = emptySnapshot();
+  private invitationChecked = false;
   private schemaVersion = MIN_SCHEMA_VERSION;
 
   static create(): TicketingService {
@@ -370,6 +375,11 @@ export class SupabaseTicketingService implements TicketingService {
     if (this.schemaVersion >= ACCESS_SCHEMA_VERSION) {
       // The check always answers (level "none" included), so no answer means it failed: a network
       // blip or a sign-in still settling. Retry, and never report a failure as "no access".
+      // Someone added from Team & access (or Covert OS) finishes joining on their first sign-in here.
+      if (!this.invitationChecked) {
+        this.invitationChecked = true;
+        await requireSupabase().rpc("accept_team_invitation").then(() => undefined, () => undefined);
+      }
       let mine = null;
       for (const wait of [0, 600, 1500]) {
         if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
@@ -2621,6 +2631,11 @@ export class SupabaseTicketingService implements TicketingService {
   async listTeam(): Promise<TeamMember[]> {
     this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");
     return this.rpc("ticketing_list_team", {}, teamSchema);
+  }
+  async addTeamMember(input: NewTeamMemberInput): Promise<TeamMember[]> {
+    this.requireSchema(NEW_MEMBER_SCHEMA_VERSION, "Adding team members");
+    await this.invoke("ticketing-team", { action: "add_member", ...input }, z.unknown());
+    return this.listTeam();
   }
   async setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]> {
     this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");

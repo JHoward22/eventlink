@@ -3,6 +3,7 @@ import { AlertTriangle, Check, CreditCard, ExternalLink, Mail, MessageSquare, Se
 import type { ConnectEmailInput, IntegrationConnection, IntegrationsStatus } from "../types";
 import { getTicketingService } from "../services";
 import { MobileHeader, MobileScreen, RevealStack, StickySectionHeader } from "./MobileShell";
+import { HelpButton } from "./HelpButton";
 
 const card = "rounded-2xl border border-white/[0.07] bg-[#111] p-4";
 const PROVIDER_LABEL: Record<IntegrationConnection["provider"], string> = {
@@ -62,11 +63,11 @@ export function IntegrationsView({
   return (
     <MobileScreen header={<MobileHeader title="Integrations" onBack={onBack} />} bottomBar={bottomNav}>
       <RevealStack className="max-w-[680px] space-y-5 pb-8">
-        <p className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 text-[12px] leading-relaxed text-white/55">
-          Connect your team's own accounts. Ticket sales pay out to your Stripe account, and ticket emails,
-          campaigns and automations go out through your email and Twilio accounts. Keys are checked with the
-          provider, stored encrypted and never shown again.
-        </p>
+        <HelpButton title="Integrations" label="How integrations work">
+          <p>Connect your team’s own accounts. Ticket sales pay out to your Stripe account, and ticket emails, campaigns and automations go out through your email and Twilio accounts.</p>
+          <p>Every key is checked with the provider before it’s saved, stored encrypted and never shown again. Change account replaces it; Disconnect deletes it.</p>
+          <p>Without your own email or Twilio account, messages use the platform’s default if there is one.</p>
+        </HelpButton>
 
         {loadError && (
           <p className="rounded-xl bg-red-500/10 p-3 text-[12px] text-red-300" role="alert">
@@ -481,18 +482,19 @@ function Heading({ icon, title, subtitle, state, stateLabel }: {
   );
 }
 
+/** Where to find the keys: behind a help button instead of always on screen. */
 function Steps({ items, link }: { items: string[]; link: string }) {
   return (
-    <div className="rounded-xl bg-white/[0.03] p-3 text-[12px] text-white/55">
-      <ol className="list-decimal space-y-0.5 pl-4">
+    <HelpButton title="Where to find these" label="Where do I find these?">
+      <ol className="list-decimal space-y-1 pl-5">
         {items.map((item) => (
           <li key={item}>{item}</li>
         ))}
       </ol>
-      <a href={link} target="_blank" rel="noopener noreferrer" className="mt-1.5 inline-flex items-center gap-1 font-semibold text-[#F5A524]">
+      <a href={link} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-[#F5A524]">
         Open the provider <ExternalLink size={12} />
       </a>
-    </div>
+    </HelpButton>
   );
 }
 

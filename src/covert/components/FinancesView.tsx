@@ -30,6 +30,7 @@ import {
   StickySectionHeader,
 } from "./MobileShell";
 import { RefundSheet, isRefundable } from "./RefundSheet";
+import { HelpButton } from "./HelpButton";
 
 const money = (value: number, currency = "USD") =>
   new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
@@ -296,12 +297,11 @@ export function FinancesView({
 
         <section className="space-y-3">
           <StickySectionHeader label="Refunds" />
-          <div>
-            <p className="text-[12px] text-[#8C92A0]">
-              Buyers get back what they paid, service fee included. Refunds come out of your
-              balance.
-            </p>
-          </div>
+          <HelpButton title="Refunds" label="How refunds work">
+            <p>Buyers get back what they paid, service fee included.</p>
+            <p>Refunds come out of your Stripe balance. The platform keeps the service fee it collected, so your balance covers the fee part.</p>
+            <p>Refund a whole order, chosen tickets or a custom amount. Refunded tickets stop working at the door.</p>
+          </HelpButton>
 
           {openRequests.length > 0 && (
             <Card className="space-y-2.5">

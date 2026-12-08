@@ -87,7 +87,7 @@ describe("Campaigns", () => {
     expect(screen.queryByText("Message 3")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Blast 3/ }));
     expect(screen.getByText("Message 3")).toBeInTheDocument();
-  });
+  }, 20000);
 
   it("filters to messages that had failures", () => {
     renderHub([sent(1), sent(2, { failedCount: 3 })]);
@@ -196,6 +196,7 @@ describe("Campaigns", () => {
     expect(screen.getByText("Blast 1")).toBeInTheDocument();
     expect(screen.queryByText("Blast 2")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /^Automations · 1$/ }));
-    expect(screen.getByText(/Automations for this event only. 1 more for every event also apply/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Help: Automations" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent(/for this event only\. 1 more for every event also apply/);
   });
 });

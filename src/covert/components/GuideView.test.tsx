@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { GUIDE_TOPICS } from "../guideContent";
 import { describe, expect, it } from "vitest";
 
 import { guideFor } from "../guideContent";
@@ -24,10 +25,11 @@ describe("staff guide", () => {
     const doorStart = guideFor(door).find((t) => t.id === "start")!;
     expect(doorStart.sections.map((s) => s.heading)).toEqual(["Door scanner staff"]);
 
-    expect(ids(access({}))).toEqual(["start", "events", "door", "messages", "reports", "app"]);
+    expect(ids(access({}))).toEqual(["start", "events", "event-page", "door", "messages", "reports", "app"]);
     expect(ids(access({ level: "manager", finance: true, canManageTeam: true }))).toEqual([
       "start",
       "events",
+      "event-page",
       "door",
       "messages",
       "money",
@@ -57,5 +59,20 @@ describe("staff guide", () => {
 
     fireEvent.change(screen.getByLabelText("Search the guide"), { target: { value: "zzzz" } });
     expect(screen.getByText(/Nothing in the guide matches/)).toBeInTheDocument();
+  });
+
+  it("is written consistently: unique topics, no hand-typed step numbers, every line a full sentence", () => {
+    const ids = GUIDE_TOPICS.map((t) => t.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const topic of GUIDE_TOPICS) {
+      expect(topic.sections.length).toBeGreaterThan(0);
+      for (const section of topic.sections) {
+        for (const line of [...(section.steps || []), ...(section.points || [])]) {
+          expect(line, line).not.toMatch(/^\d/);
+          expect(line, line).toMatch(/[.!?)”]$/);
+          expect(line, line).not.toMatch(/\s{2,}/);
+        }
+      }
+    }
   });
 });

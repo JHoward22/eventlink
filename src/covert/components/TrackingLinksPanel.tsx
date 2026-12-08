@@ -6,6 +6,7 @@ import { getTicketingService } from "../services";
 import { trackingLinkUrl } from "../trackingRef";
 import { downloadBlob } from "../exportFiles";
 import { hapticFeedback } from "../haptics";
+import { HelpButton } from "./HelpButton";
 
 const money = (value: number) =>
   new Intl.NumberFormat(undefined, { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(value || 0);
@@ -88,9 +89,12 @@ export function TrackingLinksPanel({ event }: { event: Event }) {
 
   return (
     <div className="space-y-4">
-      <p className="text-[12px] text-[#8C92A0]">
-        Make a link for each place you promote this event. Visits and ticket sales through it are counted here.
-      </p>
+      <HelpButton title="Tracking links" label="How tracking links work">
+        <p>Make a link for each place you promote this event: your Instagram bio, a flyer’s QR code, each promoter.</p>
+        <p>Anyone who opens the ticket page through a link is counted as a visit for it, and anything they buy within 7 days counts as its order and sales.</p>
+        <p>The code can’t change after you create the link, so printed QR codes keep working. UTM tags are optional, for Google Analytics or Meta.</p>
+        <p>Archive a link to stop it counting new visits; its results stay.</p>
+      </HelpButton>
 
       <div className="space-y-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4">
         <p className="text-[14px] font-bold text-white">New tracking link</p>

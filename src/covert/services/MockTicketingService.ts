@@ -48,6 +48,7 @@ import type {
   IntegrationsStatus,
   EventLink,
   EventLinkInput,
+  NewTeamMemberInput,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -136,6 +137,7 @@ const DEMO_WIZARD_OPTIONS: EventWizardOptions = {
 };
 
 const defaultTeam = (): TeamMember[] => [
+  { userId: "demo-owner", name: "You (demo owner)", orgRole: "owner_admin", isSelf: true, level: "manager" },
   { userId: "demo-manager", name: "Jordan Reyes", orgRole: "manager_producer", isSelf: false, level: "manager" },
   { userId: "demo-staff-1", name: "Maya Brooks", orgRole: "crew", isSelf: false, level: "full" },
   { userId: "demo-staff-2", name: "Dre Coleman", orgRole: "crew", isSelf: false, level: "door" },
@@ -1557,6 +1559,29 @@ export class MockTicketingService implements TicketingService {
   async disconnectIntegration(channel: "email" | "sms") {
     this.demoIntegrations = this.demoIntegrations.filter((i) => i.channel !== channel);
     return this.integrationsStatus();
+  }
+
+  async addTeamMember(input: NewTeamMemberInput) {
+    if (!input.displayName.trim()) throw new Error("Enter their name.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) throw new Error("Enter a valid email address.");
+    if (input.password.length < 8) throw new Error("The temporary password needs 8 to 72 characters.");
+    if (input.level === "events" && !input.eventIds.length) throw new Error("Pick at least one event for door access.");
+    const snapshot = await this.mutate((draft) => {
+      const team = (draft.mockTeam ||= defaultTeam());
+      if (team.some((m) => m.name.toLowerCase() === input.displayName.trim().toLowerCase() && m.pending)) {
+        throw new Error("This person already has an open invitation.");
+      }
+      const userId = uid("demo-member");
+      team.push({
+        userId, name: input.displayName.trim(), orgRole: "crew", isSelf: false, pending: true,
+        level: input.level === "events" ? "event_door" : input.level,
+        doorEventIds: input.level === "events" ? input.eventIds : [],
+      });
+      if (input.level === "events") {
+        for (const eventId of input.eventIds) draft.scannerAssignments.push({ eventId, userId });
+      }
+    });
+    return structuredClone(snapshot.mockTeam || []);
   }
 
   async getEventWizardOptions() {

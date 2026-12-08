@@ -30,6 +30,7 @@ import {
   type WizardContact,
 } from "../eventWizard";
 import { Button, MobileHeader, MobileScreen } from "./MobileShell";
+import { HelpButton } from "./HelpButton";
 
 const EMPTY_OPTIONS: EventWizardOptions = { readiness: {}, team: [], contacts: [], venues: [] };
 
@@ -410,9 +411,10 @@ function BasicsStep({
             </label>
           ))}
         </div>
-        <p className="text-[11px] text-white/40">
-          These go in the event brief; add radio channels and the rest there later.
-        </p>
+        <HelpButton title="Key times" label="Where do these go?">
+          <p>Key times go in the event brief in Covert OS. Add radio channels, parking and the rest there later.</p>
+          <p>Doors and show start also set the event's times for tickets and reminder messages.</p>
+        </HelpButton>
       </div>
     </div>
   );
@@ -523,12 +525,13 @@ function CrewStep({
   return (
     <div className="space-y-4">
       <div className={`${panel} space-y-3`}>
-        <div>
+        <div className="flex items-center justify-between gap-2">
           <p className="text-[15px] font-bold text-white">Crew &amp; personnel</p>
-          <p className="text-[12px] text-white/45">
-            Autofill puts the 4th Rope Operations Manual's personnel (from Crew) in their roles; you can change
-            anyone, add people or remove them. Or enter the crew yourself.
-          </p>
+          <HelpButton title="Crew & personnel">
+            <p><strong className="text-white">Autofill</strong> puts the 4th Rope Operations Manual's personnel (from Crew) in their roles. You can change anyone, add people or remove them.</p>
+            <p><strong className="text-white">Enter manually</strong> to add the crew yourself.</p>
+            <p>Pick team logins so they get the event channels, their tasks and My day in Covert OS. Personnel positions are optional and can be assigned later. A typed-in name is saved as an outside contact with no app access.</p>
+          </HelpButton>
         </div>
         <div role="tablist" aria-label="Crew and personnel" className="grid grid-cols-2 gap-1 rounded-full bg-white/[0.05] p-1">
           {[
@@ -555,12 +558,11 @@ function CrewStep({
 
       {fourthRope && (
         <div className="space-y-3">
-          <div className="px-1">
+          <div className="flex items-center justify-between gap-2 px-1">
             <p className="text-[15px] font-bold text-white">4th Rope personnel</p>
-            <p className="text-[12px] text-white/45">
-              Filled in from Crew. Change a name to put someone else in that position, add people or remove anyone
-              not working this show.
-            </p>
+            <HelpButton title="4th Rope personnel">
+              <p>Filled in from Crew. Change a name to put someone else in that position, add people or remove anyone not working this show.</p>
+            </HelpButton>
           </div>
           {FOURTH_ROPE_CATEGORIES.map((key) => {
             const category = CONTACT_CATEGORIES[key];
@@ -706,10 +708,6 @@ function CrewStep({
             <UserPlus size={17} />
           </button>
         </div>
-        <p className="text-[11px] text-white/40">
-          Pick crew so they get the event channels, their tasks and My day in Covert OS. Personnel positions are
-          optional and can be assigned later. A typed-in name is saved as an outside contact with no app access.
-        </p>
       </div>
 
       {others.length > 0 && (

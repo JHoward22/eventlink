@@ -494,7 +494,19 @@ export interface TeamMember {
   /** "event_door": the door scanner at the events in doorEventIds only. */
   level: "manager" | "full" | "door" | "event_door" | "none";
   doorEventIds?: string[];
+  /** Added but hasn't signed in yet; their access starts on first sign-in. */
+  pending?: boolean;
 }
+
+/** Team & access › Add team member (Owner/Admin). */
+export type NewTeamMemberInput = {
+  displayName: string;
+  email: string;
+  /** Temporary password they sign in with (no email is sent). */
+  password: string;
+  level: "full" | "door" | "events" | "none";
+  eventIds: string[];
+};
 
 /** A team's own messaging account (Settings › Integrations). Secrets never reach the browser. */
 export interface IntegrationConnection {

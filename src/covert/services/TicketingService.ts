@@ -31,6 +31,7 @@ import type {
   IntegrationsStatus,
   EventLink,
   EventLinkInput,
+  NewTeamMemberInput,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -194,6 +195,8 @@ export interface TicketingService {
   /** Managers only: every team member and their ticketing access. */
   listTeam(): Promise<TeamMember[]>;
   setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]>;
+  /** Owner/Admin: adds a new staff member with a temporary password and their ticketing access. */
+  addTeamMember(input: NewTeamMemberInput): Promise<TeamMember[]>;
   /** Settings › Integrations (managers): the team's own email/SMS accounts, Stripe and delivery health. */
   getIntegrations(): Promise<IntegrationsStatus>;
   /** Checks the credentials with the provider, then saves them. */

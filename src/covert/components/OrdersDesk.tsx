@@ -13,6 +13,7 @@ import { getTicketingService } from "../services";
 import { downloadBlob, toCsv } from "../exportFiles";
 import { RefundSheet, isRefundable } from "./RefundSheet";
 import { hapticFeedback } from "../haptics";
+import { HelpButton } from "./HelpButton";
 
 const money = (value: number) =>
   new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(value || 0);
@@ -291,10 +292,13 @@ export function OrdersDesk({
 
       {pendingRequests.length > 0 && (
         <section className="space-y-2 rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.06] p-4">
-          <p className="text-[13px] font-bold text-white">
-            Cancellation requests · {pendingRequests.length}
-          </p>
-          <p className="text-[11px] text-white/45">Approving a paid order opens its refund so the buyer gets their money back.</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[13px] font-bold text-white">Cancellation requests · {pendingRequests.length}</p>
+            <HelpButton title="Cancellation requests">
+              <p>Fans can ask to cancel from their tickets. Approving a free order cancels it; approving a paid order opens its refund so the buyer gets their money back.</p>
+              <p>Declining keeps the order and its tickets as they are.</p>
+            </HelpButton>
+          </div>
           {pendingRequests.map((request) => {
             const order = orders.find((o) => o.id === request.orderId);
             return (

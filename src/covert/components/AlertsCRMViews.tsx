@@ -40,6 +40,7 @@ import { MessageComposer, type MessageChannel } from "./MessageComposer";
 import { audienceLabel, renderTemplate, sampleVariables } from "../messaging";
 import { formatSuggestion, timingSuggestions, toLocalInput } from "../campaignTiming";
 import { getTicketingService } from "../services";
+import { HelpButton } from "./HelpButton";
 
 function deriveLifecycleStage(c: Customer): NonNullable<Customer["lifecycleStage"]> {
   if (c.lifecycleStage) return c.lifecycleStage;
@@ -590,15 +591,18 @@ export function AlertsHubView({
           </RevealStack>
         ) : tab === "automations" && onCreateAutomation && onUpdateAutomation && onDeleteAutomation ? (
           <RevealStack key="automations" className="space-y-4">
-            <p className="text-[12px] text-[#8C92A0]">
-              {lockedEventId
-                ? `Automations for this event only. ${
-                    allEventsAutomations
-                      ? `${allEventsAutomations} more for every event also apply (Campaigns › Automations).`
-                      : "Ones for every event are in Campaigns › Automations."
-                  }`
-                : "Automations send themselves, one person at a time, when something happens: a purchase, an upcoming show, a change."}
-            </p>
+            <HelpButton title="Automations" label="How automations work">
+              <p>Automations send themselves, one person at a time, when something happens: a purchase, an upcoming show, a change.</p>
+              <p><strong className="text-white">Recommended</strong> ones switch on with one tap. <strong className="text-white">Always sent</strong> ones (like order confirmations) can be reworded but not switched off. <strong className="text-white">Custom</strong> ones are your own rules.</p>
+              {lockedEventId ? (
+                <p>
+                  The ones here are for this event only.{" "}
+                  {allEventsAutomations
+                    ? `${allEventsAutomations} more for every event also apply; they're in Campaigns › Automations.`
+                    : "Ones for every event are in Campaigns › Automations."}
+                </p>
+              ) : null}
+            </HelpButton>
             <AutomationSettingsView
               embedded
               lockedEventId={lockedEventId}

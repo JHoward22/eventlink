@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { BellRing, Check, Clock3, Edit3, Lock, Plus, Trash2, WandSparkles, X } from "lucide-react";
+import { BellRing, Check, Clock3, Edit3, Lock, Plus, Trash2, X } from "lucide-react";
 import type { AutomationRule, AutomationTrigger, Event } from "../types";
 import {
   Button,
@@ -10,6 +10,7 @@ import {
   StickySectionHeader,
 } from "./MobileShell";
 import { MessageComposer } from "./MessageComposer";
+import { HelpButton } from "./HelpButton";
 
 type Draft = {
   id: string | null;
@@ -416,17 +417,10 @@ export function AutomationSettingsView({
   const body = (
     <RevealStack className="max-w-[760px] space-y-6">
       {!embedded && (
-        <div className="rounded-2xl border border-[#F5A524]/20 bg-[#F5A524]/[0.06] p-4">
-          <div className="flex gap-3">
-            <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#F5A524]/12 text-[#F5A524]">
-              <WandSparkles size={19} />
-            </div>
-            <p className="text-[12px] leading-relaxed text-white/55">
-              Automations send themselves to one person at a time when something happens. Turn on
-              the ones you want; each person gets their own name and event details.
-            </p>
-          </div>
-        </div>
+        <HelpButton title="Automations" label="How automations work">
+          <p>Automations send themselves to one person at a time when something happens. Turn on the ones you want; each person gets their own name and event details.</p>
+          <p><strong className="text-white">Recommended</strong> ones switch on with one tap. <strong className="text-white">Always sent</strong> ones can be reworded but not switched off. <strong className="text-white">Custom</strong> ones are your own rules.</p>
+        </HelpButton>
       )}
 
       {notice && (
@@ -610,11 +604,6 @@ export function AutomationSettingsView({
 
       <section className="space-y-3">
         <StickySectionHeader label="Recommended" />
-        <div>
-          <p className="text-[12px] text-white/40">
-            Switch on what you want. Edit the wording any time.
-          </p>
-        </div>
         <div className="grid gap-2.5 sm:grid-cols-2">
           {RECIPES.map((recipe, index) => {
             const rule = byRecipe.get(recipe.key);
@@ -664,11 +653,6 @@ export function AutomationSettingsView({
 
       <section className="space-y-3">
         <StickySectionHeader label="Always sent" />
-        <div>
-          <p className="text-[12px] text-white/40">
-            Buyers always get these, so they can't be switched off. You can reword them.
-          </p>
-        </div>
         <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
           <div className="flex items-center gap-3 px-4 py-3">
             <Lock size={14} className="shrink-0 text-white/30" />
@@ -703,9 +687,6 @@ export function AutomationSettingsView({
 
       <section className="space-y-3">
         <StickySectionHeader label="Custom" />
-        <p className="text-[12px] text-white/40">
-          Your own rules for anything the list above doesn't cover.
-        </p>
         {customRules.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-white/10 bg-[#111] p-6 text-center">
             <BellRing size={22} className="mx-auto text-white/25" />

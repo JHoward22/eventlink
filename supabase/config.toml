@@ -44,3 +44,6 @@ verify_jwt = true
 
 [functions.ticketing-track]
 verify_jwt = false
+
+[functions.ticketing-team]
+verify_jwt = true
