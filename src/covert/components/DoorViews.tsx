@@ -639,7 +639,7 @@ export function DoorStaffLayout({
           </div>
           {/* Posh segment control */}
           <div className="flex items-center justify-between gap-3">
-            <div className="posh-segment">
+            <div className="posh-tab-bar min-w-0 flex-1">
               <button
                 type="button"
                 onClick={() => setScanFilter("all")}

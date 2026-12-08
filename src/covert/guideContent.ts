@@ -185,11 +185,16 @@ export const GUIDE_TOPICS: GuideTopic[] = [
       {
         heading: "Send a blast",
         steps: [
-          "Open Campaigns and start a new blast.",
-          "Choose who gets it (everyone with tickets to an event, a saved list, or a smart list from the CRM) and pick the event it's about. The event name, venue, date and links fill in.",
-          "Write the subject and message, then send now or pick a time under Send at. Scheduled & drafts keeps the ones waiting.",
+          "Open Campaigns › New, or an event's Marketing tab for messages about that event only.",
+          "1 Start with: a template or a blank message (and which event it's about). The event name, venue, date and links fill in.",
+          "2 Who gets it: ticket holders, everyone subscribed, past attendees or repeat buyers. If nobody can receive it, it says why and offers the other channel when that works.",
+          "3 Message: write it, then Send a test to me to see it arrive (marked [Test]).",
+          "4 When: send now, pick a suggested time (like 3 hours before doors) or choose your own.",
         ],
-        points: ["Only fans who opted in to email or SMS marketing receive marketing blasts."],
+        points: [
+          "Only fans who opted in to email or SMS marketing receive marketing blasts.",
+          "Upcoming lists scheduled messages; Sent shows each one's results (sent, delivered, opened, clicked, failed) grouped by month. Opens are approximate.",
+        ],
       },
       {
         heading: "Automations",

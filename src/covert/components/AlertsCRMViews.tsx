@@ -142,9 +142,15 @@ export function AlertsHubView({
   showToast,
   bottomNav,
   onOpenIntegrations,
+  lockedEventId,
+  embedded = false,
 }: {
   /** Managers: open Settings › Integrations when nothing can send. */
   onOpenIntegrations?: () => void;
+  /** An event's Marketing tab: everything here is about this one event. */
+  lockedEventId?: string;
+  /** Inside another screen (the event page): no screen chrome or sticky bar of its own. */
+  embedded?: boolean;
   customers: Customer[];
   events: Event[];
   tickets?: TicketRecord[];
@@ -210,8 +216,13 @@ export function AlertsHubView({
       alive = false;
     };
   }, [service, onOpenIntegrations]);
-  const selectable = events.filter((e) => !e.isTemplate);
-  const defaultEvent = selectable.find((e) => e.status === "Live" && !e.isPast) || selectable[0];
+  const selectable = events.filter((e) => !e.isTemplate && (!lockedEventId || e.id === lockedEventId));
+  const defaultEvent =
+    (lockedEventId && selectable[0]) || selectable.find((e) => e.status === "Live" && !e.isPast) || selectable[0];
+  // On an event page only that event's messages and automations show.
+  const scopedCampaigns = lockedEventId ? campaigns.filter((c) => c.eventId === lockedEventId) : campaigns;
+  const scopedAutomations = lockedEventId ? automations.filter((a) => a.eventId === lockedEventId) : automations;
+  const allEventsAutomations = lockedEventId ? automations.filter((a) => !a.eventId && a.enabled).length : 0;
 
   const [recipeId, setRecipeId] = useState<string>("");
   const [eventId, setEventId] = useState(defaultEvent?.id || "");
@@ -230,9 +241,9 @@ export function AlertsHubView({
 
   const event = selectable.find((e) => e.id === eventId);
   const sampleName = customers[0]?.name.split(" ")[0] || "Jordan";
-  const activeCount = automations.filter((a) => a.enabled && !a.systemKey).length;
-  const scheduled = campaigns.filter((c) => c.status === "scheduled" || c.status === "queued" || c.status === "sending" || c.status === "draft");
-  const history = campaigns.filter((c) => !scheduled.includes(c));
+  const activeCount = scopedAutomations.filter((a) => a.enabled && !a.systemKey).length;
+  const scheduled = scopedCampaigns.filter((c) => c.status === "scheduled" || c.status === "queued" || c.status === "sending" || c.status === "draft");
+  const history = scopedCampaigns.filter((c) => !scheduled.includes(c));
 
   const pickEvent = (id: string) => {
     setEventId(id);
@@ -245,7 +256,11 @@ export function AlertsHubView({
     setSubject(recipe.subject);
     setMessage(recipe.body);
     setName(recipe.label);
-    setAudience(recipe.audience === "event" && eventId ? { kind: "event_ticket_holders", event_id: eventId } : { kind: "all_subscribers" });
+    setAudience(
+      (recipe.audience === "event" || lockedEventId) && eventId
+        ? { kind: "event_ticket_holders", event_id: eventId }
+        : { kind: "all_subscribers" },
+    );
     hapticFeedback("light");
   };
 
@@ -519,22 +534,17 @@ export function AlertsHubView({
     </div>
   );
 
-  return (
-    <MobileScreen
-      header={<MobileHeader title="Campaigns" subtitle="Blasts and automations" onBack={onBack} />}
-      bottomBar={bottomNav}
-    >
+  const content = (
       <div
         className="mx-auto max-w-[760px] space-y-5"
-        style={{ "--sticky-offset": `${tabBarHeight}px` } as React.CSSProperties}
+        style={{ "--sticky-offset": `${embedded ? 0 : tabBarHeight}px` } as React.CSSProperties}
       >
         <div
           ref={tabBarRef}
-          data-mobile-header-lock
-          className="sticky top-0 z-10 -mx-4 bg-black px-4 pb-3 pt-2"
+          {...(embedded ? {} : { "data-mobile-header-lock": true })}
+          className={embedded ? "" : "sticky top-0 z-10 -mx-4 bg-black px-4 pt-1"}
         >
-          <div className="no-scrollbar -mx-1 overflow-x-auto px-1">
-            <div className="posh-segment posh-segment-compact" role="tablist">
+            <div className="posh-tab-bar" role="tablist">
               {tabs.map((t) => (
                 <button
                   key={t.id}
@@ -552,17 +562,23 @@ export function AlertsHubView({
                 </button>
               ))}
             </div>
-          </div>
         </div>
 
         {tab === "automations" && onCreateAutomation && onUpdateAutomation && onDeleteAutomation ? (
           <RevealStack key="automations" className="space-y-4">
             <p className="text-[12px] text-[#8C92A0]">
-              Automations send themselves, one person at a time, when something happens: a purchase, an upcoming show, a change.
+              {lockedEventId
+                ? `Automations for this event only. ${
+                    allEventsAutomations
+                      ? `${allEventsAutomations} more for every event also apply (Campaigns › Automations).`
+                      : "Ones for every event are in Campaigns › Automations."
+                  }`
+                : "Automations send themselves, one person at a time, when something happens: a purchase, an upcoming show, a change."}
             </p>
             <AutomationSettingsView
               embedded
-              automations={automations}
+              lockedEventId={lockedEventId}
+              automations={scopedAutomations}
               events={selectable}
               onToggleAutomation={onToggleAutomation}
               onUpdateAutomation={onUpdateAutomation}
@@ -596,7 +612,7 @@ export function AlertsHubView({
               />
             ) : (
               <>
-                <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1" role="group" aria-label="Filter sent messages">
+                <div className="posh-tab-bar posh-tab-bar-sub" role="group" aria-label="Filter sent messages">
                   {([
                     ["all", `All · ${history.length}`],
                     ["email", "Email"],
@@ -611,11 +627,7 @@ export function AlertsHubView({
                         setSentFilter(id);
                         setSentLimit(15);
                       }}
-                      className={`min-h-[34px] shrink-0 whitespace-nowrap rounded-full border px-3 text-[12px] font-semibold ${
-                        sentFilter === id
-                          ? "border-[#F5A524]/50 bg-[#F5A524]/12 text-[#F5A524]"
-                          : "border-white/[0.08] text-[#8C92A0]"
-                      }`}
+                      className={sentFilter === id ? "is-active" : ""}
                     >
                       {label}
                     </button>
@@ -687,7 +699,11 @@ export function AlertsHubView({
                   </button>
                 ))}
               </div>
-              {selectable.length > 0 && (
+              {lockedEventId && event ? (
+                <p className="text-[12px] text-[#8C92A0]">
+                  About <span className="font-semibold text-[#F0F1F5]">{event.name}</span>: its name, venue, date and links fill in.
+                </p>
+              ) : selectable.length > 0 && (
                 <label className="block space-y-1">
                   <span className="block text-[11px] font-semibold text-[#8C92A0]">About which event</span>
                   <select value={eventId} onChange={(e) => pickEvent(e.target.value)} className="co-input py-2.5 text-[13px]">
@@ -715,6 +731,7 @@ export function AlertsHubView({
                 onReachable={setReachable}
                 hideEventSelect={selectable.length > 0}
                 onSuggestChannel={setChannel}
+                {...(lockedEventId ? { lockedEventId } : {})}
               />
             </Card>
 
@@ -853,6 +870,15 @@ export function AlertsHubView({
           </RevealStack>
         )}
       </div>
+  );
+
+  if (embedded) return content;
+  return (
+    <MobileScreen
+      header={<MobileHeader title="Campaigns" subtitle="Blasts and automations" onBack={onBack} />}
+      bottomBar={bottomNav}
+    >
+      {content}
     </MobileScreen>
   );
 }

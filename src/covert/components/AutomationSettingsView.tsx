@@ -263,7 +263,10 @@ export function AutomationSettingsView({
   onBack,
   bottomNav,
   embedded = false,
+  lockedEventId,
 }: {
+  /** An event's Marketing tab: only this event's rules, and new ones are for this event. */
+  lockedEventId?: string;
   automations: AutomationRule[];
   events: Event[];
   onToggleAutomation: (id: string) => Promise<void> | void;
@@ -345,7 +348,7 @@ export function AutomationSettingsView({
       () =>
         onCreateAutomation(
           payloadOf(
-            { ...recipe.draft, id: null, recipe: recipe.key, eventId: "", thresholdPercent: 10 },
+            { ...recipe.draft, id: null, recipe: recipe.key, eventId: lockedEventId || "", thresholdPercent: 10 },
             true,
           ),
         ),
@@ -376,7 +379,7 @@ export function AutomationSettingsView({
         ...recipe.draft,
         id: null,
         recipe: recipe.key,
-        eventId: "",
+        eventId: lockedEventId || "",
         thresholdPercent: 10,
       });
   };
@@ -560,6 +563,7 @@ export function AutomationSettingsView({
                     </label>
                   )}
                 </div>
+                {!lockedEventId && (
                 <label className="block space-y-1.5">
                   <span className="text-[11px] font-semibold text-white/50">Events</span>
                   <select
@@ -577,6 +581,7 @@ export function AutomationSettingsView({
                       ))}
                   </select>
                 </label>
+                )}
               </>
             )}
 
@@ -765,7 +770,7 @@ export function AutomationSettingsView({
               id: null,
               name: "",
               triggerKind: "before_doors",
-              eventId: "",
+              eventId: lockedEventId || "",
               delaySeconds: -7200,
               thresholdPercent: 10,
               channel: "sms",

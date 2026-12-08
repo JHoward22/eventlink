@@ -167,4 +167,35 @@ describe("Campaigns", () => {
       })(),
     );
   });
+
+  it("on an event's Marketing tab shows only that event's messages and automations", () => {
+    const other = { id: "EV-2", name: "Other Show", status: "Live", tiers: [], date: "2099-06-01" } as never;
+    render(
+      <AlertsHubView
+        embedded
+        lockedEventId="EV-1"
+        customers={[]}
+        events={[event, other]}
+        campaigns={[sent(1, { eventId: "EV-1" }), sent(2, { eventId: "EV-2" })]}
+        onSendCampaign={vi.fn()}
+        automations={[
+          { id: "a1", name: "Mine", eventId: "EV-1", enabled: true, triggerKind: "before_doors", delaySeconds: -3600, channel: "sms", template: "x", sentCount: 0 },
+          { id: "a2", name: "Every event", enabled: true, triggerKind: "order_confirmed", delaySeconds: 0, channel: "email", template: "y", sentCount: 0 },
+        ] as never}
+        onToggleAutomation={vi.fn()}
+        onUpdateAutomation={vi.fn()}
+        onCreateAutomation={vi.fn()}
+        onDeleteAutomation={vi.fn()}
+        showToast={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole("heading", { name: "Campaigns" })).not.toBeInTheDocument();
+    expect(screen.getByText(/About/)).toHaveTextContent("About Spring Clash");
+    expect(screen.queryByLabelText("About which event")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /^Sent$/ }));
+    expect(screen.getByText("Blast 1")).toBeInTheDocument();
+    expect(screen.queryByText("Blast 2")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: /^Automations · 1$/ }));
+    expect(screen.getByText(/Automations for this event only. 1 more for every event also apply/)).toBeInTheDocument();
+  });
 });

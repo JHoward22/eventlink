@@ -162,7 +162,7 @@ export function RefundSheet({
           </div>
         ) : (
           <div className="space-y-4">
-            <div className="posh-segment" role="tablist">
+            <div className="posh-tab-bar" role="tablist">
               {(
                 [
                   ["all", "Whole order"],

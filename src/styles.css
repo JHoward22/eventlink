@@ -450,11 +450,6 @@
     white-space: nowrap;
   }
 
-  /* Four or more tabs: tighter, so they fit a phone (the row still scrolls if not). */
-  .posh-segment.posh-segment-compact button {
-    padding: 0 13px;
-  }
-
   .posh-segment button.is-active {
     background: rgba(255, 255, 255, 0.11);
     color: #ffffff;
@@ -491,6 +486,13 @@
   .posh-tab-bar button.is-active {
     color: #ffffff;
     border-bottom-color: #f59e0b;
+  }
+
+  /* A second, smaller row under a tab bar (filters). */
+  .posh-tab-bar.posh-tab-bar-sub button {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 12.5px;
   }
 
   /* Posh metric / stat tile */

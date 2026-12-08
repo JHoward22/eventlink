@@ -56,7 +56,6 @@ import {
   Notification,
   Order,
   OperationalStatus,
-  AudienceDefinition,
   ProviderState,
   RefundOrderInput,
   PromoCode,
@@ -82,14 +81,11 @@ import {
 import { AlertsHubView, CRMView, CustomerProfileView } from "./AlertsCRMViews";
 import { EventDetailView } from "./CustomerViews";
 import { OrdersView, ReportsView, SettingsView } from "./EnterpriseViews";
-import { AudiencePicker } from "./AudiencePicker";
-import { MessageComposer } from "./MessageComposer";
 import { FinancesView } from "./FinancesView";
 import { TeamAccessView } from "./TeamAccessView";
 import { NewEventWizard } from "./NewEventWizard";
 import { IntegrationsView } from "./IntegrationsView";
 import { PlatformAdminView } from "./PlatformAdminView";
-import { audienceLabel } from "../messaging";
 import { getTicketingService } from "../services";
 import type { DirectMessageInput } from "../domain/contracts";
 
@@ -701,7 +697,9 @@ export function PromoterLayout({
           cancellationRequests={cancellationRequests.filter((r) => r.eventId === viewingEvent.id)}
           onResolveCancellation={onResolveCancellation}
           onRefundOrder={access.finance ? onRefundOrder : undefined}
-          {...(access.canManageTeam ? { onManageTeam: () => setActiveTab("team") } : {})}
+          {...(access.canManageTeam
+            ? { onManageTeam: () => setActiveTab("team"), onOpenIntegrations: () => setActiveTab("integrations") }
+            : {})}
         />
       );
     }
@@ -909,7 +907,7 @@ export function PromoterLayout({
               data-mobile-header-lock
               className="sticky top-0 z-10 -mx-4 px-4 pb-3 pt-2 flex flex-col gap-3 bg-black border-b border-white/[0.07]"
             >
-              <div className="posh-segment">
+              <div className="posh-tab-bar">
                 {(["Upcoming", "Past"] as const).map((f) => (
                   <button
                     key={f}
@@ -2284,16 +2282,17 @@ function EventManagementView({
   event,
   tickets,
   orders,
-  customers: _customers,
+  customers,
   campaigns,
   onSendCampaign,
-  onDispatchCampaign: _onDispatchCampaign,
-  onDeleteCampaign: _onDeleteCampaign,
-  automations: _automations,
-  onToggleAutomation: _onToggleAutomation,
-  onUpdateAutomation: _onUpdateAutomation,
-  onCreateAutomation: _onCreateAutomation,
-  onDeleteAutomation: _onDeleteAutomation,
+  onDispatchCampaign,
+  onDeleteCampaign,
+  automations,
+  onToggleAutomation,
+  onUpdateAutomation,
+  onCreateAutomation,
+  onDeleteAutomation,
+  onOpenIntegrations,
   crew,
   onUpdateEvent,
   onEditEvent,
@@ -2327,6 +2326,8 @@ function EventManagementView({
   onResolveCancellation: (requestId: string, approve: boolean, note?: string) => Promise<void>;
   onRefundOrder?: (input: RefundOrderInput) => Promise<{ status: string }>;
   onManageTeam?: () => void;
+  /** Managers: open Settings › Integrations when nothing can send. */
+  onOpenIntegrations?: () => void;
 }) {
   type MgmtTab = "overview" | "analytics" | "attendees" | "tickets" | "orders" | "marketing" | "team" | "settings";
   const [tab, setTab] = useState<MgmtTab>("overview");
@@ -2336,18 +2337,6 @@ function EventManagementView({
 
   const [attendeeFilter, setAttendeeFilter] = useState<"all" | "checked-in" | "not-checked-in">("all");
   const [attendeeQuery, setAttendeeQuery] = useState("");
-
-  const [smsDrawerOpen, setSmsDrawerOpen] = useState(false);
-  const [smsBlastTab, setSmsBlastTab] = useState<"new" | "past">("new");
-  const [blastChannel, setBlastChannel] = useState<"sms" | "email" | "both">("sms");
-  const [blastAudience, setBlastAudience] = useState<AudienceDefinition>({
-    kind: "event_ticket_holders",
-    event_id: event.id,
-  });
-  const [blastSubject, setBlastSubject] = useState("");
-  const [smsMessage, setSmsMessage] = useState("");
-  const [blastReach, setBlastReach] = useState<number | null>(null);
-  const [smsSending, setSmsSending] = useState(false);
 
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [guestList, setGuestList] = useState<Array<{ name: string; note: string }>>(() => {
@@ -2402,10 +2391,6 @@ function EventManagementView({
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
     .slice(0, 5);
 
-  const eventCampaigns = campaigns.filter((c) => c.eventId === event.id);
-
-  const audienceCount = blastReach ?? 0;
-
   const filteredAttendees = tickets.filter((t) => {
     const q = attendeeQuery.trim().toLowerCase();
     const matchesQ = !q || t.customerName.toLowerCase().includes(q) || t.tierName.toLowerCase().includes(q) || t.code.toLowerCase().includes(q);
@@ -2430,43 +2415,6 @@ function EventManagementView({
     setNewPromo({ code: "", value: 10, type: "percent", maxUsage: "" });
     setShowPromoForm(false);
     showToast(`Promo code ${created.code} created.`);
-  };
-
-  const handleSendSms = async () => {
-    if (!smsMessage.trim() || audienceCount === 0) return;
-    if (blastChannel !== "sms" && !blastSubject.trim()) {
-      showToast("Add an email subject first.");
-      return;
-    }
-    setSmsSending(true);
-    try {
-      const label = audienceLabel(blastAudience, [event]);
-      const campaign: Campaign = {
-        id: `cmp-${Date.now()}`,
-        name: `${event.name} · ${blastChannel === "both" ? "SMS + Email" : blastChannel.toUpperCase()}`,
-        channel: blastChannel,
-        segment: label,
-        eventId: event.id,
-        audienceDefinition: { ...blastAudience, label },
-        ...(blastChannel === "sms" ? {} : { subject: blastSubject.trim() }),
-        message: smsMessage.trim(),
-        status: "sent",
-        sentAt: new Date().toISOString(),
-        scheduledFor: new Date().toISOString(),
-        recipientCount: audienceCount,
-        deliveryRate: "Pending",
-        engagementRate: "Sending",
-      };
-      await onSendCampaign(campaign);
-      showToast(`Sending to ${audienceCount} ${audienceCount === 1 ? "person" : "people"}.`);
-      setSmsMessage("");
-      setBlastSubject("");
-      setSmsDrawerOpen(false);
-    } catch (cause) {
-      showToast(cause instanceof Error ? cause.message : "Couldn't send this message.");
-    } finally {
-      setSmsSending(false);
-    }
   };
 
   const handleExportCsv = () => {
@@ -2807,7 +2755,7 @@ function EventManagementView({
           {/* Attendees */}
           {tab === "attendees" && (
             <div className="space-y-3">
-              <div className="posh-segment">
+              <div className="posh-tab-bar">
                 {([
                   { id: "all" as const, label: "All" },
                   { id: "checked-in" as const, label: "Checked In" },
@@ -3069,41 +3017,23 @@ function EventManagementView({
 
           {/* Marketing */}
           {tab === "marketing" && (
-            <div className="space-y-3">
-              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[14px] font-bold text-white">Message attendees</p>
-                  <p className="text-[12px] text-white/40 mt-0.5">Text or email this event's ticket holders</p>
-                </div>
-                <button type="button" onClick={() => { setSmsDrawerOpen(true); setSmsBlastTab("new"); }} className="shrink-0 min-h-[38px] px-4 rounded-full bg-[#F5A524] text-black text-[13px] font-bold">
-                  New message
-                </button>
-              </div>
-              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3 opacity-50">
-                <div>
-                  <p className="text-[14px] font-bold text-white">Tracking Links</p>
-                  <p className="text-[12px] text-white/40 mt-0.5">UTM & attribution — Coming soon</p>
-                </div>
-                <span className="text-[12px] text-white/35 font-semibold">Soon</span>
-              </div>
-              {eventCampaigns.length > 0 && (
-                <div className="pt-2">
-                  <p className="text-[12px] font-semibold text-white/40 mb-2">Past Blasts</p>
-                  <div className="space-y-2">
-                    {eventCampaigns.map((c) => (
-                      <div key={c.id} className="rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3">
-                        <div className="flex items-center justify-between gap-2">
-                          <p className="text-[13px] font-semibold text-white truncate">{c.name}</p>
-                          <span className={`shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${c.status === "sent" ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-[#F5A524]/12 text-[#F5A524]"}`}>{c.status}</span>
-                        </div>
-                        <p className="text-[11px] text-white/35 mt-1 line-clamp-1">{c.message}</p>
-                        <p className="text-[11px] text-white/25 mt-0.5">{c.recipientCount} recipients · {c.channel.toUpperCase()}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
+            <AlertsHubView
+              embedded
+              lockedEventId={event.id}
+              customers={customers}
+              events={[event]}
+              campaigns={campaigns}
+              onSendCampaign={onSendCampaign}
+              onDispatchCampaign={onDispatchCampaign}
+              onDeleteCampaign={onDeleteCampaign}
+              automations={automations}
+              onToggleAutomation={onToggleAutomation}
+              onUpdateAutomation={onUpdateAutomation}
+              onCreateAutomation={onCreateAutomation}
+              onDeleteAutomation={onDeleteAutomation}
+              showToast={showToast}
+              {...(onOpenIntegrations ? { onOpenIntegrations } : {})}
+            />
           )}
 
           {/* Team */}
@@ -3202,76 +3132,6 @@ function EventManagementView({
         </div>
       </MobileScreen>
 
-      {/* SMS Blast Drawer */}
-      <Drawer.Root open={smsDrawerOpen} onOpenChange={setSmsDrawerOpen}>
-        <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 bg-black/60 z-40" />
-          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 bg-[#111111] border-t border-white/[0.1] rounded-t-[20px] pb-8 max-h-[85vh] flex flex-col focus:outline-none">
-            <div className="mx-auto mt-3 mb-4 h-1 w-10 rounded-full bg-white/20 shrink-0" />
-            <div className="px-4 overflow-y-auto flex-1">
-              <h3 className="text-[17px] font-bold text-white mb-4">Message attendees</h3>
-              <div className="posh-segment mb-4">
-                <button type="button" onClick={() => setSmsBlastTab("new")} className={smsBlastTab === "new" ? "is-active" : ""}>New</button>
-                <button type="button" onClick={() => setSmsBlastTab("past")} className={smsBlastTab === "past" ? "is-active" : ""}>
-                  Past ({eventCampaigns.length})
-                </button>
-              </div>
-
-              {smsBlastTab === "new" && (
-                <div className="space-y-4">
-                  {smsDrawerOpen && (
-                    <AudiencePicker
-                      value={blastAudience}
-                      onChange={setBlastAudience}
-                      events={[event]}
-                      channel={blastChannel}
-                      lockedEventId={event.id}
-                      onPreview={(def, ch) => getTicketingService().previewAudience(def, ch)}
-                      onReachable={setBlastReach}
-                      onSuggestChannel={setBlastChannel}
-                    />
-                  )}
-                  <MessageComposer
-                    channel={blastChannel}
-                    onChannel={setBlastChannel}
-                    subject={blastSubject}
-                    onSubject={setBlastSubject}
-                    message={smsMessage}
-                    onMessage={setSmsMessage}
-                    sampleEvent={event}
-                    sampleName={tickets[0]?.customerName.split(" ")[0]}
-                  />
-                  <div className="flex gap-2 pb-2">
-                    <button type="button" onClick={() => setSmsDrawerOpen(false)} className="flex-1 min-h-[48px] rounded-full bg-white/[0.07] border border-white/10 text-[14px] font-semibold text-white">Cancel</button>
-                    <button type="button" disabled={!smsMessage.trim() || audienceCount === 0 || smsSending || (blastChannel !== "sms" && !blastSubject.trim())} onClick={handleSendSms} className="flex-1 min-h-[48px] rounded-full bg-[#F5A524] text-black text-[14px] font-bold disabled:opacity-40">
-                      {smsSending ? "Sending…" : blastReach == null ? "Counting…" : `Send to ${audienceCount}`}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {smsBlastTab === "past" && (
-                <div className="space-y-2 pb-4">
-                  {eventCampaigns.length === 0 ? (
-                    <div className="py-10 text-center"><p className="text-[13px] text-white/35">No campaigns sent for this event yet.</p></div>
-                  ) : (
-                    eventCampaigns.map((c) => (
-                      <div key={c.id} className="rounded-xl border border-white/[0.07] bg-white/[0.03] px-4 py-3">
-                        <div className="flex items-center justify-between gap-2 mb-1">
-                          <p className="text-[13px] font-semibold text-white truncate">{c.name}</p>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${c.status === "sent" ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-[#F5A524]/12 text-[#F5A524]"}`}>{c.status}</span>
-                        </div>
-                        <p className="text-[12px] text-white/40 line-clamp-2">{c.message}</p>
-                        <p className="text-[11px] text-white/25 mt-1">{c.recipientCount} recipients</p>
-                      </div>
-                    ))
-                  )}
-                </div>
-              )}
-            </div>
-          </Drawer.Content>
-        </Drawer.Portal>
-      </Drawer.Root>
 
       {/* Fan-facing event page preview overlay */}
       <AnimatePresence>
