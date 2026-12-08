@@ -63,10 +63,12 @@ const isIos = () =>
 function iosTick() {
   if (typeof document === "undefined") return;
   if (!iosSwitch) {
+    // Never rendered (display: none, in <head>): toggling it plays the system tick, but it can't
+    // take focus. A rendered switch stole focus from whatever was being typed in, so a tap on a
+    // dropdown option closed the list before the tap landed (iPhone only).
     const label = document.createElement("label");
     label.setAttribute("aria-hidden", "true");
-    label.style.cssText =
-      "position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none";
+    label.style.display = "none";
     const input = document.createElement("input");
     input.type = "checkbox";
     input.setAttribute("switch", "");
@@ -74,10 +76,15 @@ function iosTick() {
     input.name = "covert-haptic-switch";
     input.tabIndex = -1;
     label.appendChild(input);
-    document.body.appendChild(label);
+    document.head.appendChild(label);
     iosSwitch = label;
   }
+  // Belt and braces: whatever had focus keeps it.
+  const focused = document.activeElement;
   iosSwitch.click();
+  if (focused instanceof HTMLElement && document.activeElement !== focused) {
+    focused.focus({ preventScroll: true });
+  }
 }
 
 export function hapticFeedback(type: HapticType = "light") {

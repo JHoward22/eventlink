@@ -97,6 +97,8 @@ export interface TicketingService {
   resetDemo(): Promise<TicketingSnapshot>;
   createEvent(event: Event): Promise<TicketingSnapshot>;
   updateEvent(event: Event): Promise<TicketingSnapshot>;
+  /** Counts a visit to an event's public ticket page (once per visitor per day). */
+  recordPageVisit?(eventId: string): Promise<void>;
   deleteEvent(id: string): Promise<TicketingSnapshot>;
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
   unlockEvent(eventId: string, accessCode: string): Promise<TicketingSnapshot>;

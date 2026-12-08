@@ -378,8 +378,28 @@ export class MockTicketingService implements TicketingService {
     return this.mutate((draft) => {
       const index = draft.events.findIndex((candidate) => candidate.id === event.id);
       if (index < 0) throw new Error("Event not found.");
-      draft.events[index] = structuredClone(event);
+      // Like the server: new ticket types get real ids, and every save is a new version.
+      const saved = structuredClone(event);
+      saved.tiers = saved.tiers.map((tier) =>
+        tier.id.startsWith("new-") ? { ...tier, id: crypto.randomUUID() } : tier,
+      );
+      saved.ticketingVersion = (event.ticketingVersion ?? 0) + 1;
+      draft.events[index] = saved;
       draft.auditEvents.unshift(audit("event.updated", event.name));
+    });
+  }
+
+  async recordPageVisit(eventId: string) {
+    const key = `covert-demo-visit-${eventId}-${new Date().toISOString().slice(0, 10)}`;
+    try {
+      if (sessionStorage.getItem(key)) return;
+      sessionStorage.setItem(key, "1");
+    } catch {
+      // Storage unavailable: count it anyway.
+    }
+    await this.mutate((draft) => {
+      const event = draft.events.find((candidate) => candidate.id === eventId);
+      if (event) event.pageVisits = (event.pageVisits ?? 0) + 1;
     });
   }
 

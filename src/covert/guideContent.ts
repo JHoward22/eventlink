@@ -99,11 +99,17 @@ export const GUIDE_TOPICS: GuideTopic[] = [
       {
         heading: "Set up tickets for an event",
         steps: [
-          "Open Events and tap the event (or use + › Event setup for the next one).",
-          "Add a product for each kind of ticket: a name (GA, Floor, VIP…), price and quantity. Set a per-buyer limit and the admissions per item for group tickets.",
-          "Add a release with its sales window (when sales open and close) and an optional release cap.",
-          "Fill in the public description, artwork and the public URL slug, then choose the visibility.",
-          "Save. The public store page uses the slug, so share that link with fans.",
+          "Open Events and tap the event (or use + › Event setup for the next one, or Set up tickets from the event in Covert OS). New events from Covert OS appear within a few seconds.",
+          "The setup opens as a summary. Tap Edit to change it.",
+          "Add a ticket for each kind: pick a name from the list (General Admission, VIP, Early Bird…) or type your own, then the price and the number of tickets. Add a description if buyers need details.",
+          "Add perks to a ticket the same way (pick or type), with details if needed. More options has the type, who can buy it, limits and a release window.",
+          "Fill in the buyer policies; a preset fills them all in.",
+          "Tap Save draft to keep it hidden, or Publish to put it on sale. You'll see a message either way, and the summary shows what's saved.",
+        ],
+        points: [
+          "Once it's published, Publish goes away: tap Edit, make your changes and Save changes. Unpublish hides the ticket page again.",
+          "If something is missing, the message above the buttons lists exactly what to fix.",
+          "Share the ticket link from the published message or the event's Settings tab.",
         ],
       },
       {

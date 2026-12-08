@@ -262,6 +262,62 @@ export default function App() {
     };
   }, [service, authUser, role, eventIdsKey]);
 
+  // New events made in Covert OS (and changes from other devices) show up without restarting:
+  // event data reloads when someone comes back to the app and every minute while it's on screen.
+  useEffect(() => {
+    if (!authUser || role === "customer" || !isHydrated) return;
+    let last = Date.now();
+    let busy = false;
+    const refresh = (force = false) => {
+      if (busy || document.visibilityState !== "visible") return;
+      if (!force && Date.now() - last < 10_000) return;
+      busy = true;
+      last = Date.now();
+      void service
+        .refreshEventData()
+        .then(applyBootstrap)
+        .catch(() => undefined)
+        .finally(() => {
+          busy = false;
+        });
+    };
+    const onVisible = () => refresh();
+    const onFocus = () => refresh();
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onFocus);
+    const timer = window.setInterval(() => refresh(true), 60_000);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onFocus);
+      window.clearInterval(timer);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [service, authUserId, role, isHydrated]);
+
+  // Ticket setup opened for an event this screen hasn't loaded yet (just made in Covert OS): load it.
+  const [setupLookup, setSetupLookup] = useState<"idle" | "loading" | "missing">("idle");
+  const setupEventLoaded = Boolean(setupEventId && events.some((event) => event.id === setupEventId));
+  useEffect(() => {
+    if (!setupEventId || setupEventLoaded || !isHydrated || role !== "promoter") {
+      setSetupLookup("idle");
+      return;
+    }
+    let current = true;
+    setSetupLookup("loading");
+    void service
+      .refreshEventData()
+      .then((data) => {
+        if (!current) return;
+        applyBootstrap(data);
+        if (!data.events?.some((event) => event.id === setupEventId)) setSetupLookup("missing");
+      })
+      .catch(() => current && setSetupLookup("missing"));
+    return () => {
+      current = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [setupEventId, setupEventLoaded, isHydrated, role]);
+
   useEffect(() => {
     const handlePopState = () => {
       const next = routeForLocation();
@@ -631,9 +687,30 @@ export default function App() {
       <div className="w-full h-dvh bg-background flex flex-col overflow-hidden relative">
         {/* Active Role Experience */}
         <Suspense fallback={<ScreenLoader />}>
-        {role === "promoter" &&
-        setupEventId &&
-        events.find((event) => event.id === setupEventId) ? (
+        {role === "promoter" && setupEventId && !setupEventLoaded && setupLookup !== "idle" ? (
+          setupLookup === "loading" ? (
+            <ScreenLoader />
+          ) : (
+            <div className="flex min-h-dvh items-center justify-center bg-background px-6 text-foreground">
+              <div className="max-w-[360px] text-center">
+                <p className="text-[17px] font-bold">Event not found</p>
+                <p className="mt-2 text-[13px] leading-relaxed text-[#8C92A0]">
+                  This event isn't in Covert Tickets yet, or you don't have access to it. Events
+                  made in Covert OS appear here within a few seconds.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => navigate("/app/events")}
+                  className="mt-5 min-h-11 rounded-xl bg-[#F5A524] px-5 text-[13px] font-bold text-black"
+                >
+                  Go to Events
+                </button>
+              </div>
+            </div>
+          )
+        ) : role === "promoter" &&
+          setupEventId &&
+          events.find((event) => event.id === setupEventId) ? (
           <TicketSetupPage
             event={events.find((event) => event.id === setupEventId)!}
             onSave={handleUpdateEvent}
@@ -712,6 +789,7 @@ export default function App() {
             setUserProfile={setUserProfile}
             showToast={showToast}
             onSwitchToPromoter={isFanPreview ? () => requestRoleChange("promoter") : undefined}
+            onViewEvent={isFanPreview ? undefined : (eventId) => void service.recordPageVisit?.(eventId)}
           />
         )}
 

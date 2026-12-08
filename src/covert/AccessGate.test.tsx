@@ -10,6 +10,7 @@ const auth = vi.hoisted(() => ({
 }));
 const loads = vi.hoisted(() => ({
   pending: [] as Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void }>,
+  refresh: { calls: 0, next: null as unknown },
 }));
 
 vi.mock("./integrations/supabase/client", () => {
@@ -34,6 +35,10 @@ vi.mock("./services", () => {
         loads.pending.push({ resolve, reject });
       }),
     subscribeEventSignals: () => () => undefined,
+    refreshEventData: () => {
+      loads.refresh.calls += 1;
+      return Promise.resolve(loads.refresh.next ?? { events: [] });
+    },
   };
   return { getTicketingService: () => service };
 });
@@ -54,6 +59,8 @@ const snapshot = (level: string) => ({
 describe("staff access gate", { timeout: 30_000 }, () => {
   beforeEach(() => {
     loads.pending.length = 0;
+    loads.refresh.calls = 0;
+    loads.refresh.next = null;
     auth.listeners.length = 0;
     window.history.replaceState(null, "", "/");
   });
@@ -128,5 +135,51 @@ describe("staff access gate", { timeout: 30_000 }, () => {
     );
     expect(service).toContain('path.startsWith("/events/")');
     expect(service).toContain("throw new AccessCheckError(");
+  });
+
+  it("coming back to the app reloads events, so new ones from Covert OS appear", async () => {
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(1));
+    await act(async () => loads.pending[0]!.resolve(snapshot("manager")));
+    await waitFor(() =>
+      expect(screen.queryByText("Loading Covert Tickets")).not.toBeInTheDocument(),
+    );
+    const before = loads.refresh.calls;
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    // The first focus within 10 seconds of loading is skipped; one after that reloads.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.now() + 11_000);
+    await act(async () => {
+      window.dispatchEvent(new Event("focus"));
+    });
+    vi.useRealTimers();
+    expect(loads.refresh.calls).toBeGreaterThan(before);
+  });
+
+  it("a ticket setup link for an event that isn't loaded yet fetches it and opens setup", async () => {
+    window.history.replaceState(null, "", "/app/events/EV-NEW/setup");
+    loads.refresh.next = {
+      events: [
+        {
+          id: "EV-NEW",
+          name: "Brand New Show",
+          status: "Draft",
+          date: "2027-02-01",
+          tiers: [],
+          promoCodes: [],
+          ticketsSold: 0,
+          revenue: 0,
+          checkedIn: 0,
+          isPast: false,
+        },
+      ],
+    };
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(1));
+    await act(async () => loads.pending[0]!.resolve(snapshot("manager")));
+    expect(await screen.findByText("Ticket setup")).toBeInTheDocument();
+    expect(screen.getByText("Brand New Show")).toBeInTheDocument();
   });
 });

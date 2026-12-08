@@ -65,6 +65,7 @@ import {
   staffOrderResultSchema,
 } from "./supabaseSchemas";
 import { isPastEventDate } from "../eventLifecycle";
+import { friendlySaveError, setupProblems, slugify } from "../ticketSetup";
 import {
   acceptOffline,
   ensureScannerDevice,
@@ -82,6 +83,20 @@ const MESSAGING_SCHEMA_VERSION = 5;
 const PAYMENTS_SCHEMA_VERSION = 6;
 /** Access levels (platform owner, managers, full or door-only staff) and Team & access. */
 const ACCESS_SCHEMA_VERSION = 7;
+
+/** A random id this browser keeps, so a visit to an event page counts once per visitor per day. */
+function pageVisitorId(): string {
+  const key = "covert-tickets-visitor";
+  try {
+    const known = localStorage.getItem(key);
+    if (known && known.length >= 8) return known;
+    const fresh = crypto.randomUUID();
+    localStorage.setItem(key, fresh);
+    return fresh;
+  } catch {
+    return crypto.randomUUID();
+  }
+}
 
 /** The access check couldn't be completed (as opposed to answering "no access"). */
 export class AccessCheckError extends Error {
@@ -280,10 +295,14 @@ export class SupabaseTicketingService implements TicketingService {
     const client = requireSupabase();
     const { data: sessionData } = await client.auth.getSession();
     const staffPreview = new URLSearchParams(window.location.search).get("preview") === "staff";
-    const staffSurface =
-      window.location.pathname.startsWith("/app") ||
-      window.location.pathname.startsWith("/scan") ||
-      (window.location.pathname.startsWith("/tickets") && staffPreview);
+    // Every staff address (the bare address opens the staff app too) sees drafts; the fan pages
+    // (an event's store page, My tickets, passes) see published events only.
+    const path = window.location.pathname;
+    const fanPage =
+      path.startsWith("/events/") ||
+      path.startsWith("/passes") ||
+      (path.startsWith("/tickets") && !staffPreview);
+    const staffSurface = !fanPage;
     let rows: unknown[];
 
     if (sessionData.session && staffSurface) {
@@ -491,6 +510,10 @@ export class SupabaseTicketingService implements TicketingService {
                 name: link.ticketing_entitlements.name,
                 kind: link.ticketing_entitlements.entitlement_kind,
                 quantity: link.quantity,
+                description:
+                  typeof link.ticketing_entitlements.metadata?.description === "string"
+                    ? link.ticketing_entitlements.metadata.description
+                    : "",
               })),
               reservedUnits: reservedUnits.get(product.id) || [],
               releaseName: release?.name,
@@ -540,6 +563,18 @@ export class SupabaseTicketingService implements TicketingService {
       const value = Date.parse(`${event.date || "1970-01-01"}T${event.time || "00:00"}`);
       return Number.isFinite(value) ? value : 0;
     };
+    // Databases before migration 0085 don't have the counts yet: the event screen shows "—".
+    if (sessionData.session && staffSurface && mapped.length) {
+      const visits = await this.rpc(
+        "ticketing_event_page_visit_counts",
+        { p_events: mapped.map((event) => event.id) },
+        z.array(z.object({ event_id: z.string(), visits: z.coerce.number() })),
+      ).catch(() => null);
+      if (visits) {
+        const byEvent = new Map(visits.map((row) => [row.event_id, row.visits]));
+        for (const event of mapped) event.pageVisits = byEvent.get(event.id) ?? 0;
+      }
+    }
     return mapped.sort((left, right) => {
       if (left.isPast !== right.isPast) return left.isPast ? 1 : -1;
       return left.isPast ? eventTime(right) - eventTime(left) : eventTime(left) - eventTime(right);
@@ -1210,12 +1245,73 @@ export class SupabaseTicketingService implements TicketingService {
   }
 
   async updateEvent(event: Event): Promise<TicketingSnapshot> {
-    const response = await requireSupabase().functions.invoke("ticketing-manage-event", {
-      body: { action: "update", event },
+    // Checked here first so problems come back in plain words, then saved straight through the
+    // database function (it checks permission, version and every rule again).
+    const problems = setupProblems(event);
+    if (problems.length) throw new Error(problems.join(" "));
+    const client = requireSupabase();
+    const call = client.rpc.bind(client) as unknown as (
+      name: string,
+      params: Record<string, unknown>,
+    ) => Promise<{ data: unknown; error: { message: string } | null }>;
+    const { error } = await call("ticketing_save_event_setup", {
+      p_event: event.id,
+      p_expected_version: event.ticketingVersion ?? 0,
+      p_config: {
+        publicSlug: slugify(event.publicSlug || ""),
+        artworkUrl: event.image || "",
+        description: event.description || "",
+        salesStartAt: event.salesStartAt,
+        salesEndAt: event.salesEndAt,
+      },
+      p_policy: event.ticketingPolicy,
+      p_products: event.tiers.map((tier) => ({
+        id: tier.id,
+        name: tier.name.trim(),
+        price: tier.price,
+        quantity: tier.quantity,
+        inventoryPoolId: tier.inventoryPoolId,
+        kind: tier.kind || "admission",
+        visibility: tier.visibility || "public",
+        zone: tier.zone || "",
+        description: tier.description || "",
+        accessibility: tier.accessibility || false,
+        admissionCount: tier.admissionCount ?? 1,
+        purchaseLimit: tier.purchaseLimit || 8,
+        releaseName: tier.releaseName?.trim() || tier.name.trim(),
+        releaseSequence: tier.releaseSequence,
+        saleStartAt: tier.releaseStartAt,
+        saleEndAt: tier.releaseEndAt,
+        releaseLimit: tier.releaseLimit,
+        entitlements: (tier.entitlements || []).map((perk) => ({
+          code: perk.code,
+          name: perk.name.trim(),
+          kind: perk.kind,
+          quantity: perk.quantity,
+          metadata: perk.description?.trim() ? { description: perk.description.trim() } : {},
+        })),
+        reservedUnits: tier.reservedUnits || [],
+      })),
+      p_codes: event.promoCodes || [],
+      p_publish: event.status === "Live",
     });
-    if (response.error) throw await edgeError(response.error);
+    if (error) {
+      // A newer copy exists: load it so the screen shows what's really saved.
+      if (/setup changed/i.test(error.message)) {
+        this.snapshot = { ...this.snapshot, events: await this.queryEvents() };
+      }
+      throw new Error(friendlySaveError(error.message));
+    }
     this.snapshot = { ...this.snapshot, events: await this.queryEvents() };
     return this.snapshot;
+  }
+
+  async recordPageVisit(eventId: string): Promise<void> {
+    await this.rpc(
+      "ticketing_record_page_visit",
+      { p_event: eventId, p_visitor: pageVisitorId() },
+      z.unknown(),
+    ).catch(() => undefined);
   }
 
   async unlockEvent(eventId: string, accessCode: string): Promise<TicketingSnapshot> {

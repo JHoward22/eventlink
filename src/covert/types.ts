@@ -27,6 +27,8 @@ export interface TicketEntitlement {
   name: string;
   kind: EntitlementKind;
   quantity: number;
+  /** Optional details shown to buyers (stored in the perk's metadata). */
+  description?: string;
 }
 
 export interface ReservedUnit {
@@ -130,6 +132,8 @@ export interface Event {
   requiredFields?: ("email" | "phone")[];
   isTemplate?: boolean;
   ticketingVersion?: number;
+  /** People who opened the public ticket page (one per visitor per day); staff only. */
+  pageVisits?: number;
   publicSlug?: string;
   salesStartAt?: string;
   salesEndAt?: string;

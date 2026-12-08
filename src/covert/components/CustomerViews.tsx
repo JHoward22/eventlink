@@ -51,6 +51,7 @@ export function CustomerLayout({
   setUserProfile,
   showToast,
   onSwitchToPromoter,
+  onViewEvent,
 }: {
   events: Event[];
   tickets: TicketRecord[];
@@ -81,9 +82,14 @@ export function CustomerLayout({
   setUserProfile: (p: { name: string; email: string; phone: string } | null) => void;
   showToast: (m: string) => void;
   onSwitchToPromoter?: () => void;
+  /** A fan opened an event's ticket page (counts as a page visit). */
+  onViewEvent?: (eventId: string) => void;
 }) {
+  // An event page address may use the event's id or its public link name (/events/<slug>).
+  const findEvent = (key: string) =>
+    events.find((e) => e.id === key) || events.find((e) => e.publicSlug && e.publicSlug === key);
   const [selectedEvent, setSelectedEvent] = useState<Event | null>(() =>
-    initialEventId ? events.find((e) => e.id === initialEventId) || null : null,
+    initialEventId ? findEvent(initialEventId) || null : null,
   );
   const [selectedTier, setSelectedTier] = useState<TicketTier | null>(null);
   const [quantity, setQuantity] = useState(1);
@@ -108,10 +114,18 @@ export function CustomerLayout({
 
   useEffect(() => {
     if (initialEventId) {
-      const found = events.find((e) => e.id === initialEventId);
+      const found = findEvent(initialEventId);
       if (found) setSelectedEvent(found);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialEventId, events]);
+
+  // Each event page a fan opens counts once (the server keeps one visit per visitor per day).
+  const viewedEventId = selectedEvent?.id;
+  useEffect(() => {
+    if (viewedEventId) onViewEvent?.(viewedEventId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewedEventId]);
 
   const activeSelectedEvent = selectedEvent
     ? events.find((e) => e.id === selectedEvent.id) || selectedEvent

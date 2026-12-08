@@ -2291,7 +2291,13 @@ function EventManagementView({
 
   const totalCapacity = event.tiers.reduce((acc, t) => acc + t.quantity, 0);
   const capPct = totalCapacity > 0 ? Math.round((event.ticketsSold / totalCapacity) * 100) : 0;
-  const convPct = event.ticketsSold > 0 ? Math.round((event.checkedIn / event.ticketsSold) * 100) : 0;
+  // Conversion: orders out of people who opened the public ticket page (page visits). Unknown until
+  // the event's visits are counted (database migration 0085).
+  const pageVisits = typeof event.pageVisits === "number" ? event.pageVisits : null;
+  const convPct = pageVisits ? Math.min(100, Math.round((orders.length / pageVisits) * 100)) : 0;
+  const convLabel = pageVisits ? `${convPct}%` : "—";
+  const [publishBusy, setPublishBusy] = useState(false);
+  const fanLink = `${window.location.origin}/events/${encodeURIComponent(event.publicSlug || event.id)}`;
 
   const eventOrders = orders.filter((o) => o.eventId === event.id);
   const chartData = (() => {
@@ -2490,7 +2496,7 @@ function EventManagementView({
                 </div>
                 <div className="posh-metric-tile">
                   <p className="text-[11px] text-white/40 font-medium">Conversion</p>
-                  <p className="text-[22px] font-bold tabular-nums text-white mt-1">{convPct}%</p>
+                  <p className="text-[22px] font-bold tabular-nums text-white mt-1">{convLabel}</p>
                 </div>
               </div>
 
@@ -2562,7 +2568,7 @@ function EventManagementView({
                 </div>
                 <div className="posh-metric-tile">
                   <p className="text-[11px] text-white/40 font-medium">Conversion rate</p>
-                  <p className="text-[28px] font-bold tabular-nums text-white mt-1">{convPct}%</p>
+                  <p className="text-[28px] font-bold tabular-nums text-white mt-1">{convLabel}</p>
                 </div>
               </div>
 
@@ -2570,8 +2576,8 @@ function EventManagementView({
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
                 <p className="text-[13px] font-semibold text-white mb-1">Conversion funnel</p>
                 {[
-                  { label: "Event page visits", value: "—" },
-                  { label: "Conversion rate", value: `${convPct}%` },
+                  { label: "Event page visits", value: pageVisits === null ? "—" : pageVisits.toLocaleString() },
+                  { label: "Conversion rate", value: convLabel },
                   { label: "Orders", value: orders.length },
                   { label: "Tickets sold (net)", value: event.ticketsSold },
                   { label: "Avg tickets per order", value: orders.length > 0 ? (event.ticketsSold / orders.length).toFixed(1) : "0" },
@@ -3029,18 +3035,32 @@ function EventManagementView({
                 </div>
                 <button
                   type="button"
-                  onClick={() => { const s = event.status === "Live" ? "Draft" : "Live"; onUpdateEvent({ ...event, status: s }); showToast(`Event ${s === "Live" ? "published" : "set to draft"}.`); }}
-                  className={`min-h-[38px] px-5 rounded-full text-[13px] font-bold transition-colors ${event.status === "Live" ? "bg-white/[0.08] border border-white/10 text-white" : "bg-[#F5A524] text-black"}`}
+                  disabled={publishBusy}
+                  onClick={async () => {
+                    // Wait for the save: the label flips only once the change is really saved.
+                    const next = event.status === "Live" ? "Draft" : "Live";
+                    setPublishBusy(true);
+                    try {
+                      await onUpdateEvent({ ...event, status: next });
+                      hapticFeedback("success");
+                      showToast(next === "Live" ? "Published. Tickets are on sale." : "Unpublished. The ticket page is hidden from fans.");
+                    } catch (error) {
+                      hapticFeedback("error");
+                      showToast(error instanceof Error ? error.message : "Couldn't change the event. Try again.");
+                    } finally {
+                      setPublishBusy(false);
+                    }
+                  }}
+                  className={`min-h-[38px] px-5 rounded-full text-[13px] font-bold transition-colors disabled:opacity-60 ${event.status === "Live" ? "bg-white/[0.08] border border-white/10 text-white" : "bg-[#F5A524] text-black"}`}
                 >
-                  {event.status === "Live" ? "Unpublish" : "Publish"}
+                  {publishBusy ? "Saving…" : event.status === "Live" ? "Unpublish" : "Publish"}
                 </button>
               </div>
 
               <button
                 type="button"
                 onClick={() => {
-                  const url = `${window.location.origin}/?event=${event.id}`;
-                  navigator.clipboard?.writeText(url);
+                  navigator.clipboard?.writeText(fanLink);
                   hapticFeedback("success");
                   showToast("Ticket link copied!");
                 }}
