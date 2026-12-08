@@ -18,8 +18,8 @@ describe("fan pages vs staff pages", () => {
     }
   });
 
-  it("a manager previewing the store loads staff events but still only their own orders", () => {
-    expect(isFanPath("/", "?preview=staff")).toBe(false);
+  it("a manager previewing the store sees exactly what fans see, and only their own orders", () => {
+    expect(isFanPath("/", "?preview=staff")).toBe(true);
     expect(isFanSurface("/")).toBe(true);
   });
 

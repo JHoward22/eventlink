@@ -179,12 +179,12 @@ export class AccessCheckError extends Error {
 
 /**
  * Fan pages: the store at the main address, event pages, My tickets and pass links. Everything else
- * (/app, /scan) is the staff app. `?preview=staff` on the store is a manager previewing it.
+ * (/app, /scan) is the staff app. A manager's "Preview fan store" (`?preview=staff`) loads exactly what
+ * fans get (published events and past events), not the staff copy where past events are drafts.
  */
-export function isFanPath(path: string, search = "") {
+export function isFanPath(path: string, _search = "") {
   if (path.startsWith("/events/") || path.startsWith("/passes")) return true;
-  const home = path === "/" || path === "" || path === "/tickets";
-  return home && new URLSearchParams(search).get("preview") !== "staff";
+  return path === "/" || path === "" || path === "/tickets";
 }
 
 /** Fan pages, including a manager's preview of them: only ever show the signed-in person's own orders. */
@@ -468,8 +468,7 @@ export class SupabaseTicketingService implements TicketingService {
   async queryEvents(page = 0, pageSize = 50): Promise<Event[]> {
     const client = requireSupabase();
     const { data: sessionData } = await client.auth.getSession();
-    // Staff pages (and a manager's preview of the store) see drafts; fan pages see published events
-    // and past events only.
+    // Staff pages see drafts; fan pages (a manager's preview included) see published and past events.
     const staffSurface = !isFanPath(window.location.pathname, window.location.search);
     let rows: unknown[];
 

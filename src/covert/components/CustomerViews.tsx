@@ -660,8 +660,10 @@ export function CustomerLayout({
           <div className="space-y-6">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
               {filteredEvents.map((event, i) => {
-                const lowestPrice = Math.min(...event.tiers.map((t) => t.price));
-                const soldOut = event.tiers.every((t) => t.sold >= t.quantity);
+                const ended = Boolean(event.isPast || event.status === "Ended");
+                const paidPrices = event.tiers.map((t) => t.price).filter((price) => price > 0);
+                const lowestPrice = paidPrices.length ? Math.min(...paidPrices) : 0;
+                const soldOut = event.tiers.length > 0 && event.tiers.every((t) => t.sold >= t.quantity);
                 return (
                   <motion.div
                     key={event.id}
@@ -697,12 +699,16 @@ export function CustomerLayout({
                         <p className="text-[12px] font-semibold text-white/50 truncate">
                           {event.venue} · {event.city}
                         </p>
-                        <span className={`text-[13px] font-extrabold tabular-nums whitespace-nowrap ${soldOut ? "text-white/35" : "text-white"}`}>
-                          {soldOut
-                            ? "Sold Out"
-                            : event.isRSVPOnly
-                              ? "Free RSVP"
-                              : `From $${lowestPrice}`}
+                        <span className={`text-[13px] font-extrabold tabular-nums whitespace-nowrap ${soldOut || ended ? "text-white/35" : "text-white"}`}>
+                          {ended
+                            ? "Ended"
+                            : event.tiers.length === 0
+                              ? ""
+                              : soldOut
+                                ? "Sold Out"
+                                : event.isRSVPOnly || lowestPrice === 0
+                                  ? "Free RSVP"
+                                  : `From $${lowestPrice}`}
                         </span>
                       </div>
                     </button>
