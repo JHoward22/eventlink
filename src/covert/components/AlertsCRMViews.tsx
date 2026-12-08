@@ -41,6 +41,7 @@ import { audienceLabel, renderTemplate, sampleVariables } from "../messaging";
 import { formatSuggestion, timingSuggestions, toLocalInput } from "../campaignTiming";
 import { getTicketingService } from "../services";
 import { HelpButton } from "./HelpButton";
+import { formatDateTime, formatEventDate } from "../dates";
 
 function deriveLifecycleStage(c: Customer): NonNullable<Customer["lifecycleStage"]> {
   if (c.lifecycleStage) return c.lifecycleStage;
@@ -121,7 +122,7 @@ const formatWhen = (value?: string) => {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return formatDateTime(date);
 };
 
 /**
@@ -1942,7 +1943,7 @@ export function CustomerProfileView({
                       >
                         {item.kind === "order" ? "Order" : item.kind}
                       </span>
-                      <span className="text-[#676C7A] tabular-nums">{item.date}</span>
+                      <span className="text-[#676C7A] tabular-nums">{item.date.length > 10 ? formatDateTime(item.date) : formatEventDate(item.date)}</span>
                     </div>
                     <p className="text-[13px] font-semibold text-[#F0F1F5]">{item.title}</p>
                     <p className="text-[12px] text-[#9499A6] leading-relaxed">{item.detail}</p>
@@ -1964,7 +1965,7 @@ export function CustomerProfileView({
                     <div className="min-w-0">
                       <p className="font-bold text-[14px] text-[#F0F1F5] truncate">{h.eventName}</p>
                       <p className="text-[12px] text-[#8C92A0] tabular-nums mt-0.5">
-                        {h.date} · {h.tickets} {h.tickets === 1 ? "Ticket" : "Tickets"}
+                        {formatEventDate(h.date)} · {h.tickets} {h.tickets === 1 ? "Ticket" : "Tickets"}
                       </p>
                     </div>
                     <p className="font-bold text-[14px] text-[#F5A524] tabular-nums shrink-0">

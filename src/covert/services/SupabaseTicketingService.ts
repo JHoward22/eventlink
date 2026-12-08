@@ -40,6 +40,7 @@ import type {
   EventLink,
   EventLinkInput,
   NewTeamMemberInput,
+  PublicEventDetails,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -103,6 +104,7 @@ const INTEGRATIONS_SCHEMA_VERSION = 11;
 const LINKS_SCHEMA_VERSION = 13;
 /** Owner/Admins add team members from Team & access. */
 const NEW_MEMBER_SCHEMA_VERSION = 14;
+const EVENT_DETAILS_SCHEMA_VERSION = 15;
 
 const integrationsSchema = z.object({
   integrations: z
@@ -190,6 +192,21 @@ const myAccessSchema = z.object({
   doorOnly: z.boolean(),
   doorScope: z.enum(["all", "events"]).nullable().optional(),
 });
+
+const publicEventDetailsSchema = z
+  .object({
+    venue: z.string().catch(""),
+    address: z.string().catch(""),
+    city: z.string().catch(""),
+    region: z.string().catch(""),
+    country: z.string().catch(""),
+    latitude: z.number().nullable().catch(null),
+    longitude: z.number().nullable().catch(null),
+    organizerName: z.string().catch(""),
+    contactEmail: z.string().nullable().catch(null),
+  })
+  .nullable();
+const publicContactSchema = z.object({ email: z.string().nullable().catch(null) });
 
 const teamSchema = z.array(
   z.object({
@@ -2636,6 +2653,18 @@ export class SupabaseTicketingService implements TicketingService {
     this.requireSchema(NEW_MEMBER_SCHEMA_VERSION, "Adding team members");
     await this.invoke("ticketing-team", { action: "add_member", ...input }, z.unknown());
     return this.listTeam();
+  }
+  async getPublicEventDetails(eventId: string): Promise<PublicEventDetails | null> {
+    // Fans may load the page before (or without) the schema check; an older database simply has no details.
+    return this.rpc("ticketing_public_event_details", { p_event: eventId }, publicEventDetailsSchema).catch(() => null);
+  }
+  async getPublicContactEmail(): Promise<string | null> {
+    this.requireSchema(EVENT_DETAILS_SCHEMA_VERSION, "Fan contact email");
+    return (await this.rpc("ticketing_public_contact", {}, publicContactSchema)).email;
+  }
+  async setPublicContactEmail(email: string): Promise<string | null> {
+    this.requireSchema(EVENT_DETAILS_SCHEMA_VERSION, "Fan contact email");
+    return (await this.rpc("ticketing_set_public_contact", { p_email: email }, publicContactSchema)).email;
   }
   async setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]> {
     this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");

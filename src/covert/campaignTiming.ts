@@ -1,4 +1,5 @@
 import type { Event } from "./types";
+import { formatDateTime } from "./dates";
 
 /**
  * Suggested send times for a blast, worked out from the event's date and doors/show time in the
@@ -60,7 +61,7 @@ export function toLocalInput(at: Date) {
 
 /** "Sat 6:00 PM" for a suggestion chip. */
 export function formatSuggestion(at: Date) {
-  return at.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  return formatDateTime(at);
 }
 
 /**

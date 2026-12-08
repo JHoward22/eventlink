@@ -88,6 +88,7 @@ import { EventTeamPanel } from "./EventTeamPanel";
 import { PlatformAdminView } from "./PlatformAdminView";
 import { getTicketingService } from "../services";
 import type { DirectMessageInput } from "../domain/contracts";
+import { formatDateTime, formatEventWhen } from "../dates";
 
 const compactMoney = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -96,23 +97,6 @@ const compactMoney = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
-const eventDateParts = (value: string) => {
-  if (!/^\d{4}-\d{2}-\d{2}/.test(value)) return { month: "TBD", day: "--", label: "Date TBC" };
-  const date = new Date(`${value.slice(0, 10)}T12:00:00Z`);
-  return {
-    month: new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" })
-      .format(date)
-      .toUpperCase(),
-    day: new Intl.DateTimeFormat("en-US", { day: "2-digit", timeZone: "UTC" }).format(date),
-    label: new Intl.DateTimeFormat("en-US", {
-      weekday: "short",
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-      timeZone: "UTC",
-    }).format(date),
-  };
-};
 
 export function PromoterLayout({
   activeTab,
@@ -941,7 +925,6 @@ export function PromoterLayout({
             {/* Hero event cards */}
             <div className="space-y-3">
               {shownEvents.map((ev) => {
-                const date = eventDateParts(ev.date);
                 const isLive = ev.status === "Live" && !ev.isPast;
                 return (
                   <div
@@ -964,7 +947,7 @@ export function PromoterLayout({
                         </span>
                       </div>
                       <p className="text-[12px] text-white/65">
-                        {date.label}{ev.venue ? ` · ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
+                        {formatEventWhen(ev)}{ev.venue ? ` · ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
                       </p>
                       <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
                         <div>
@@ -1061,7 +1044,6 @@ export function PromoterLayout({
           {/* Left Column: Next Event Hero + Copy Ticket Link + Desktop Roster */}
           <div className="md:col-span-7 space-y-5">
             {nextEvent && (() => {
-              const date = eventDateParts(nextEvent.date);
               const isLive = nextEvent.status === "Live" && !nextEvent.isPast;
               return (
                 <div
@@ -1080,7 +1062,7 @@ export function PromoterLayout({
                       </span>
                     </div>
                     <p className="text-[12px] text-white/65">
-                      {date.label}{nextEvent.venue ? ` · ${nextEvent.venue}` : ""}{nextEvent.city ? `, ${nextEvent.city}` : ""}
+                      {formatEventWhen(nextEvent)}{nextEvent.venue ? ` · ${nextEvent.venue}` : ""}{nextEvent.city ? `, ${nextEvent.city}` : ""}
                     </p>
                     <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
                       <div>
@@ -2093,7 +2075,7 @@ function CreateEventFlow({
               <div className="flex justify-between">
                 <span className="text-[#8C92A0]">Date & Doors</span>
                 <span className="font-semibold tabular-nums">
-                  {formData.date} · {formData.time}
+                  {formatEventWhen(formData)}
                 </span>
               </div>
               <div className="flex justify-between">
@@ -2352,7 +2334,7 @@ function EventManagementView({
               <h2 className="font-display-title text-2xl font-extrabold text-white leading-tight">{event.name}</h2>
               {(event.date || event.venue) && (
                 <p className="text-[12px] text-white/50 mt-0.5">
-                  {event.date}{event.venue ? ` · ${event.venue}` : ""}
+                  {formatEventWhen(event)}{event.venue ? ` · ${event.venue}` : ""}
                 </p>
               )}
             </div>
@@ -2444,7 +2426,7 @@ function EventManagementView({
                       <div key={o.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3">
                         <div className="min-w-0">
                           <p className="text-[13px] font-semibold text-white truncate">{o.customerName}</p>
-                          <p className="text-[11px] text-white/35 mt-0.5">{new Date(o.createdAt).toLocaleDateString()}</p>
+                          <p className="text-[11px] text-white/35 mt-0.5">{formatDateTime(o.createdAt)}</p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
                           <span className="text-[13px] font-bold tabular-nums text-[#F5A524]">${o.total}</span>

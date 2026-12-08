@@ -14,11 +14,11 @@ import { downloadBlob, toCsv } from "../exportFiles";
 import { RefundSheet, isRefundable } from "./RefundSheet";
 import { hapticFeedback } from "../haptics";
 import { HelpButton } from "./HelpButton";
+import { formatDateTime } from "../dates";
 
 const money = (value: number) =>
   new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(value || 0);
-const dateTime = (value: string) =>
-  new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const dateTime = (value: string) => formatDateTime(value);
 
 type Filter = "all" | "paid" | "partly" | "refunded" | "door" | "requests" | "problems";
 

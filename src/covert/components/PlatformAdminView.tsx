@@ -11,6 +11,7 @@ import {
   RevealStack,
   StickySectionHeader,
 } from "./MobileShell";
+import { formatDay } from "../dates";
 
 const money = (value: number, currency = "USD") =>
   new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
@@ -441,7 +442,7 @@ export function PlatformAdminView({
                         {money(p.amount, p.currency)}
                       </span>
                       <span className="text-[11px] text-[#8C92A0]">
-                        {new Date(p.createdAt).toLocaleDateString()} · {p.method} ·{" "}
+                        {formatDay(p.createdAt)} · {p.method} ·{" "}
                         {p.status.replace("_", " ")}
                       </span>
                     </div>

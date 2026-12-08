@@ -28,6 +28,7 @@ import {
   MobileScreen,
   hapticFeedback,
 } from "./MobileShell";
+import { formatEventWhen } from "../dates";
 
 export interface ScanOutcome {
   status: "success" | "error";
@@ -318,7 +319,7 @@ export function DoorStaffLayout({
               <div className="flex-1 min-w-0">
                 <p className="font-bold text-[15px] truncate">{event.name}</p>
                 <p className="text-[12px] text-[#8C92A0] truncate">
-                  {event.date} · {event.venue}
+                  {formatEventWhen(event)} · {event.venue}
                 </p>
               </div>
               {activeEventId === event.id && (

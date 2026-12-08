@@ -25,6 +25,7 @@ import {
   toLocalInput,
 } from "../ticketSetup";
 import { MobileScreen, MobileHeader, hapticFeedback } from "./MobileShell";
+import { formatDateTime } from "../dates";
 
 const EMPTY_POLICY: EventPolicy = {
   cancellation: "",
@@ -65,16 +66,7 @@ const PRESETS: Record<"4th Rope" | "Concert", EventPolicy> = {
 
 const money = (value: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value || 0);
-const when = (iso?: string) =>
-  iso
-    ? new Intl.DateTimeFormat("en-US", {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-      }).format(new Date(iso))
-    : "";
+const when = (iso?: string) => formatDateTime(iso);
 
 type Draft = {
   slug: string;

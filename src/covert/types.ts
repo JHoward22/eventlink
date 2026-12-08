@@ -499,6 +499,21 @@ export interface TeamMember {
 }
 
 /** Team & access › Add team member (Owner/Admin). */
+/** Where a public event is and how fans reach the organizer (fan event page). */
+export type PublicEventDetails = {
+  venue: string;
+  /** Street address from the Covert OS venue; empty when the venue has none. */
+  address: string;
+  city: string;
+  region: string;
+  country: string;
+  latitude: number | null;
+  longitude: number | null;
+  organizerName: string;
+  /** The team's public contact email (Settings), or null when they haven't set one. */
+  contactEmail: string | null;
+};
+
 export type NewTeamMemberInput = {
   displayName: string;
   email: string;

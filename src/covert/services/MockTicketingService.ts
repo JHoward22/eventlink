@@ -49,6 +49,7 @@ import type {
   EventLink,
   EventLinkInput,
   NewTeamMemberInput,
+  PublicEventDetails,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -1559,6 +1560,35 @@ export class MockTicketingService implements TicketingService {
   async disconnectIntegration(channel: "email" | "sms") {
     this.demoIntegrations = this.demoIntegrations.filter((i) => i.channel !== channel);
     return this.integrationsStatus();
+  }
+
+  private demoContactEmail: string | null = "hello@covert.demo";
+
+  async getPublicEventDetails(eventId: string): Promise<PublicEventDetails | null> {
+    const event = (await this.bootstrap()).events.find((e) => e.id === eventId || e.publicSlug === eventId);
+    if (!event) return null;
+    return {
+      venue: event.venue || "",
+      address: "",
+      city: event.city || "",
+      region: "",
+      country: "",
+      latitude: null,
+      longitude: null,
+      organizerName: "Covert Demo",
+      contactEmail: this.demoContactEmail,
+    };
+  }
+
+  async getPublicContactEmail() {
+    return this.demoContactEmail;
+  }
+
+  async setPublicContactEmail(email: string) {
+    const clean = email.trim().toLowerCase();
+    if (clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new Error("Enter a valid email address");
+    this.demoContactEmail = clean || null;
+    return this.demoContactEmail;
   }
 
   async addTeamMember(input: NewTeamMemberInput) {

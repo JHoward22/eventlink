@@ -31,6 +31,7 @@ import {
 } from "./MobileShell";
 import { RefundSheet, isRefundable } from "./RefundSheet";
 import { HelpButton } from "./HelpButton";
+import { formatDay, formatEventDate } from "../dates";
 
 const money = (value: number, currency = "USD") =>
   new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
@@ -439,9 +440,9 @@ export function FinancesView({
                       {money(payout.amount, payout.currency)}
                     </p>
                     <p className="text-[11px] text-[#8C92A0]">
-                      {new Date(payout.createdAt).toLocaleDateString()} ·{" "}
+                      {formatDay(payout.createdAt)} ·{" "}
                       {payout.method === "instant" ? "Instant" : "Standard"}
-                      {payout.arrivalDate ? ` · arrives ${payout.arrivalDate}` : ""}
+                      {payout.arrivalDate ? ` · arrives ${formatEventDate(payout.arrivalDate)}` : ""}
                     </p>
                     {payout.failureMessage && (
                       <p className="text-[11px] text-red-300">{payout.failureMessage}</p>

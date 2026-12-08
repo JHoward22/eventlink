@@ -4,14 +4,13 @@ import QRCode from "qrcode";
 import {
   ArrowLeft,
   ArrowUpRight,
-  Calendar,
   CheckCircle2,
-  ChevronRight,
   CreditCard,
   Filter,
   House,
   LogIn,
   LogOut,
+  Mail,
   MapPin,
   Search,
   Share2,
@@ -20,7 +19,7 @@ import {
   User,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { Event, TicketRecord, TicketTier } from "../types";
+import { Event, PublicEventDetails, TicketRecord, TicketTier } from "../types";
 import { resolveEventImage } from "../eventAssets";
 import {
   Button,
@@ -36,6 +35,7 @@ import { Drawer } from "vaul";
 import { getTicketingService } from "../services";
 import type { FeeConfig } from "../services/TicketingService";
 import { serviceFeeFor } from "../fees";
+import { formatEventWhen } from "../dates";
 
 export function CustomerLayout({
   events,
@@ -456,36 +456,6 @@ export function CustomerLayout({
             </p>
           </div>
         )}
-        {filter !== "tickets" && filteredEvents[0] && (
-          <button
-            type="button"
-            onClick={() => setSelectedEvent(filteredEvents[0])}
-            className="group relative min-h-[430px] md:min-h-[520px] w-full overflow-hidden rounded-2xl border border-white/10 text-left shadow-[0_30px_100px_rgba(0,0,0,0.38)]"
-          >
-            <EventImage
-              src={resolveEventImage(filteredEvents[0].image)}
-              alt={filteredEvents[0].name}
-              className="absolute inset-0 h-full w-full object-cover transition-transform duration-700 group-hover:scale-[1.025]"
-            />
-            <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/50 to-black/10" />
-            <div className="absolute inset-0 bg-gradient-to-t from-black via-transparent to-black/20" />
-            <div className="absolute inset-x-0 bottom-0 z-10 p-6 md:p-10 lg:p-12">
-              <p className="co-kicker mb-4">Featured experience · {filteredEvents[0].city}</p>
-              <h2 className="co-page-title max-w-[760px]">{filteredEvents[0].name}</h2>
-              <div className="mt-6 flex flex-wrap items-center gap-3 text-[13px] font-semibold text-[#D8D3C9]">
-                <span className="co-pill border-white/20 bg-black/35 text-[#F6F1E7]">
-                  {filteredEvents[0].date}
-                </span>
-                <span className="co-pill border-white/20 bg-black/35 text-[#F6F1E7]">
-                  {filteredEvents[0].venue}
-                </span>
-                <span className="ml-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#F4B942] text-black transition-transform group-hover:rotate-45">
-                  <ArrowUpRight size={20} />
-                </span>
-              </div>
-            </div>
-          </button>
-        )}
         <AnimatePresence>
           {showSearch && (
             <motion.div
@@ -731,7 +701,7 @@ export function CustomerLayout({
                         <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/30 to-transparent" />
                         <div className="absolute bottom-14 left-5 right-5 z-10 md:left-6 md:right-6">
                           <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#F4B942]">
-                            {event.category} · {event.date}
+                            {event.category} · {formatEventWhen(event)}
                           </p>
                           <h3 className="mt-1.5 font-display-title text-[30px] font-extrabold text-white leading-[0.93] tracking-[-0.03em] md:text-[36px]">
                             {event.name}
@@ -1096,6 +1066,21 @@ export function EventDetailView({
   const [accessCode, setAccessCode] = useState("");
   const [accessBusy, setAccessBusy] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
+  const [details, setDetails] = useState<PublicEventDetails | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    setDetails(null);
+    getTicketingService()
+      .getPublicEventDetails(event.id)
+      .then((next) => {
+        if (active) setDetails(next);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [event.id]);
 
   const isRSVPOnly = !!event.isRSVPOnly;
   const hasUserInfo = !!(
@@ -1194,19 +1179,14 @@ export function EventDetailView({
             {event.name}
           </h2>
           <p className="text-[13px] text-white/50">
-            {event.date}{event.time ? ` at ${event.time}` : ""}
+            {formatEventWhen(event)}
           </p>
-          <div className="flex items-center gap-1.5 text-[13px] text-white/50">
-            <span>{event.venue || "Home"}</span>
-            <span>•</span>
-            <button
-              type="button"
-              className="text-[#F5A524] font-medium"
-              onClick={() => showToast("Map view coming soon.")}
-            >
-              View Location
-            </button>
-          </div>
+          {(event.venue || event.city) && (
+            <p className="flex items-center gap-1.5 text-[13px] text-white/50">
+              <MapPin size={13} className="shrink-0" />
+              <span className="truncate">{[event.venue, event.city].filter(Boolean).join(", ")}</span>
+            </p>
+          )}
         </div>
 
         {/* Promo / presale code */}
@@ -1240,24 +1220,6 @@ export function EventDetailView({
             </Button>
           </div>
           {accessError && <p className="text-xs text-red-300">{accessError}</p>}
-        </div>
-
-        {/* Action rows */}
-        <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
-          {[
-            { label: "Add to calendar", action: () => showToast("Added to calendar!") },
-            { label: "Contact organizer", action: () => showToast("Contact feature coming soon.") },
-          ].map(({ label, action }) => (
-            <button
-              key={label}
-              type="button"
-              onClick={action}
-              className="w-full flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05] last:border-b-0 text-left"
-            >
-              <span className="text-[14px] text-white">{label}</span>
-              <ChevronRight size={16} className="text-white/30 shrink-0" />
-            </button>
-          ))}
         </div>
 
         {/* About */}
@@ -1385,8 +1347,84 @@ export function EventDetailView({
             </Card>
           </section>
         )}
+
+        <EventLocation event={event} details={details} />
+
+        {details?.contactEmail && (
+          <a
+            href={`mailto:${details.contactEmail}?subject=${encodeURIComponent(event.name)}`}
+            className="co-link-row"
+          >
+            <Mail size={14} className="shrink-0" />
+            <span className="truncate">
+              Questions? Contact {details.organizerName || "the organizer"}
+            </span>
+          </a>
+        )}
       </div>
     </MobileScreen>
+  );
+}
+
+/** "Venue, street, city" for maps: the street address when Covert OS has one, else the map point, else venue and city. */
+export function mapQuery(
+  event: Pick<Event, "venue" | "city">,
+  details: PublicEventDetails | null,
+): string {
+  const venue = details?.venue || event.venue || "";
+  const city = details?.city || event.city || "";
+  if (details?.address) {
+    return [venue, details.address, city, details.region].filter(Boolean).join(", ");
+  }
+  if (details && details.latitude != null && details.longitude != null) {
+    return `${details.latitude},${details.longitude}`;
+  }
+  return [venue, city].filter(Boolean).join(", ");
+}
+
+/** Map of the venue; tapping it opens Google Maps directions in a new tab. */
+function EventLocation({ event, details }: { event: Event; details: PublicEventDetails | null }) {
+  const query = mapQuery(event, details);
+  if (!query) return null;
+  const encoded = encodeURIComponent(query);
+  const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encoded}`;
+  const venue = details?.venue || event.venue;
+  const line = details?.address
+    ? [details.address, details.city || event.city, details.region].filter(Boolean).join(", ")
+    : details?.city || event.city;
+  return (
+    <section className="space-y-2.5" aria-label="Location">
+      <p className="text-[12px] font-semibold text-white/40 uppercase tracking-[0.08em]">Location</p>
+      <a
+        href={directionsUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="group block overflow-hidden rounded-2xl border border-white/[0.08] bg-[#111] transition-colors hover:border-white/[0.16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A524]/60"
+        aria-label={`Open directions to ${venue || query} in Google Maps`}
+      >
+        <div className="relative h-44 w-full overflow-hidden bg-[#1A1A1A] md:h-56">
+          <iframe
+            title={`Map of ${venue || query}`}
+            src={`https://maps.google.com/maps?q=${encoded}&z=15&output=embed`}
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0 h-full w-full border-0 grayscale-[35%] contrast-[1.05]"
+          />
+        </div>
+        <div className="flex items-center justify-between gap-3 px-4 py-3">
+          <div className="min-w-0">
+            {venue && <p className="truncate text-[14px] font-semibold text-white">{venue}</p>}
+            {line && <p className="truncate text-[12px] text-white/50">{line}</p>}
+          </div>
+          <span className="flex shrink-0 items-center gap-1 text-[12px] font-semibold text-[#F5A524] transition-transform group-hover:translate-x-0.5">
+            Directions
+            <ArrowUpRight size={14} />
+          </span>
+        </div>
+      </a>
+    </section>
   );
 }
 
@@ -1965,30 +2003,6 @@ function ConfirmationView({
     };
   }, [ticket.code, ticket.qrPayload]);
 
-  const downloadICS = () => {
-    const dt = event.date.replace(/-/g, "");
-    const ics = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "BEGIN:VEVENT",
-      `SUMMARY:${event.name}`,
-      `LOCATION:${event.venue}, ${event.city}`,
-      `DTSTART:${dt}T200000Z`,
-      `DTEND:${dt}T235900Z`,
-      `DESCRIPTION:Ticket Code: ${ticket.code}`,
-      "END:VEVENT",
-      "END:VCALENDAR",
-    ].join("\n");
-    const blob = new Blob([ics], { type: "text/calendar" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${event.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}.ics`;
-    a.click();
-    URL.revokeObjectURL(url);
-    showToast("Calendar invite downloaded!");
-  };
-
   return (
     <MobileScreen
       contentWidth="narrow"
@@ -2012,15 +2026,9 @@ function ConfirmationView({
             <Smartphone size={19} />
             {addedToWallet ? "Opening wallet…" : walletLabel}
           </Button>
-          <div className="flex gap-2.5">
-            <Button variant="secondary" className="flex-1" onClick={downloadICS}>
-              <Calendar size={16} />
-              Add to Calendar
-            </Button>
-            <Button variant="secondary" className="flex-1" onClick={onBack}>
-              Back to Shows
-            </Button>
-          </div>
+          <Button variant="secondary" className="w-full" onClick={onBack}>
+            Back to Shows
+          </Button>
         </div>
       }
     >
@@ -2080,7 +2088,7 @@ function ConfirmationView({
               <div>
                 <p className="text-[11px] text-zinc-500">Date & Doors</p>
                 <p className="font-bold tabular-nums">
-                  {event.date} · {event.time}
+                  {formatEventWhen(event)}
                 </p>
               </div>
               <div className="text-right">

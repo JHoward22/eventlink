@@ -32,6 +32,7 @@ import type {
   EventLink,
   EventLinkInput,
   NewTeamMemberInput,
+  PublicEventDetails,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -197,6 +198,11 @@ export interface TicketingService {
   setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]>;
   /** Owner/Admin: adds a new staff member with a temporary password and their ticketing access. */
   addTeamMember(input: NewTeamMemberInput): Promise<TeamMember[]>;
+  /** Fans: the venue address (for the map) and organizer contact of a public event; null if unknown. */
+  getPublicEventDetails(eventId: string): Promise<PublicEventDetails | null>;
+  /** Managers: the public contact email fans see on event pages. */
+  getPublicContactEmail(): Promise<string | null>;
+  setPublicContactEmail(email: string): Promise<string | null>;
   /** Settings › Integrations (managers): the team's own email/SMS accounts, Stripe and delivery health. */
   getIntegrations(): Promise<IntegrationsStatus>;
   /** Checks the credentials with the provider, then saves them. */

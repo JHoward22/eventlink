@@ -4,6 +4,7 @@ import type { ConnectEmailInput, IntegrationConnection, IntegrationsStatus } fro
 import { getTicketingService } from "../services";
 import { MobileHeader, MobileScreen, RevealStack, StickySectionHeader } from "./MobileShell";
 import { HelpButton } from "./HelpButton";
+import { formatDay } from "../dates";
 
 const card = "rounded-2xl border border-white/[0.07] bg-[#111] p-4";
 const PROVIDER_LABEL: Record<IntegrationConnection["provider"], string> = {
@@ -18,7 +19,7 @@ function ago(iso: string | null | undefined) {
   if (minutes < 1) return "just now";
   if (minutes < 60) return `${minutes} min ago`;
   const hours = Math.round(minutes / 60);
-  return hours < 48 ? `${hours} h ago` : new Date(iso).toLocaleDateString();
+  return hours < 48 ? `${hours} h ago` : formatDay(iso);
 }
 
 const errorText = (cause: unknown, fallback: string) => (cause instanceof Error ? cause.message : fallback);

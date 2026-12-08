@@ -43,15 +43,14 @@ import { ReportExportSheet, type ExportSection } from "./ReportExportSheet";
 import { OrdersDesk } from "./OrdersDesk";
 import { GuideView } from "./GuideView";
 import { InstallAppView } from "./InstallAppView";
+import { FanContactSettings } from "./FanContactSettings";
 import type { RefundOrderInput } from "../types";
+import { formatDateTime, formatEventWhen } from "../dates";
 
 const money = (value: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
 
-const dateTime = (value: string) =>
-  new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(value),
-  );
+const dateTime = (value: string) => formatDateTime(value);
 
 function StatusPill({
   children,
@@ -583,7 +582,7 @@ export function ReportsView({
                     <td className="px-4 py-3">
                       <p className="font-semibold">{row.event.name}</p>
                       <p className="text-[12px] text-muted-foreground">
-                        {row.event.date} · {row.event.venue}
+                        {formatEventWhen(row.event)} · {row.event.venue}
                       </p>
                     </td>
                     <td className="px-4 py-3 tabular-nums">{row.capacity}</td>
@@ -757,7 +756,7 @@ export function SettingsView({
   onViewIntegrations?: () => void;
   bottomNav: React.ReactNode;
 }) {
-  const [subPage, setSubPage] = useState<"notif-prefs" | "guide" | "install" | null>(null);
+  const [subPage, setSubPage] = useState<"notif-prefs" | "guide" | "install" | "fan-contact" | null>(null);
   const [haptics, setHaptics] = useState(hapticsEnabled);
   const [notifSales, setNotifSales] = useState(() => { try { return localStorage.getItem("notif-sales") !== "off"; } catch { return true; } });
   const [notifScans, setNotifScans] = useState(() => { try { return localStorage.getItem("notif-scans") !== "off"; } catch { return true; } });
@@ -800,6 +799,10 @@ export function SettingsView({
 
   if (subPage === "install") {
     return <InstallAppView onBack={() => setSubPage(null)} bottomNav={bottomNav} />;
+  }
+
+  if (subPage === "fan-contact") {
+    return <FanContactSettings onBack={() => setSubPage(null)} bottomNav={bottomNav} />;
   }
 
   if (subPage === "guide") {
@@ -878,6 +881,7 @@ export function SettingsView({
           <StickySectionHeader label="Fan Store" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
             {settingsRow("Preview Fan Store", "See the ticket buying experience as a fan", onPreviewStore)}
+            {access.canManageTeam && settingsRow("Fan contact email", "Where \"Contact organizer\" on your event pages sends fans", () => setSubPage("fan-contact"))}
           </div>
         </Reveal>
 

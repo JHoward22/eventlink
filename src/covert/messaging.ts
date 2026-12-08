@@ -1,4 +1,5 @@
 import type { AudienceDefinition, Event } from "./types";
+import { formatEventDate } from "./dates";
 
 /**
  * Fields a message can use. The outbox fills these per recipient when it sends
@@ -25,12 +26,8 @@ export function renderTemplate(template: string, vars: Record<string, string>) {
 export function sampleVariables(event: Event | undefined, firstName = "Jordan") {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const date = event?.date
-    ? new Date(`${event.date}T12:00:00`).toLocaleDateString(undefined, {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-      })
-    : "Sat, Dec 12";
+    ? formatEventDate(event.date)
+    : "December 12, 2026";
   return {
     first_name: firstName,
     event_name: event?.name || "Your next show",

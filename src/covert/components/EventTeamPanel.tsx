@@ -4,12 +4,12 @@ import type { Event, TeamMember, TicketRecord } from "../types";
 import { getTicketingService } from "../services";
 import { hapticFeedback } from "../haptics";
 import { HelpButton } from "./HelpButton";
+import { formatDateTime } from "../dates";
 
 type Sub = "door" | "checkins" | "full";
 
 const initial = (name: string) => name.trim().charAt(0).toUpperCase() || "?";
-const time = (value: string) =>
-  new Date(value).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+const time = (value: string) => formatDateTime(value);
 
 /**
  * An event's Team tab, about this event only. Door scanners: who can scan tickets at this event,
