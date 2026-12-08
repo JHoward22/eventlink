@@ -3002,8 +3002,9 @@ function EventManagementView({
 
           {/* Orders */}
           {tab === "orders" && (
-            <div className="-mx-4">
+            <div>
               <OrdersView
+                embedded
                 orders={orders}
                 tickets={tickets}
                 cancellationRequests={cancellationRequests}

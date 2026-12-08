@@ -88,7 +88,10 @@ export function OrdersView({
   onBack,
   title = "Orders",
   subtitle,
+  embedded = false,
 }: {
+  /** Inside another screen (an event's Orders tab): no header, rail or scroll area of its own. */
+  embedded?: boolean;
   orders: Order[];
   tickets?: TicketRecord[];
   cancellationRequests: CancellationRequest[];
@@ -123,17 +126,8 @@ export function OrdersView({
     [orders, query, status],
   );
 
-  return (
-    <MobileScreen
-      header={
-        <MobileHeader
-          title={title}
-          subtitle={subtitle || `${orders.length} orders across every sales channel`}
-          onBack={onBack}
-        />
-      }
-      bottomBar={bottomNav}
-    >
+  const body = (
+    <>
       <div className="space-y-4">
         {cancellationRequests.some((request) => request.status === "requested") && (
           <Card className="space-y-3 border-primary/25">
@@ -373,6 +367,22 @@ export function OrdersView({
           onClose={() => setRefunding(null)}
         />
       )}
+    </>
+  );
+
+  if (embedded) return body;
+  return (
+    <MobileScreen
+      header={
+        <MobileHeader
+          title={title}
+          subtitle={subtitle || `${orders.length} orders across every sales channel`}
+          onBack={onBack}
+        />
+      }
+      bottomBar={bottomNav}
+    >
+      {body}
     </MobileScreen>
   );
 }
