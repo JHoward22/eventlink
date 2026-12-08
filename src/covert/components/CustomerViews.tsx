@@ -1144,8 +1144,13 @@ export function EventDetailView({
               ? "Confirm RSVP"
               : "RSVP"
             : totalSelected > 0 && selectedTier
-              ? `Get Tickets · $${(selectedTier.price * totalSelected).toLocaleString()}`
-              : "RSVP"}
+              ? selectedTier.kind === "rsvp" || selectedTier.price === 0
+                ? `RSVP · ${totalSelected} ${totalSelected === 1 ? "spot" : "spots"} · Free`
+                : `Get Tickets · $${(selectedTier.price * totalSelected).toLocaleString()}`
+              : event.tiers.length > 0 &&
+                  event.tiers.every((tier) => tier.kind === "rsvp" || tier.price === 0)
+                ? "Choose your RSVP"
+                : "Select tickets"}
         </Button>
       }
     >
@@ -1280,8 +1285,26 @@ export function EventDetailView({
                     {tier.name}
                   </p>
                   <p className="text-[13px] text-[#8C92A0] tabular-nums mt-0.5">
-                    ${tier.price} · {isSoldOut ? "Sold Out" : `${remaining} left`}
+                    {tier.kind === "rsvp" || tier.price === 0
+                      ? "Free RSVP · no fees"
+                      : `$${tier.price.toFixed(2)}`}{" "}
+                    · {isSoldOut ? "Sold Out" : `${remaining} left`}
                   </p>
+                  {tier.description && (
+                    <p className="mt-1 text-[12px] leading-snug text-[#AEB3BF] whitespace-pre-line">
+                      {tier.description}
+                    </p>
+                  )}
+                  {(tier.entitlements || []).length > 0 && (
+                    <ul className="mt-1.5 space-y-0.5 text-[12px] text-[#AEB3BF]">
+                      {tier.entitlements.map((perk, i) => (
+                        <li key={`${perk.code}-${i}`}>
+                          <span className="text-[#F5A524]">+</span> {perk.name}
+                          {perk.description ? ` · ${perk.description}` : ""}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
                 {!isSoldOut && (
                   <div className="flex items-center gap-2 bg-[#080808] rounded-full p-1 border border-white/10 shrink-0">
@@ -1448,7 +1471,8 @@ function CheckoutView({
   };
 
   const subtotal = tier.price * quantity;
-  const isRSVP = event.isRSVPOnly || tier.price === 0;
+  // RSVPs are always free and never carry a service fee.
+  const isRSVP = event.isRSVPOnly || tier.kind === "rsvp" || tier.price === 0;
   const [feeConfig, setFeeConfig] = useState<FeeConfig | null>(null);
   useEffect(() => {
     if (isRSVP) return;

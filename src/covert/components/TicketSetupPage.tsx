@@ -437,14 +437,20 @@ function Summary({ event, draft, fanLink, sectionHeader }) {
                   <p className="text-[15px] font-bold text-white">{tier.name}</p>
                   <p className="mt-0.5 text-[12px] text-white/45">
                     {TIER_KIND_LABEL[tier.kind || "admission"]} ·{" "}
-                    {tier.quantity ? `${tier.quantity} tickets` : "No limit"} · {tier.sold} sold
+                    {tier.quantity
+                      ? `${tier.quantity} ${tier.kind === "rsvp" ? "spots" : "tickets"}`
+                      : "No limit"}{" "}
+                    · {tier.sold} {tier.kind === "rsvp" ? "going" : "sold"}
                     {tier.visibility && tier.visibility !== "public"
                       ? ` · ${tier.visibility === "code" ? "access code" : tier.visibility}`
                       : ""}
                   </p>
                 </div>
-                <p className="shrink-0 text-[15px] font-bold text-[#F5A524] tabular-nums">
-                  {tier.price ? money(tier.price) : "Free"}
+                <p className="shrink-0 text-right text-[15px] font-bold text-[#F5A524] tabular-nums">
+                  {tier.kind === "rsvp" ? "Free RSVP" : tier.price ? money(tier.price) : "Free"}
+                  {tier.kind === "rsvp" && (
+                    <span className="block text-[11px] font-semibold text-white/40">No fees</span>
+                  )}
                 </p>
               </div>
               {tier.description && (
@@ -697,6 +703,11 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                         : {}),
                     })
                   }
+                  onPick={(name) => {
+                    // Picking "RSVP" makes it an RSVP: always free, no fees.
+                    if (name === "RSVP")
+                      setTier(index, { name, releaseName: name, kind: "rsvp", price: 0 });
+                  }}
                 />
                 <button
                   aria-label="Remove ticket"
@@ -714,21 +725,34 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                <Field label="Price ($)">
-                  <input
-                    name="ticket-price"
-                    className="co-input text-[14px]"
-                    type="number"
-                    inputMode="decimal"
-                    min="0"
-                    step="0.01"
-                    value={Number.isFinite(tier.price) ? tier.price : ""}
-                    onChange={(e) =>
-                      setTier(index, { price: e.target.value === "" ? 0 : Number(e.target.value) })
-                    }
-                  />
-                </Field>
-                <Field label="Number of tickets">
+                {tier.kind === "rsvp" ? (
+                  <div>
+                    <span className="mb-1.5 block text-[12px] font-semibold text-white/50">
+                      Price
+                    </span>
+                    <p className="flex min-h-12 items-center rounded-[0.875rem] border border-[#34D399]/25 bg-[#34D399]/10 px-4 text-[13px] font-semibold text-[#34D399]">
+                      Free · no fees
+                    </p>
+                  </div>
+                ) : (
+                  <Field label="Price ($)">
+                    <input
+                      name="ticket-price"
+                      className="co-input text-[14px]"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      step="0.01"
+                      value={Number.isFinite(tier.price) ? tier.price : ""}
+                      onChange={(e) =>
+                        setTier(index, {
+                          price: e.target.value === "" ? 0 : Number(e.target.value),
+                        })
+                      }
+                    />
+                  </Field>
+                )}
+                <Field label={tier.kind === "rsvp" ? "Number of spots" : "Number of tickets"}>
                   <input
                     name="ticket-quantity"
                     className="co-input text-[14px]"
@@ -887,7 +911,12 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                         name="ticket-type"
                         className="co-input text-[13px]"
                         value={tier.kind || "admission"}
-                        onChange={(e) => setTier(index, { kind: e.target.value })}
+                        onChange={(e) =>
+                          setTier(index, {
+                            kind: e.target.value,
+                            ...(e.target.value === "rsvp" ? { price: 0 } : {}),
+                          })
+                        }
                       >
                         {Object.entries(TIER_KIND_LABEL).map(([kind, text]) => (
                           <option key={kind} value={kind}>
@@ -1118,33 +1147,40 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
             </div>
           );
         })}
-        <button
-          type="button"
-          onClick={() =>
-            setTiers([
-              ...tiers,
-              {
-                id: `new-${crypto.randomUUID()}`,
-                name: tiers.length ? "" : "General Admission",
-                price: 0,
-                quantity: 0,
-                sold: 0,
-                purchaseLimit: 8,
-                admissionCount: 1,
-                kind: "admission",
-                visibility: "public",
-                releaseSequence: tiers.length + 1,
-                releaseName: tiers.length ? "" : "General Admission",
-                description: "",
-                entitlements: [],
-              },
-            ])
-          }
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 text-[13px] font-semibold text-white/50 transition-colors hover:border-[#F5A524]/40 hover:text-white/80"
-        >
-          <Plus size={15} />
-          Add a ticket
-        </button>
+        {/* A ticket (priced) or an RSVP (always free, no fees). */}
+        <div className="grid grid-cols-2 gap-2.5">
+          {(["admission", "rsvp"] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              onClick={() => {
+                const name = kind === "rsvp" ? "RSVP" : tiers.length ? "" : "General Admission";
+                setTiers([
+                  ...tiers,
+                  {
+                    id: `new-${crypto.randomUUID()}`,
+                    name,
+                    price: 0,
+                    quantity: 0,
+                    sold: 0,
+                    purchaseLimit: kind === "rsvp" ? 2 : 8,
+                    admissionCount: 1,
+                    kind,
+                    visibility: "public",
+                    releaseSequence: tiers.length + 1,
+                    releaseName: name,
+                    description: "",
+                    entitlements: [],
+                  },
+                ]);
+              }}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 text-[13px] font-semibold text-white/50 transition-colors hover:border-[#F5A524]/40 hover:text-white/80"
+            >
+              <Plus size={15} />
+              {kind === "rsvp" ? "Add an RSVP" : "Add a ticket"}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* ── Promo & access codes ── */}

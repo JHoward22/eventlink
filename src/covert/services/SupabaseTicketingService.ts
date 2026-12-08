@@ -65,7 +65,7 @@ import {
   staffOrderResultSchema,
 } from "./supabaseSchemas";
 import { isPastEventDate } from "../eventLifecycle";
-import { friendlySaveError, setupProblems, slugify } from "../ticketSetup";
+import { friendlySaveError, normalizeSetup, setupProblems, slugify } from "../ticketSetup";
 import {
   acceptOffline,
   ensureScannerDevice,
@@ -383,9 +383,8 @@ export class SupabaseTicketingService implements TicketingService {
           .in("event_id", ids),
         client
           .from("ticketing_promo_codes")
-          .select(
-            "id,event_id,code,code_kind,discount_kind,discount_value,redemptions,maximum_redemptions,valid_from,valid_until,active",
-          )
+          // Every column: archived_at (migration 0086) is read when the database has it.
+          .select("*")
           .in("event_id", ids),
         client
           .from("ticketing_reserved_units")
@@ -408,6 +407,8 @@ export class SupabaseTicketingService implements TicketingService {
       z.array(productRowSchema)
         .parse(productResponse.data || [])
         .forEach((row) => {
+          // A ticket removed in setup but kept for its orders is retired: never listed again.
+          if (row.status === "retired") return;
           products.set(row.event_id, [...(products.get(row.event_id) || []), row]);
         });
       z.array(releaseRowSchema)
@@ -426,10 +427,13 @@ export class SupabaseTicketingService implements TicketingService {
           valid_from: z.string().nullable(),
           valid_until: z.string().nullable(),
           active: z.boolean(),
+          archived_at: z.string().nullable().optional(),
         }),
       )
         .parse(promoResponse.data || [])
         .forEach((row) => {
+          // A code removed in setup but used by orders is archived: kept, never listed again.
+          if (row.archived_at) return;
           promoCodes.set(row.event_id, [
             ...(promoCodes.get(row.event_id) || []),
             {
@@ -459,7 +463,8 @@ export class SupabaseTicketingService implements TicketingService {
       )
         .parse(unitResponse.data || [])
         .forEach((row) => {
-          if (!row.product_id) return;
+          // "blocked" tables were removed in setup (kept only because a hold or order points at them).
+          if (!row.product_id || row.status === "blocked") return;
           reservedUnits.set(row.product_id, [
             ...(reservedUnits.get(row.product_id) || []),
             {
@@ -529,6 +534,18 @@ export class SupabaseTicketingService implements TicketingService {
             price: Number(product.priceMinor || 0) / 100,
             quantity: Number(product.available || 0),
             sold: 0,
+            // The public page shows the type (RSVPs are free), the description and the perks.
+            kind: typeof product.kind === "string" ? product.kind : undefined,
+            description: typeof product.description === "string" ? product.description : "",
+            entitlements: Array.isArray(product.entitlements)
+              ? product.entitlements.map((perk) => ({
+                  code: String(perk?.code ?? ""),
+                  name: String(perk?.name ?? ""),
+                  kind: perk?.kind ?? "other",
+                  quantity: Number(perk?.quantity ?? 1),
+                  description: typeof perk?.description === "string" ? perk.description : "",
+                }))
+              : [],
           }));
       return {
         id: row.event_id,
@@ -1244,7 +1261,8 @@ export class SupabaseTicketingService implements TicketingService {
     return unavailable("Event creation; create canonical events in Covert OS");
   }
 
-  async updateEvent(event: Event): Promise<TicketingSnapshot> {
+  async updateEvent(input: Event): Promise<TicketingSnapshot> {
+    const event = normalizeSetup(input);
     // Checked here first so problems come back in plain words, then saved straight through the
     // database function (it checks permission, version and every rule again).
     const problems = setupProblems(event);

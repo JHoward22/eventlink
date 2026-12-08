@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { friendlySaveError, fromLocalInput, setupProblems, toLocalInput } from "./ticketSetup";
+import {
+  friendlySaveError,
+  fromLocalInput,
+  normalizeSetup,
+  setupProblems,
+  toLocalInput,
+} from "./ticketSetup";
 import type { Event } from "./types";
 
 const policy = {
@@ -61,5 +67,68 @@ describe("ticket setup helpers", () => {
     );
     expect(friendlySaveError("Policy refund is required")).toMatch(/buyer policy/);
     expect(friendlySaveError("Access denied")).toMatch(/permission/);
+  });
+
+  it("RSVPs are always free, so they never carry a fee", () => {
+    const saved = normalizeSetup(
+      event({ tiers: [{ id: "r", name: "RSVP", price: 40, quantity: 50, sold: 0, kind: "rsvp" }] }),
+    );
+    expect(saved.tiers[0]!.price).toBe(0);
+  });
+
+  it("two tickets whose perks shared a code no longer share one perk", () => {
+    const saved = normalizeSetup(
+      event({
+        tiers: [
+          {
+            id: "a",
+            name: "GA",
+            price: 10,
+            quantity: 5,
+            sold: 0,
+            entitlements: [
+              { code: "perk-1", name: "Early entry", kind: "early_entry", quantity: 1 },
+            ],
+          },
+          {
+            id: "b",
+            name: "VIP",
+            price: 50,
+            quantity: 5,
+            sold: 0,
+            entitlements: [
+              { code: "perk-1", name: "Meet & greet", kind: "meet_greet", quantity: 1 },
+            ],
+          },
+        ],
+      }),
+    );
+    const [a, b] = saved.tiers.map((tier) => tier.entitlements![0]!.code);
+    expect(a).toBe("perk-1");
+    expect(b).not.toBe("perk-1");
+    // The same perk on two tickets keeps one code.
+    const same = normalizeSetup(
+      event({
+        tiers: [
+          {
+            id: "a",
+            name: "GA",
+            price: 10,
+            quantity: 5,
+            sold: 0,
+            entitlements: [{ code: "merch", name: "Merch", kind: "merchandise", quantity: 1 }],
+          },
+          {
+            id: "b",
+            name: "VIP",
+            price: 50,
+            quantity: 5,
+            sold: 0,
+            entitlements: [{ code: "merch", name: "Merch", kind: "merchandise", quantity: 1 }],
+          },
+        ],
+      }),
+    );
+    expect(same.tiers.map((tier) => tier.entitlements![0]!.code)).toEqual(["merch", "merch"]);
   });
 });

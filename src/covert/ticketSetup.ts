@@ -8,6 +8,7 @@ import type { Event, EventPolicy } from "./types";
 /** Suggested ticket names; people can always type their own. */
 export const TIER_NAME_PRESETS = [
   "General Admission",
+  "RSVP",
   "VIP",
   "Early Bird",
   "Floor",
@@ -95,6 +96,29 @@ export const slugify = (value: string) =>
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+
+/**
+ * What actually gets saved: RSVPs are always free (so they never carry a service fee), and every
+ * different perk gets its own code. Perks are stored once per event by code, so two tickets whose
+ * perks shared a code ("perk-1") used to share one perk: renaming one renamed the other.
+ */
+export function normalizeSetup(event: Event): Event {
+  const used = new Map<string, string>();
+  const tiers = event.tiers.map((tier) => ({
+    ...tier,
+    price: tier.kind === "rsvp" ? 0 : tier.price,
+    entitlements: (tier.entitlements || []).map((perk) => {
+      const signature = `${perk.name.trim()}|${perk.kind}|${(perk.description || "").trim()}`;
+      let code =
+        (perk.code || "").trim().toLowerCase() || `perk-${crypto.randomUUID().slice(0, 8)}`;
+      while (used.has(code) && used.get(code) !== signature)
+        code = `perk-${crypto.randomUUID().slice(0, 8)}`;
+      used.set(code, signature);
+      return { ...perk, code };
+    }),
+  }));
+  return { ...event, tiers };
+}
 
 /** Everything that would stop the save, in plain words (empty when it's ready). */
 export function setupProblems(event: Event): string[] {

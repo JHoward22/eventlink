@@ -102,6 +102,8 @@ export const GUIDE_TOPICS: GuideTopic[] = [
           "Open Events and tap the event (or use + › Event setup for the next one, or Set up tickets from the event in Covert OS). New events from Covert OS appear within a few seconds.",
           "The setup opens as a summary. Tap Edit to change it.",
           "Add a ticket for each kind: pick a name from the list (General Admission, VIP, Early Bird…) or type your own, then the price and the number of tickets. Add a description if buyers need details.",
+          "For a free event or guest list, tap Add an RSVP: RSVPs are always free and buyers pay no fees. Set the number of spots.",
+          "To remove a ticket, perk, table or code, tap its bin and save. Tickets that already have sales can't be removed; lower the number of tickets to what's sold instead.",
           "Add perks to a ticket the same way (pick or type), with details if needed. More options has the type, who can buy it, limits and a release window.",
           "Fill in the buyer policies; a preset fills them all in.",
           "Tap Save draft to keep it hidden, or Publish to put it on sale. You'll see a message either way, and the summary shows what's saved.",

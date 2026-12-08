@@ -9,6 +9,7 @@ import {
   type ScanInput,
   type VipInquiryInput,
 } from "../domain/contracts";
+import { normalizeSetup } from "../ticketSetup";
 import {
   SEED_AUTOMATIONS,
   SEED_CAMPAIGNS,
@@ -379,7 +380,7 @@ export class MockTicketingService implements TicketingService {
       const index = draft.events.findIndex((candidate) => candidate.id === event.id);
       if (index < 0) throw new Error("Event not found.");
       // Like the server: new ticket types get real ids, and every save is a new version.
-      const saved = structuredClone(event);
+      const saved = structuredClone(normalizeSetup(event));
       saved.tiers = saved.tiers.map((tier) =>
         tier.id.startsWith("new-") ? { ...tier, id: crypto.randomUUID() } : tier,
       );
