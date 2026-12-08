@@ -83,6 +83,11 @@ const PAYMENTS_SCHEMA_VERSION = 6;
 /** Access levels (platform owner, managers, full or door-only staff) and Team & access. */
 const ACCESS_SCHEMA_VERSION = 7;
 
+/** The access check couldn't be completed (as opposed to answering "no access"). */
+export class AccessCheckError extends Error {
+  readonly accessCheck = true;
+}
+
 const NO_ACCESS: AccessInfo = {
   level: "none",
   finance: false,
@@ -234,8 +239,19 @@ export class SupabaseTicketingService implements TicketingService {
 
   private async queryAccess(): Promise<TicketingSnapshot["access"]> {
     if (this.schemaVersion >= ACCESS_SCHEMA_VERSION) {
-      const mine = await this.rpc("ticketing_my_access", {}, myAccessSchema).catch(() => null);
-      if (!mine) return NO_ACCESS;
+      // The check always answers (level "none" included), so no answer means it failed: a network
+      // blip or a sign-in still settling. Retry, and never report a failure as "no access".
+      let mine = null;
+      for (const wait of [0, 600, 1500]) {
+        if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+        mine = await this.rpc("ticketing_my_access", {}, myAccessSchema).catch(() => null);
+        if (mine) break;
+      }
+      if (!mine) {
+        throw new AccessCheckError(
+          "Couldn't check your Covert Tickets access. Check your connection and try again.",
+        );
+      }
       return {
         level: mine.level,
         finance: mine.finance,
@@ -883,8 +899,14 @@ export class SupabaseTicketingService implements TicketingService {
       this.queryEvents(),
       requireSupabase().auth.getSession(),
     ]);
-    const staffSurface =
-      window.location.pathname.startsWith("/app") || window.location.pathname.startsWith("/scan");
+    // Every staff address (the bare address too, which opens the staff app); only the fan pages
+    // (an event's store page, My tickets, passes) skip staff data.
+    const path = window.location.pathname;
+    const staffSurface = !(
+      path.startsWith("/events/") ||
+      path === "/tickets" ||
+      path.startsWith("/passes")
+    );
     const commerceSurface =
       Boolean(sessionData.session) && !window.location.pathname.startsWith("/scan");
     const [commerce, scannerDevices, scannerAssignments, operationalStatus, cancellationRequests,

@@ -1,6 +1,6 @@
 // @ts-nocheck -- ported prototype code; strict types pending
 import { useState, type FormEvent } from "react";
-import { LockKeyhole, ScanLine, Store } from "lucide-react";
+import { LockKeyhole } from "lucide-react";
 import { requireSupabase } from "../integrations/supabase/client";
 
 export function StaffSignIn({ errorMessage }: { errorMessage?: string | null }) {
@@ -72,22 +72,6 @@ export function StaffSignIn({ errorMessage }: { errorMessage?: string | null }) 
             {submitting ? "Signing in…" : "Sign in"}
           </button>
         </form>
-        <div className="grid grid-cols-2 gap-2">
-          <a
-            href="/tickets?preview=staff"
-            className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-[12px] font-semibold text-foreground hover:bg-accent"
-          >
-            <Store size={15} className="text-primary" />
-            View Fan Store
-          </a>
-          <a
-            href="/scan?preview=staff"
-            className="flex min-h-11 items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-[12px] font-semibold text-foreground hover:bg-accent"
-          >
-            <ScanLine size={15} className="text-primary" />
-            Door Scanner
-          </a>
-        </div>
       </div>
     </main>
   );

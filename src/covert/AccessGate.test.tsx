@@ -1,0 +1,132 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+// A signed-in staff member whose data the test releases when it wants.
+const auth = vi.hoisted(() => ({
+  session: { user: { id: "user-1", email: "staff@example.com" } } as unknown,
+  listeners: [] as Array<(event: string, session: unknown) => void>,
+}));
+const loads = vi.hoisted(() => ({
+  pending: [] as Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void }>,
+}));
+
+vi.mock("./integrations/supabase/client", () => {
+  const client = {
+    auth: {
+      getSession: () => Promise.resolve({ data: { session: auth.session } }),
+      onAuthStateChange: (listener: (event: string, session: unknown) => void) => {
+        auth.listeners.push(listener);
+        return { data: { subscription: { unsubscribe: () => undefined } } };
+      },
+      signOut: () => Promise.resolve({ error: null }),
+    },
+  };
+  return { hasSupabaseConfig: true, supabase: client, requireSupabase: () => client };
+});
+
+vi.mock("./services", () => {
+  const service = {
+    mode: "supabase",
+    bootstrap: () =>
+      new Promise((resolve, reject) => {
+        loads.pending.push({ resolve, reject });
+      }),
+    subscribeEventSignals: () => () => undefined,
+  };
+  return { getTicketingService: () => service };
+});
+
+import App from "./App";
+
+const snapshot = (level: string) => ({
+  events: [],
+  access: {
+    level,
+    finance: level !== "door" && level !== "none",
+    platformAdmin: false,
+    canManageTeam: level === "manager",
+    doorOnly: level === "door",
+  },
+});
+
+describe("staff access gate", { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    loads.pending.length = 0;
+    auth.listeners.length = 0;
+    window.history.replaceState(null, "", "/");
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it("never says 'no access' while the person's own access is still loading", async () => {
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(1));
+    expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
+    expect(screen.getByText("Loading Covert Tickets")).toBeInTheDocument();
+    await act(async () => loads.pending[0]!.resolve(snapshot("manager")));
+    await waitFor(() =>
+      expect(screen.queryByText("Loading Covert Tickets")).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
+  });
+
+  it("signing in from the sign-in screen goes to loading, not 'no access'", async () => {
+    const signedIn = auth.session;
+    auth.session = null;
+    try {
+      render(<App />);
+      expect(await screen.findByText("Staff sign in")).toBeInTheDocument();
+      await act(async () => auth.listeners.forEach((listener) => listener("SIGNED_IN", signedIn)));
+      await waitFor(() => expect(loads.pending.length).toBeGreaterThan(0));
+      expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
+      expect(screen.getByText("Loading Covert Tickets")).toBeInTheDocument();
+    } finally {
+      auth.session = signedIn;
+    }
+  });
+
+  it("still tells people who really have no access", async () => {
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(1));
+    await act(async () => loads.pending[0]!.resolve(snapshot("none")));
+    expect(await screen.findByText("You don't have access yet")).toBeInTheDocument();
+  });
+
+  it("a failed access check offers a retry instead of 'no access'", async () => {
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(1));
+    const failure = Object.assign(new Error("Couldn't check your Covert Tickets access."), {
+      accessCheck: true,
+    });
+    await act(async () => loads.pending[0]!.reject(failure));
+    expect(await screen.findByText("Couldn't check your access")).toBeInTheDocument();
+    expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
+    await act(async () => screen.getByRole("button", { name: "Try again" }).click());
+    await waitFor(() => expect(loads.pending.length).toBe(2));
+  });
+
+  it("a sign-in token refresh doesn't reload everything", async () => {
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(1));
+    await act(async () => loads.pending[0]!.resolve(snapshot("full")));
+    await act(async () =>
+      auth.listeners.forEach((listener) =>
+        listener("TOKEN_REFRESHED", { user: { id: "user-1", email: "staff@example.com" } }),
+      ),
+    );
+    expect(loads.pending.length).toBe(1);
+  });
+
+  it("checks access on every staff address, the bare address included", () => {
+    const service = readFileSync(
+      join(process.cwd(), "src/covert/services/SupabaseTicketingService.ts"),
+      "utf8",
+    );
+    expect(service).not.toContain(
+      'pathname.startsWith("/app") || window.location.pathname.startsWith("/scan")',
+    );
+    expect(service).toContain('path.startsWith("/events/")');
+    expect(service).toContain("throw new AccessCheckError(");
+  });
+});

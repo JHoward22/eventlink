@@ -299,6 +299,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         points: [
           "Can't sign in: use the same email and password as Covert OS. Ask an Owner/Admin to reset you if you've forgotten it.",
           "A screen says you don't have access: ask a manager to check your level in Team & access.",
+          "It says it couldn't check your access: that's the connection, not your access. Tap Try again once you're back online.",
           "Scanning says the offline list expired: reconnect and reopen the scanner for the show to refresh it.",
           "Card payments are off: an Owner/Admin needs to finish connecting Stripe in Finances.",
         ],

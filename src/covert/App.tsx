@@ -115,6 +115,12 @@ export default function App() {
   const [isHydrated, setIsHydrated] = useState(false);
   const [authReady, setAuthReady] = useState(service.mode === "mock");
   const [authUser, setAuthUser] = useState<User | null>(null);
+  /** Whose data (and access) has finished loading: decisions about access wait for this. */
+  const [loadedFor, setLoadedFor] = useState<string | null>(null);
+  /** The access check itself failed (not the same as having no access). */
+  const [accessCheckFailed, setAccessCheckFailed] = useState(false);
+  const [reloadKey, setReloadKey] = useState(0);
+  const authUserId = authUser?.id ?? null;
   const [loadError, setLoadError] = useState<string | null>(null);
   const requiresStaffAuth = service.mode === "supabase" && role !== "customer";
 
@@ -201,17 +207,30 @@ export default function App() {
       return;
     }
     setLoadError(null);
+    setAccessCheckFailed(false);
+    let current = true;
+    const owner = authUserId ?? "signed-out";
     service
       .bootstrap()
       .then((data) => {
+        if (!current) return;
         applyBootstrap(data);
+        setLoadedFor(owner);
         setIsHydrated(true);
       })
       .catch((error) => {
+        if (!current) return;
         setLoadError(error instanceof Error ? error.message : "Unable to load ticketing data.");
+        setAccessCheckFailed(Boolean(error && (error as { accessCheck?: boolean }).accessCheck));
+        setLoadedFor(owner);
         setIsHydrated(true);
       });
-  }, [service, requiresStaffAuth, authReady, authUser]);
+    return () => {
+      current = false;
+    };
+    // Reload for a different person (or Try again), not every time the sign-in token refreshes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [service, requiresStaffAuth, authReady, authUserId, reloadKey]);
 
   // Stable key — only changes when the actual set of event IDs changes, preventing
   // the subscription from tearing down and re-registering on every applyBootstrap call.
@@ -527,11 +546,48 @@ export default function App() {
     return <StaffSignIn errorMessage={loadError} />;
   }
 
-  // Signed in, but a manager hasn't given this person any ticketing access yet.
+  // Signed in, but this person's own access hasn't loaded yet (they just signed in, or the app
+  // loaded while signed out): keep loading rather than judging access from someone else's data.
+  const accessPending =
+    requiresStaffAuth && authReady && Boolean(authUser) && loadedFor !== authUserId;
+
+  // The access check couldn't be completed: say so and offer a retry, never "no access".
+  if (requiresStaffAuth && authUser && !accessPending && accessCheckFailed) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background px-6 text-foreground">
+        <div className="max-w-[360px] text-center">
+          <p className="text-[17px] font-bold">Couldn't check your access</p>
+          <p className="mt-2 text-[13px] leading-relaxed text-[#8C92A0]">
+            {loadError || "Check your connection and try again."}
+          </p>
+          <div className="mt-5 flex justify-center gap-2">
+            <button
+              type="button"
+              onClick={() => setReloadKey((key) => key + 1)}
+              className="min-h-11 rounded-xl bg-[#F5A524] px-5 text-[13px] font-bold text-black"
+            >
+              Try again
+            </button>
+            <button
+              type="button"
+              onClick={() => void requireSupabase().auth.signOut()}
+              className="min-h-11 rounded-xl border border-white/[0.12] px-5 text-[13px] font-semibold"
+            >
+              Sign out
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Signed in, their own access has loaded, and a manager hasn't given them any ticketing access.
   if (
     service.mode === "supabase" &&
     isHydrated &&
     authUser &&
+    !accessPending &&
+    loadedFor === authUserId &&
     role !== "customer" &&
     !loadError &&
     access.level === "none"
@@ -556,7 +612,7 @@ export default function App() {
     );
   }
 
-  if (!isHydrated || (requiresStaffAuth && !authReady)) {
+  if (!isHydrated || (requiresStaffAuth && !authReady) || accessPending) {
     return (
       <div className="min-h-dvh bg-background text-foreground flex items-center justify-center">
         <div className="text-center">
