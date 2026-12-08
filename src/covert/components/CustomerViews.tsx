@@ -620,8 +620,12 @@ export function CustomerLayout({
           )}
         </AnimatePresence>
 
-        {/* Posh tab bar filter + Tablet/Desktop Inline Search */}
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+        {/* Upcoming / Past (+ search on tablets and computers). Pins to the top while scrolling; the
+            lock keeps the header from sliding back over it. */}
+        <div
+          data-mobile-header-lock
+          className="sticky top-0 z-10 -mx-3 flex flex-col gap-4 bg-black px-3 pt-1 sm:-mx-5 sm:px-5 md:flex-row md:items-center md:justify-between md:pb-2 lg:-mx-6 lg:px-6"
+        >
           <div className="posh-tab-bar shrink-0 -mx-0.5 px-0.5">
             {[
               { id: "upcoming", label: "Upcoming" },
