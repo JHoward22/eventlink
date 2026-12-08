@@ -50,6 +50,7 @@ import type {
   EventLinkInput,
   NewTeamMemberInput,
   PublicEventDetails,
+  SavedCardsStatus,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -1578,6 +1579,24 @@ export class MockTicketingService implements TicketingService {
       organizerName: "Covert Demo",
       contactEmail: this.demoContactEmail,
     };
+  }
+
+  private demoCards: SavedCardsStatus["methods"] = [
+    { id: "pm_demo_visa", brand: "visa", last4: "4242", expMonth: 8, expYear: 2028, wallet: null, expired: false },
+    { id: "pm_demo_apple", brand: "mastercard", last4: "4444", expMonth: 2, expYear: 2029, wallet: "apple_pay", expired: false },
+  ];
+
+  async listSavedCards(): Promise<SavedCardsStatus> {
+    return { available: true, methods: structuredClone(this.demoCards) };
+  }
+
+  async addSavedCard(_returnUrl: string): Promise<{ redirectUrl: string }> {
+    throw new Error("Adding a card opens Stripe's secure page; it isn't available in demo mode.");
+  }
+
+  async removeSavedCard(paymentMethodId: string): Promise<SavedCardsStatus> {
+    this.demoCards = this.demoCards.filter((card) => card.id !== paymentMethodId);
+    return this.listSavedCards();
   }
 
   async getPublicContactEmail() {

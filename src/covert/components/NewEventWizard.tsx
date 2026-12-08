@@ -629,7 +629,7 @@ function CrewStep({
                   key={contact.id}
                   type="button"
                   onClick={() => addContact(contact, isNotFourthRope)}
-                  className="flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-full border border-white/10 px-3 text-[13px] font-semibold text-white active:bg-white/[0.06]"
+                  className="flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] co-press border border-white/10 px-3 text-[13px] font-semibold text-white active:bg-white/[0.06]"
                 >
                   <Plus size={14} />
                   {contact.name}

@@ -47,3 +47,6 @@ verify_jwt = false
 
 [functions.ticketing-team]
 verify_jwt = true
+
+[functions.ticketing-fan-payments]
+verify_jwt = true

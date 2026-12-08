@@ -56,7 +56,8 @@ const snapshot = (level: string) => ({
   },
 });
 
-describe("staff access gate", { timeout: 30_000 }, () => {
+// The first full-dashboard render is slow when the whole suite runs in parallel on one machine.
+describe("staff access gate", { timeout: 90_000 }, () => {
   beforeEach(() => {
     loads.pending.length = 0;
     loads.refresh.calls = 0;

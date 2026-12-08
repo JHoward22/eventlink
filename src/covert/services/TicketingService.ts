@@ -33,6 +33,7 @@ import type {
   EventLinkInput,
   NewTeamMemberInput,
   PublicEventDetails,
+  SavedCardsStatus,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -203,6 +204,11 @@ export interface TicketingService {
   /** Managers: the public contact email fans see on event pages. */
   getPublicContactEmail(): Promise<string | null>;
   setPublicContactEmail(email: string): Promise<string | null>;
+  /** Signed-in fans: their saved cards. */
+  listSavedCards(): Promise<SavedCardsStatus>;
+  /** Signed-in fans: Stripe's page for adding a card; returns where to send them. */
+  addSavedCard(returnUrl: string): Promise<{ redirectUrl: string }>;
+  removeSavedCard(paymentMethodId: string): Promise<SavedCardsStatus>;
   /** Settings › Integrations (managers): the team's own email/SMS accounts, Stripe and delivery health. */
   getIntegrations(): Promise<IntegrationsStatus>;
   /** Checks the credentials with the provider, then saves them. */

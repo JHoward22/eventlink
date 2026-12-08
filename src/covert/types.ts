@@ -514,6 +514,23 @@ export type PublicEventDetails = {
   contactEmail: string | null;
 };
 
+/** A card a signed-in fan saved (Stripe keeps the number). */
+export type SavedCard = {
+  id: string;
+  brand: string;
+  last4: string;
+  expMonth: number;
+  expYear: number;
+  wallet: string | null;
+  expired: boolean;
+};
+
+export type SavedCardsStatus = {
+  /** False until card payments are set up on the platform. */
+  available: boolean;
+  methods: SavedCard[];
+};
+
 export type NewTeamMemberInput = {
   displayName: string;
   email: string;

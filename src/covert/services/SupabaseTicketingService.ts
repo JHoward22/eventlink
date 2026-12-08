@@ -41,6 +41,7 @@ import type {
   EventLinkInput,
   NewTeamMemberInput,
   PublicEventDetails,
+  SavedCardsStatus,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -207,6 +208,22 @@ const publicEventDetailsSchema = z
   })
   .nullable();
 const publicContactSchema = z.object({ email: z.string().nullable().catch(null) });
+const savedCardsSchema = z.object({
+  available: z.boolean(),
+  methods: z
+    .array(
+      z.object({
+        id: z.string(),
+        brand: z.string(),
+        last4: z.string(),
+        expMonth: z.number(),
+        expYear: z.number(),
+        wallet: z.string().nullable(),
+        expired: z.boolean(),
+      }),
+    )
+    .catch([]),
+});
 
 const teamSchema = z.array(
   z.object({
@@ -2665,6 +2682,16 @@ export class SupabaseTicketingService implements TicketingService {
   async setPublicContactEmail(email: string): Promise<string | null> {
     this.requireSchema(EVENT_DETAILS_SCHEMA_VERSION, "Fan contact email");
     return (await this.rpc("ticketing_set_public_contact", { p_email: email }, publicContactSchema)).email;
+  }
+  async listSavedCards(): Promise<SavedCardsStatus> {
+    return this.invoke("ticketing-fan-payments", { action: "list" }, savedCardsSchema);
+  }
+  async addSavedCard(returnUrl: string): Promise<{ redirectUrl: string }> {
+    return this.invoke("ticketing-fan-payments", { action: "add", returnUrl }, z.object({ redirectUrl: z.string().url() }));
+  }
+  async removeSavedCard(paymentMethodId: string): Promise<SavedCardsStatus> {
+    await this.invoke("ticketing-fan-payments", { action: "remove", paymentMethodId }, z.unknown());
+    return this.listSavedCards();
   }
   async setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]> {
     this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");

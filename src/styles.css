@@ -250,30 +250,253 @@
     box-shadow: 0 4px 32px rgba(0, 0, 0, 0.32);
   }
 
+  /* Buttons: rounded rectangles (not pills), a soft press and a quick hover; motion is CSS only so
+     it never re-renders React and respects reduced-motion. Sizes: .co-button-sm / default / .co-button-lg. */
   .co-button-primary,
   .co-button-gold,
-  .co-button-secondary {
-    @apply min-h-[48px] px-5 font-bold transition-all duration-200 active:scale-[0.97] disabled:opacity-40 disabled:active:scale-100 flex items-center justify-center gap-2 whitespace-nowrap;
-    border-radius: 9999px;
-    font-size: 0.9375rem;
-    letter-spacing: -0.01em;
+  .co-button-secondary,
+  .co-button-outline,
+  .co-button-ghost,
+  .co-button-danger {
+    @apply relative inline-flex select-none items-center justify-center gap-2 whitespace-nowrap font-semibold;
+    min-height: 44px;
+    padding: 0 1.125rem;
+    border-radius: 0.75rem;
+    border: 1px solid transparent;
+    font-size: 0.875rem;
+    letter-spacing: -0.006em;
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      background-color 160ms ease,
+      border-color 160ms ease,
+      box-shadow 200ms ease,
+      color 160ms ease,
+      opacity 160ms ease,
+      filter 160ms ease;
   }
 
-  .co-button-primary {
-    background: var(--co-gold);
-    color: #120d02;
+  .co-button-primary:active:not(:disabled),
+  .co-button-gold:active:not(:disabled),
+  .co-button-secondary:active:not(:disabled),
+  .co-button-outline:active:not(:disabled),
+  .co-button-ghost:active:not(:disabled),
+  .co-button-danger:active:not(:disabled) {
+    transform: scale(0.975);
   }
 
+  .co-button-primary:focus-visible,
+  .co-button-gold:focus-visible,
+  .co-button-secondary:focus-visible,
+  .co-button-outline:focus-visible,
+  .co-button-ghost:focus-visible,
+  .co-button-danger:focus-visible,
+  .co-press:focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 2px #0a0a0a,
+      0 0 0 4px rgba(245, 158, 11, 0.55);
+  }
+
+  .co-button-primary:disabled,
+  .co-button-gold:disabled,
+  .co-button-secondary:disabled,
+  .co-button-outline:disabled,
+  .co-button-ghost:disabled,
+  .co-button-danger:disabled {
+    cursor: not-allowed;
+    opacity: 0.4;
+  }
+
+  .co-button-primary,
   .co-button-gold {
-    background: var(--co-gold);
-    color: #0a0907;
-    box-shadow: 0 4px 20px rgba(245, 158, 11, 0.32);
+    color: #140e02;
+    background: linear-gradient(180deg, #f8b23a 0%, var(--co-gold) 100%);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.28),
+      0 1px 2px rgba(0, 0, 0, 0.35),
+      0 6px 18px -8px rgba(245, 158, 11, 0.55);
   }
 
   .co-button-secondary {
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.1);
     color: var(--co-ivory);
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+
+  .co-button-outline {
+    color: var(--co-ivory);
+    background: transparent;
+    border-color: rgba(255, 255, 255, 0.14);
+  }
+
+  .co-button-ghost {
+    color: rgba(255, 255, 255, 0.6);
+    background: transparent;
+  }
+
+  .co-button-danger {
+    color: #fca5a5;
+    background: rgba(248, 113, 113, 0.12);
+    border-color: rgba(248, 113, 113, 0.22);
+  }
+
+  @media (hover: hover) {
+    .co-button-primary:hover:not(:disabled),
+    .co-button-gold:hover:not(:disabled) {
+      filter: brightness(1.06);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.3),
+        0 1px 2px rgba(0, 0, 0, 0.35),
+        0 10px 24px -10px rgba(245, 158, 11, 0.7);
+    }
+
+    .co-button-secondary:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.14);
+    }
+
+    .co-button-outline:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.05);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+
+    .co-button-ghost:hover:not(:disabled) {
+      color: var(--co-ivory);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .co-button-danger:hover:not(:disabled) {
+      background: rgba(248, 113, 113, 0.18);
+    }
+  }
+
+  .co-button-sm {
+    min-height: 36px;
+    padding: 0 0.875rem;
+    border-radius: 0.625rem;
+    font-size: 0.8125rem;
+  }
+
+  .co-button-lg {
+    min-height: 50px;
+    padding: 0 1.375rem;
+    font-size: 0.9375rem;
+  }
+
+  /* The same press for one-off buttons styled inline. */
+  .co-press {
+    -webkit-tap-highlight-color: transparent;
+    transition:
+      transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      background-color 160ms ease,
+      border-color 160ms ease,
+      filter 160ms ease,
+      opacity 160ms ease;
+  }
+
+  .co-press:active:not(:disabled) {
+    transform: scale(0.975);
+  }
+
+  @media (hover: hover) {
+    .co-press:hover:not(:disabled) {
+      filter: brightness(1.08);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .co-button-primary,
+    .co-button-gold,
+    .co-button-secondary,
+    .co-button-outline,
+    .co-button-ghost,
+    .co-button-danger,
+    .co-press {
+      transition: none;
+    }
+
+    .co-button-primary:active:not(:disabled),
+    .co-button-gold:active:not(:disabled),
+    .co-button-secondary:active:not(:disabled),
+    .co-button-outline:active:not(:disabled),
+    .co-button-ghost:active:not(:disabled),
+    .co-button-danger:active:not(:disabled),
+    .co-press:active:not(:disabled) {
+      transform: none;
+    }
+  }
+
+  /* A plain text action ("Add promo code", "Continue as guest"). */
+  .co-text-button {
+    @apply rounded-md text-[12.5px] font-semibold transition-colors duration-150;
+    color: var(--co-gold);
+  }
+
+  .co-text-button:hover {
+    color: #fbbf24;
+  }
+
+  .co-text-button:focus-visible {
+    outline: 2px solid rgba(245, 158, 11, 0.6);
+    outline-offset: 2px;
+  }
+
+  /* Small uppercase label above a form section. */
+  .co-section-label {
+    @apply text-[11.5px] font-semibold uppercase;
+    letter-spacing: 0.08em;
+    color: rgba(255, 255, 255, 0.45);
+  }
+
+  /* Grouped form fields: one rounded box, a hairline between rows, label above the value. */
+  .co-field-group {
+    overflow: hidden;
+    border-radius: 0.875rem;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.03);
+  }
+
+  .co-field {
+    @apply block px-4 py-2.5 transition-colors duration-150;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  }
+
+  .co-field:last-child {
+    border-bottom: 0;
+  }
+
+  .co-field:focus-within {
+    background: rgba(255, 255, 255, 0.035);
+  }
+
+  .co-field > span {
+    @apply block text-[11px] font-medium;
+    color: rgba(255, 255, 255, 0.45);
+  }
+
+  .co-field > input,
+  .co-field > select {
+    @apply mt-0.5 w-full bg-transparent outline-none placeholder:text-white/25;
+    min-height: 1.75rem;
+    color: var(--co-ivory);
+    font-size: 1rem;
+  }
+
+  .co-field > select option {
+    background: #111;
+  }
+
+  /* Checkbox row: a real checkbox, gold when on. */
+  .co-check {
+    @apply flex cursor-pointer items-start gap-3 py-2 text-[13px] leading-snug;
+    color: rgba(255, 255, 255, 0.6);
+  }
+
+  .co-check > input {
+    @apply mt-[1px] size-[18px] shrink-0 cursor-pointer rounded-[5px];
+    accent-color: var(--co-gold);
   }
 
   .co-input {

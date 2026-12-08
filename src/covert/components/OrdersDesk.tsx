@@ -310,11 +310,11 @@ export function OrdersDesk({
                 </div>
                 <div className="flex gap-2">
                   <button type="button" disabled={busy === request.id} onClick={() => void resolveRequest(request, false)}
-                    className="min-h-9 rounded-full border border-white/10 px-3.5 text-[12px] font-semibold text-white/70 disabled:opacity-50">
+                    className="min-h-9 rounded-[10px] co-press border border-white/10 px-3.5 text-[12px] font-semibold text-white/70 disabled:opacity-50">
                     Decline
                   </button>
                   <button type="button" disabled={busy === request.id} onClick={() => void resolveRequest(request, true)}
-                    className="min-h-9 rounded-full bg-[#F5A524] px-3.5 text-[12px] font-bold text-black disabled:opacity-50">
+                    className="min-h-9 rounded-[10px] co-press bg-[#F5A524] px-3.5 text-[12px] font-bold text-black disabled:opacity-50">
                     Approve
                   </button>
                 </div>
@@ -469,7 +469,7 @@ function BulkButton({ children, icon, onClick, disabled, danger }: {
 }) {
   return (
     <button type="button" disabled={disabled} onClick={onClick}
-      className={`flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3.5 text-[12px] font-semibold disabled:opacity-50 ${
+      className={`flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] co-press border px-3.5 text-[12px] font-semibold disabled:opacity-50 ${
         danger ? "border-red-400/30 text-red-300" : "border-white/10 text-white/85"
       }`}>
       {icon} {children}
@@ -636,7 +636,7 @@ function OrderDetail({
           </BulkButton>
         )}
         {order.customerEmail && (
-          <a href={`mailto:${order.customerEmail}`} className="flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 px-3.5 text-[12px] font-semibold text-white/85">
+          <a href={`mailto:${order.customerEmail}`} className="flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] co-press border border-white/10 px-3.5 text-[12px] font-semibold text-white/85">
             <Mail size={13} /> Email
           </a>
         )}

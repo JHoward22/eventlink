@@ -22,16 +22,19 @@ export function Button({
   onClick,
   className = "",
   variant = "primary",
+  size = "md",
   disabled = false,
   type = "button",
+  ...rest
 }: {
   children: React.ReactNode;
   onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   className?: string;
-  variant?: "primary" | "secondary" | "gold" | "outline" | "ghost";
+  variant?: "primary" | "secondary" | "gold" | "outline" | "ghost" | "danger";
+  size?: "sm" | "md" | "lg";
   disabled?: boolean;
   type?: "button" | "submit";
-}) {
+} & Pick<React.ButtonHTMLAttributes<HTMLButtonElement>, "aria-label" | "title" | "form">) {
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     if (disabled) return;
     onClick?.(e);
@@ -41,19 +44,20 @@ export function Button({
     primary: "co-button-primary",
     secondary: "co-button-secondary",
     gold: "co-button-gold",
-    outline:
-      "border border-white/10 text-foreground font-semibold min-h-[48px] px-5 rounded-full hover:bg-white/[0.07] active:scale-[0.97] transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40",
-    ghost:
-      "text-white/50 hover:text-foreground hover:bg-white/[0.06] font-semibold min-h-[48px] px-5 rounded-full active:scale-[0.97] transition-all flex items-center justify-center gap-2 whitespace-nowrap disabled:opacity-40",
+    outline: "co-button-outline",
+    ghost: "co-button-ghost",
+    danger: "co-button-danger",
   };
+  const sizes = { sm: "co-button-sm", md: "", lg: "co-button-lg" };
 
   return (
     <button
+      {...rest}
       type={type}
       disabled={disabled}
       onClick={handleClick}
       data-haptic={variant === "primary" || variant === "gold" ? "medium" : "light"}
-      className={`${variants[variant]} ${className}`}
+      className={`${variants[variant]} ${sizes[size]} ${className}`.trim()}
     >
       {children}
     </button>

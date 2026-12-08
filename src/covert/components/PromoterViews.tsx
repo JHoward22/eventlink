@@ -501,7 +501,7 @@ export function PromoterLayout({
             setEditingEvent(null);
             setSubPage("create-event");
           }}
-          className="w-full py-2.5 rounded-full bg-[#F5A524] text-black flex flex-col items-center justify-center gap-1"
+          className="w-full py-2.5 rounded-xl co-press bg-[#F5A524] text-black flex flex-col items-center justify-center gap-1"
         >
           <Plus size={18} />
           <span className="text-[10px] font-bold leading-none">New</span>
@@ -881,7 +881,7 @@ export function PromoterLayout({
                     type="button"
                     aria-label="New Event"
                     onClick={openNewEvent}
-                    className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-full bg-[#F5A524] px-4 text-[13px] font-bold text-black"
+                    className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black"
                   >
                     <Plus size={16} />
                     <span className="hidden md:inline">New</span>
@@ -2926,7 +2926,7 @@ function EventManagementView({
                       setPublishBusy(false);
                     }
                   }}
-                  className={`min-h-[38px] px-5 rounded-full text-[13px] font-bold transition-colors disabled:opacity-60 ${event.status === "Live" ? "bg-white/[0.08] border border-white/10 text-white" : "bg-[#F5A524] text-black"}`}
+                  className={`min-h-[38px] px-5 rounded-xl co-press text-[13px] font-bold transition-colors disabled:opacity-60 ${event.status === "Live" ? "bg-white/[0.08] border border-white/10 text-white" : "bg-[#F5A524] text-black"}`}
                 >
                   {publishBusy ? "Saving…" : event.status === "Live" ? "Unpublish" : "Publish"}
                 </button>
@@ -2982,8 +2982,8 @@ function EventManagementView({
                   <p className="text-[13px] font-semibold text-white">Cancel "{event.name}"?</p>
                   <p className="text-[12px] text-white/50">This marks the event as ended. Issued tickets are unaffected.</p>
                   <div className="flex gap-2">
-                    <button type="button" onClick={() => setShowCancelConfirm(false)} className="flex-1 min-h-[40px] rounded-full bg-white/[0.07] text-[13px] font-semibold text-white">Keep</button>
-                    <button type="button" onClick={() => { onUpdateEvent({ ...event, status: "Ended" }); showToast("Event cancelled."); setShowCancelConfirm(false); }} className="flex-1 min-h-[40px] rounded-full bg-[#F87171]/20 text-[13px] font-semibold text-[#F87171]">Cancel Event</button>
+                    <button type="button" onClick={() => setShowCancelConfirm(false)} className="flex-1 min-h-[40px] rounded-xl co-press bg-white/[0.07] text-[13px] font-semibold text-white">Keep</button>
+                    <button type="button" onClick={() => { onUpdateEvent({ ...event, status: "Ended" }); showToast("Event cancelled."); setShowCancelConfirm(false); }} className="flex-1 min-h-[40px] rounded-xl co-press bg-[#F87171]/20 text-[13px] font-semibold text-[#F87171]">Cancel Event</button>
                   </div>
                 </Card>
               )}

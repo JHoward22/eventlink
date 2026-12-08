@@ -152,7 +152,7 @@ export function TeamAccessView({
         <div className="flex flex-wrap items-center gap-2">
           {isOwner && !adding && (
             <button type="button" onClick={() => setAdding(true)}
-              className="flex min-h-10 items-center gap-1.5 rounded-full bg-[#F5A524] px-4 text-[13px] font-bold text-black">
+              className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black">
               <UserPlus size={15} /> Add team member
             </button>
           )}
@@ -416,10 +416,10 @@ function AddMemberForm({ events, onCancel, onAdded }: {
         <pre className="whitespace-pre-wrap rounded-xl bg-black/40 p-3 font-mono text-[12px] text-white/85">{details}</pre>
         <div className="flex gap-2">
           <button type="button" onClick={() => { void navigator.clipboard?.writeText(details); setCopied(true); }}
-            className="flex min-h-10 items-center gap-1.5 rounded-full bg-[#F5A524] px-4 text-[13px] font-bold text-black">
+            className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black">
             <Copy size={14} /> {copied ? "Copied" : "Copy sign-in details"}
           </button>
-          <button type="button" onClick={onCancel} className="min-h-10 rounded-full border border-white/10 px-4 text-[13px] font-semibold text-white/80">
+          <button type="button" onClick={onCancel} className="min-h-10 rounded-[10px] co-press border border-white/10 px-4 text-[13px] font-semibold text-white/80">
             Done
           </button>
         </div>
@@ -479,7 +479,7 @@ function AddMemberForm({ events, onCancel, onAdded }: {
       )}
       {error && <p className="rounded-xl bg-red-500/10 p-3 text-[12px] text-red-300" role="alert">{error}</p>}
       <button type="button" disabled={!ready || busy} onClick={() => void submit()}
-        className="flex min-h-10 items-center gap-1.5 rounded-full bg-[#F5A524] px-4 text-[13px] font-bold text-black disabled:opacity-40">
+        className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black disabled:opacity-40">
         <UserPlus size={15} /> {busy ? "Adding…" : "Add to team"}
       </button>
     </div>

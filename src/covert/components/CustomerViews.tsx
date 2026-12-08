@@ -4,22 +4,26 @@ import QRCode from "qrcode";
 import {
   ArrowLeft,
   ArrowUpRight,
+  ChevronRight,
   CheckCircle2,
   CreditCard,
   Filter,
   House,
   LogIn,
+  Lock,
   LogOut,
   Mail,
   MapPin,
+  Plus,
   Search,
   Share2,
   Smartphone,
   Ticket,
+  Trash2,
   User,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { Event, PublicEventDetails, TicketRecord, TicketTier } from "../types";
+import { Event, PublicEventDetails, SavedCardsStatus, TicketRecord, TicketTier } from "../types";
 import { resolveEventImage } from "../eventAssets";
 import {
   Button,
@@ -163,6 +167,15 @@ export function CustomerLayout({
   const [paidReturn, setPaidReturn] = useState<null | "waiting" | "slow">(null);
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
+    const cards = params.get("cards");
+    if (cards) {
+      params.delete("cards");
+      const rest = params.toString();
+      window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
+      setFanNav("profile");
+      showToast(cards === "saved" ? "Card saved to your profile." : "No card was added.");
+      return;
+    }
     const outcome = params.get("checkout");
     if (!outcome) return;
     const sessionId = params.get("session_id") || "";
@@ -759,7 +772,7 @@ export function CustomerLayout({
                   key={cat}
                   type="button"
                   onClick={() => setCategoryFilter(cat)}
-                  className={`min-h-[44px] rounded-full px-3 text-[13px] font-semibold border transition-colors ${
+                  className={`min-h-[44px] rounded-xl co-press px-3 text-[13px] font-semibold border transition-colors ${
                     categoryFilter === cat
                       ? "border-[#F5A524]/40 bg-[#F5A524]/10 text-[#F5A524]"
                       : "border-white/[0.08] bg-white/[0.04] text-white/50"
@@ -795,16 +808,20 @@ function FanProfileView({
   const [name, setName] = useState(userProfile?.name || "");
   const [email, setEmail] = useState(userProfile?.email || "");
   const [phone, setPhone] = useState(userProfile?.phone || "");
+  const [savedDetails, setSavedDetails] = useState({ name: userProfile?.name || "", phone: userProfile?.phone || "" });
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Demo mode has no sign-in: the profile shows as signed in with demo cards.
+  const demo = !hasSupabaseConfig;
+  const signedIn = demo || Boolean(signedInEmail);
 
   useEffect(() => {
     if (!hasSupabaseConfig) return;
     const client = requireSupabase();
     void client.auth.getSession().then(({ data }) => {
       const user = data.session?.user;
-      if (!user) return;
+      if (!user || user.is_anonymous) return;
       const metadata = user.user_metadata || {};
       const nextProfile = {
         name: String(metadata["name"] || metadata["full_name"] || userProfile?.name || ""),
@@ -815,8 +832,10 @@ function FanProfileView({
       setName(nextProfile.name);
       setEmail(nextProfile.email);
       setPhone(nextProfile.phone);
+      setSavedDetails({ name: nextProfile.name, phone: nextProfile.phone });
       setUserProfile(nextProfile);
     });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const authenticate = async () => {
@@ -833,14 +852,22 @@ function FanProfileView({
               options: { data: { name: name.trim(), phone: phone.trim() } },
             });
       if (response.error) throw response.error;
-      const profile = { name: name.trim(), email: email.trim(), phone: phone.trim() };
+      const metadata = response.data.user?.user_metadata || {};
+      const profile = {
+        name: String(metadata["name"] || name).trim(),
+        email: email.trim(),
+        phone: String(metadata["phone"] || phone).trim(),
+      };
+      setName(profile.name);
+      setPhone(profile.phone);
+      setSavedDetails({ name: profile.name, phone: profile.phone });
       setUserProfile(profile);
       setSignedInEmail(response.data.session?.user.email || null);
       setPassword("");
       showToast(
         response.data.session
-          ? "Fan profile is ready."
-          : "Check your email to finish creating your optional profile.",
+          ? "You're signed in."
+          : "Check your email to finish creating your profile.",
       );
     } catch (authError) {
       setError(authError instanceof Error ? authError.message : "Unable to continue.");
@@ -854,11 +881,14 @@ function FanProfileView({
     setError(null);
     try {
       const profile = { name: name.trim(), email: email.trim(), phone: phone.trim() };
-      const response = await requireSupabase().auth.updateUser({
-        data: { name: profile.name, phone: profile.phone },
-      });
-      if (response.error) throw response.error;
+      if (!demo) {
+        const response = await requireSupabase().auth.updateUser({
+          data: { name: profile.name, phone: profile.phone },
+        });
+        if (response.error) throw response.error;
+      }
       setUserProfile(profile);
+      setSavedDetails({ name: profile.name, phone: profile.phone });
       showToast("Profile updated.");
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "Unable to save your profile.");
@@ -867,162 +897,317 @@ function FanProfileView({
     }
   };
 
-  const initials = (name || email || "Fan")
-    .split(/\s+/)
-    .map((part) => part[0])
-    .join("")
-    .slice(0, 2)
-    .toUpperCase();
+  const signOut = async () => {
+    if (!demo) await requireSupabase().auth.signOut();
+    setSignedInEmail(null);
+    setUserProfile(null);
+    showToast("Signed out.");
+  };
+
+  const initials =
+    (name || email || "Fan")
+      .split(/[\s@.]+/)
+      .filter(Boolean)
+      .map((part) => part[0])
+      .join("")
+      .slice(0, 2)
+      .toUpperCase() || "F";
+  const detailsChanged = name.trim() !== savedDetails.name.trim() || phone.trim() !== savedDetails.phone.trim();
+
+  if (!signedIn) {
+    return (
+      <div className="mx-auto w-full max-w-md space-y-6 pb-8 pt-2">
+        <div className="space-y-1.5">
+          <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-white">Your profile</h1>
+          <p className="text-[13.5px] leading-5 text-white/50">
+            Optional. Keep your passes together, check out faster and save cards for next time.
+          </p>
+        </div>
+
+        <div className="posh-tab-bar" role="tablist" aria-label="Profile">
+          {(["signin", "signup"] as const).map((item) => (
+            <button
+              key={item}
+              type="button"
+              role="tab"
+              aria-selected={mode === item}
+              className={mode === item ? "is-active" : ""}
+              onClick={() => setMode(item)}
+            >
+              {item === "signin" ? "Sign in" : "Create profile"}
+            </button>
+          ))}
+        </div>
+
+        {error && (
+          <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/[0.08] px-3.5 py-3 text-[13px] text-red-200">
+            {error}
+          </p>
+        )}
+
+        <div className="co-field-group">
+          {mode === "signup" && (
+            <label className="co-field">
+              <span>Name</span>
+              <input value={name} autoComplete="name" placeholder="First and last name" onChange={(e) => setName(e.target.value)} />
+            </label>
+          )}
+          <label className="co-field">
+            <span>Email</span>
+            <input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </label>
+          {mode === "signup" && (
+            <label className="co-field">
+              <span>Mobile</span>
+              <input type="tel" inputMode="tel" autoComplete="tel" placeholder="(555) 555-0123" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            </label>
+          )}
+          <label className="co-field">
+            <span>Password</span>
+            <input
+              type="password"
+              autoComplete={mode === "signin" ? "current-password" : "new-password"}
+              placeholder="8 or more characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && email.includes("@") && password.length >= 8) void authenticate();
+              }}
+            />
+          </label>
+        </div>
+
+        <Button
+          variant="primary"
+          size="lg"
+          className="w-full"
+          disabled={busy || !email.includes("@") || password.length < 8 || (mode === "signup" && !name.trim())}
+          onClick={() => void authenticate()}
+        >
+          <LogIn size={16} />
+          {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create profile"}
+        </Button>
+      </div>
+    );
+  }
 
   return (
-    <div className="mx-auto w-full max-w-3xl space-y-5 pb-8">
-      <section className="overflow-hidden rounded-[24px] border border-white/10 bg-[#1c1c1e]">
-        <div className="flex items-center gap-4 p-5 md:p-7">
-          <div className="grid size-16 shrink-0 place-items-center rounded-full bg-primary text-[20px] font-extrabold text-primary-foreground">
-            {initials}
-          </div>
-          <div className="min-w-0">
-            <p className="text-[21px] font-bold tracking-[-0.02em] text-foreground">
-              {signedInEmail ? name || "Your profile" : "Fan profile"}
-            </p>
-            <p className="mt-1 text-[15px] leading-5 text-muted-foreground">
-              {signedInEmail
-                ? signedInEmail
-                : "Sign in to access your tickets and profile."}
-            </p>
-          </div>
+    <div className="mx-auto w-full max-w-2xl space-y-7 pb-8 pt-2">
+      <header className="flex items-center gap-4">
+        <div className="relative grid size-16 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#F8B23A] to-[#B4690E] text-[20px] font-bold text-[#140e02] shadow-[0_8px_24px_-10px_rgba(245,158,11,0.6)]">
+          {initials}
         </div>
-      </section>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[22px] font-semibold tracking-[-0.02em] text-white">{name || "Your profile"}</h1>
+          <p className="truncate text-[13.5px] text-white/50">{signedInEmail || email || "Demo profile"}</p>
+        </div>
+        {!demo && (
+          <Button variant="ghost" size="sm" onClick={() => void signOut()} aria-label="Sign out">
+            <LogOut size={15} />
+            <span className="hidden sm:inline">Sign out</span>
+          </Button>
+        )}
+      </header>
+
+      <button
+        type="button"
+        onClick={onOpenTickets}
+        className="co-press flex w-full items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.03] px-4 py-3.5 text-left hover:border-white/[0.12]"
+      >
+        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#F5A524]/10 text-[#F5A524]">
+          <Ticket size={17} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-medium text-white">My tickets</span>
+          <span className="block text-[12.5px] text-white/45">Passes for upcoming and past events</span>
+        </span>
+        <ChevronRight size={16} className="shrink-0 text-white/30" />
+      </button>
 
       {error && (
-        <p className="rounded-2xl border border-red-400/20 bg-red-400/10 p-4 text-[14px] text-red-200">
+        <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/[0.08] px-3.5 py-3 text-[13px] text-red-200">
           {error}
         </p>
       )}
 
-      {signedInEmail ? (
-        <Card className="space-y-4 !rounded-[22px]">
-          <div>
-            <h1 className="text-[18px] font-bold">Personal details</h1>
-            <p className="mt-1 text-[14px] leading-5 text-muted-foreground">
-              Used to prefill checkout and keep claimed passes together.
-            </p>
-          </div>
-          <label className="block space-y-1.5 text-[14px] font-semibold">
-            Name
-            <input
-              className="co-input"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-            />
+      <section className="space-y-3" aria-label="Personal details">
+        <div>
+          <h2 className="co-section-label">Personal details</h2>
+          <p className="mt-1 text-[12.5px] text-white/45">Fills in checkout for you.</p>
+        </div>
+        <div className="co-field-group">
+          <label className="co-field">
+            <span>Name</span>
+            <input value={name} autoComplete="name" onChange={(e) => setName(e.target.value)} />
           </label>
-          <label className="block space-y-1.5 text-[14px] font-semibold">
-            Email
-            <input className="co-input opacity-70" value={email} readOnly />
+          <label className="co-field">
+            <span>Email</span>
+            <input value={signedInEmail || email} readOnly className="!text-white/50" />
           </label>
-          <label className="block space-y-1.5 text-[14px] font-semibold">
-            Mobile number
-            <input
-              className="co-input"
-              inputMode="tel"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-            />
+          <label className="co-field">
+            <span>Mobile</span>
+            <input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
           </label>
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <Button
-              variant="primary"
-              disabled={busy || !name.trim()}
-              onClick={() => void saveProfile()}
-            >
-              Save profile
+        </div>
+        {detailsChanged && (
+          <div className="flex gap-2">
+            <Button size="sm" disabled={busy || !name.trim()} onClick={() => void saveProfile()}>
+              {busy ? "Saving…" : "Save changes"}
             </Button>
             <Button
-              variant="secondary"
-              onClick={async () => {
-                await requireSupabase().auth.signOut();
-                setSignedInEmail(null);
-                setUserProfile(null);
-                showToast("Signed out successfully.");
+              size="sm"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setName(savedDetails.name);
+                setPhone(savedDetails.phone);
               }}
             >
-              <LogOut size={17} /> Sign out
+              Cancel
             </Button>
           </div>
-        </Card>
-      ) : (
-        <Card className="space-y-4 !rounded-[22px]">
-          <div className="flex rounded-xl border border-white/10 bg-black/20 p-1">
-            {(["signin", "signup"] as const).map((item) => (
-              <button
-                key={item}
-                type="button"
-                onClick={() => setMode(item)}
-                className={`min-h-10 flex-1 rounded-lg px-3 text-[14px] font-semibold ${mode === item ? "bg-white/10 text-white" : "text-muted-foreground"}`}
-              >
-                {item === "signin" ? "Sign in" : "Create profile"}
-              </button>
-            ))}
-          </div>
-          {mode === "signup" && (
-            <label className="block space-y-1.5 text-[14px] font-semibold">
-              Name
-              <input
-                className="co-input"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-              />
-            </label>
-          )}
-          <label className="block space-y-1.5 text-[14px] font-semibold">
-            Email
-            <input
-              className="co-input"
-              type="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-            />
-          </label>
-          {mode === "signup" && (
-            <label className="block space-y-1.5 text-[14px] font-semibold">
-              Mobile number
-              <input
-                className="co-input"
-                inputMode="tel"
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-              />
-            </label>
-          )}
-          <label className="block space-y-1.5 text-[14px] font-semibold">
-            Password
-            <input
-              className="co-input"
-              type="password"
-              autoComplete={mode === "signin" ? "current-password" : "new-password"}
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-            />
-          </label>
-          <Button
-            variant="primary"
-            className="w-full"
-            disabled={
-              busy ||
-              !email.includes("@") ||
-              password.length < 8 ||
-              (mode === "signup" && !name.trim())
-            }
-            onClick={() => void authenticate()}
-          >
-            <LogIn size={17} />
-            {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create optional profile"}
-          </Button>
-        </Card>
-      )}
+        )}
+      </section>
 
+      <PaymentMethods showToast={showToast} />
     </div>
+  );
+}
+
+const CARD_BRANDS: Record<string, string> = {
+  visa: "Visa",
+  mastercard: "Mastercard",
+  amex: "American Express",
+  discover: "Discover",
+  diners: "Diners Club",
+  jcb: "JCB",
+  unionpay: "UnionPay",
+  cartes_bancaires: "Cartes Bancaires",
+  eftpos_au: "eftpos",
+};
+const WALLETS: Record<string, string> = { apple_pay: "Apple Pay", google_pay: "Google Pay", link: "Link" };
+
+/** Profile › Payment methods: saved cards (from checkout or added here) and what checkout accepts. */
+export function PaymentMethods({ showToast }: { showToast: (message: string) => void }) {
+  const [status, setStatus] = useState<SavedCardsStatus | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    getTicketingService()
+      .listSavedCards()
+      .then((next) => active && setStatus(next))
+      .catch((e) => active && setLoadError(e instanceof Error ? e.message : "Couldn't load your cards."));
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const addCard = async () => {
+    setBusy("add");
+    try {
+      const url = new URL(window.location.href);
+      url.search = "";
+      url.hash = "";
+      const { redirectUrl } = await getTicketingService().addSavedCard(url.toString());
+      window.location.assign(redirectUrl);
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Couldn't open the card form.");
+      setBusy(null);
+    }
+  };
+
+  const remove = async (id: string) => {
+    setBusy(id);
+    try {
+      setStatus(await getTicketingService().removeSavedCard(id));
+      showToast("Card removed.");
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "Couldn't remove that card.");
+    } finally {
+      setBusy(null);
+      setConfirming(null);
+    }
+  };
+
+  return (
+    <section className="space-y-3" aria-label="Payment methods">
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <h2 className="co-section-label">Payment methods</h2>
+          <p className="mt-1 text-[12.5px] text-white/45">Saved securely with Stripe. Pick one at checkout.</p>
+        </div>
+        {status?.available && (
+          <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void addCard()}>
+            <Plus size={14} />
+            {busy === "add" ? "Opening…" : "Add card"}
+          </Button>
+        )}
+      </div>
+
+      <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.02]">
+        {status === null && !loadError && (
+          <div className="space-y-2 p-4" aria-busy="true">
+            <div className="h-4 w-40 animate-pulse rounded bg-white/[0.06]" />
+            <div className="h-4 w-28 animate-pulse rounded bg-white/[0.06]" />
+          </div>
+        )}
+        {loadError && <p className="p-4 text-[13px] text-red-300">{loadError}</p>}
+        {status && !status.available && (
+          <p className="p-4 text-[13px] text-white/50">Card payments aren't set up yet, so there's nothing to save.</p>
+        )}
+        {status?.available && status.methods.length === 0 && (
+          <div className="flex items-center gap-3 p-4">
+            <CreditCard size={18} className="shrink-0 text-white/35" />
+            <p className="text-[13px] text-white/50">
+              No saved cards. Tick "Save my info" when you pay, or add one here.
+            </p>
+          </div>
+        )}
+        {status?.available &&
+          status.methods.map((card) => (
+            <div key={card.id} className="flex items-center gap-3 border-b border-white/[0.05] px-4 py-3.5 last:border-b-0">
+              <span className="grid h-8 w-11 shrink-0 place-items-center rounded-md border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase tracking-wide text-white/70">
+                {(CARD_BRANDS[card.brand] || card.brand).slice(0, 4)}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[14px] text-white">
+                  {CARD_BRANDS[card.brand] || card.brand} •••• {card.last4}
+                  {card.wallet && WALLETS[card.wallet] && (
+                    <span className="ml-2 text-[12px] text-white/45">via {WALLETS[card.wallet]}</span>
+                  )}
+                </p>
+                <p className={`text-[12px] ${card.expired ? "text-red-300" : "text-white/45"}`}>
+                  {card.expired ? "Expired" : "Expires"} {String(card.expMonth).padStart(2, "0")}/{String(card.expYear).slice(-2)}
+                </p>
+              </div>
+              {confirming === card.id ? (
+                <div className="flex shrink-0 gap-1.5">
+                  <Button variant="danger" size="sm" disabled={busy !== null} onClick={() => void remove(card.id)}>
+                    {busy === card.id ? "Removing…" : "Remove"}
+                  </Button>
+                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setConfirming(null)}>
+                    Keep
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={busy !== null}
+                  aria-label={`Remove card ending ${card.last4}`}
+                  onClick={() => setConfirming(card.id)}
+                >
+                  <Trash2 size={14} />
+                </Button>
+              )}
+            </div>
+          ))}
+      </div>
+      <p className="text-[12px] text-white/40">Checkout also takes Apple Pay, Google Pay and Link.</p>
+    </section>
   );
 }
 
@@ -1269,7 +1454,7 @@ export function EventDetailView({
                   )}
                 </div>
                 {!isSoldOut && (
-                  <div className="flex items-center gap-2 bg-[#080808] rounded-full p-1 border border-white/10 shrink-0">
+                  <div className="flex items-center gap-1 bg-[#080808] rounded-xl p-1 border border-white/10 shrink-0">
                     <button
                       type="button"
                       aria-label={`Decrease ${tier.name}`}
@@ -1465,6 +1650,7 @@ function CheckoutView({
     type: "error" | "ok";
     text: string;
   } | null>(null);
+  const [promoOpen, setPromoOpen] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [customerInfo, setCustomerInfo] = useState({
@@ -1603,15 +1789,28 @@ function CheckoutView({
     }
   };
 
+  const money = (value: number) => `$${value.toFixed(2)}`;
+  const payLabel = isSubmitting
+    ? "Processing…"
+    : paidSalesUnavailable
+      ? "Card payments not open yet"
+      : isRSVP
+        ? "Confirm RSVP"
+        : feeLoading
+          ? "Loading price…"
+          : productionCheckout
+            ? `Continue to payment · ${money(total)}`
+            : `Complete demo checkout · ${money(total)}`;
+
   return (
     <MobileScreen
       contentWidth="narrow"
       header={<MobileHeader title="Checkout" subtitle={event.name} onBack={onBack} />}
       bottomBar={
         <div className="flex items-center justify-between gap-4">
-          <div className="hidden md:block text-[13px] text-[#C8CDD8]">
+          <div className="hidden md:block text-[13px] text-white/55">
             {tier.name} × {quantity} ·{" "}
-            <span className="font-bold text-[#F0F1F5] tabular-nums">${total.toFixed(2)}</span>
+            <span className="font-semibold text-white tabular-nums">{money(total)}</span>
           </div>
           <Button
             disabled={!canConfirm}
@@ -1619,337 +1818,285 @@ function CheckoutView({
             className="w-full md:w-auto md:min-w-[260px]"
             onClick={handleConfirm}
           >
-            {isSubmitting
-              ? "Processing..."
-              : paidSalesUnavailable
-                ? "Card payments not open yet"
-                : isRSVP
-                  ? "Confirm RSVP"
-                  : feeLoading
-                    ? "Loading price…"
-                    : productionCheckout
-                      ? `Continue to payment · $${total.toFixed(2)}`
-                      : `Complete demo checkout · $${total.toFixed(2)}`}
+            {!isRSVP && productionCheckout && !paidSalesUnavailable && !feeLoading && !isSubmitting && (
+              <Lock size={15} aria-hidden="true" />
+            )}
+            {payLabel}
           </Button>
         </div>
       }
     >
-      <div className="space-y-5">
+      <div className="space-y-6">
+        {/* What you're buying */}
+        <div className="flex items-center gap-3.5">
+          <div className="size-14 shrink-0 overflow-hidden rounded-xl bg-[#1A1A1A]">
+            <EventImage src={resolveEventImage(event.image)} alt="" className="h-full w-full object-cover" />
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-[15px] font-semibold text-white">{event.name}</p>
+            <p className="truncate text-[12.5px] text-white/50">{formatEventWhen(event)}</p>
+            {event.venue && <p className="truncate text-[12.5px] text-white/40">{event.venue}</p>}
+          </div>
+        </div>
+
         {submitError && (
-          <div className="p-3.5 rounded-xl bg-red-500/15 border border-red-500/30 text-[13px] text-red-300">
+          <div role="alert" className="rounded-xl border border-red-500/25 bg-red-500/[0.08] px-3.5 py-3 text-[13px] text-red-300">
             {submitError}
           </div>
         )}
 
-        {accountChoice === null && (
-          <section className="rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.06] p-4 space-y-3">
-            <div>
-              <h3 className="text-[14px] font-bold">Save your passes or continue as a guest</h3>
-              <p className="mt-1 text-[12px] text-[#A0A5B1]">
-                An account is optional. Guest passes use a scoped retrieval link.
-              </p>
-            </div>
-            {accountError && (
-              <p className="rounded-lg bg-red-500/10 p-2 text-xs text-red-300">{accountError}</p>
-            )}
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setAccountMode("signin")}
-                className={`rounded-lg border px-3 py-2 text-xs font-bold ${accountMode === "signin" ? "border-[#F5A524]" : "border-white/10"}`}
-              >
-                Sign in
-              </button>
-              <button
-                type="button"
-                onClick={() => setAccountMode("signup")}
-                className={`rounded-lg border px-3 py-2 text-xs font-bold ${accountMode === "signup" ? "border-[#F5A524]" : "border-white/10"}`}
-              >
-                Create account
-              </button>
-            </div>
-            <input
-              type="email"
-              className="co-input"
-              placeholder="Email"
-              autoComplete="email"
-              value={customerInfo.email}
-              onChange={(e) => setCustomerInfo({ ...customerInfo, email: e.target.value })}
-            />
-            <input
-              type="password"
-              className="co-input"
-              placeholder="Password"
-              autoComplete={accountMode === "signin" ? "current-password" : "new-password"}
-              value={accountPassword}
-              onChange={(e) => setAccountPassword(e.target.value)}
-            />
-            <Button
-              className="w-full"
-              disabled={
-                accountBusy || !customerInfo.email.includes("@") || accountPassword.length < 8
-              }
-              onClick={() => void authenticateFan()}
-            >
-              {accountBusy
-                ? "Please wait…"
-                : accountMode === "signin"
-                  ? "Sign in"
-                  : "Create account"}
-            </Button>
-            <button
-              type="button"
-              className="w-full py-2 text-xs font-bold text-[#C8CDD8] underline underline-offset-4"
-              onClick={() => setAccountChoice("guest")}
-            >
-              Continue as guest
-            </button>
-          </section>
-        )}
-
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-          <div className="lg:col-span-7 space-y-5">
-            {!isRSVP && (
-              <section className="rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.06] p-4">
-                <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#F5A524]/12 text-[#F5A524] flex items-center justify-center shrink-0">
-                    <CreditCard size={19} />
-                  </div>
+          <div className="lg:col-span-7 space-y-6">
+            {accountChoice === null && (
+              <section className="space-y-3" aria-label="Account">
+                <div className="flex items-end justify-between gap-3">
                   <div>
-                    {productionCheckout ? (
-                      paidSalesUnavailable ? (
-                        <>
-                          <h3 className="text-[14px] font-bold text-[#F2F3F6]">
-                            Card payments aren't open for this event yet
-                          </h3>
-                          <p className="text-[12px] leading-relaxed text-[#A0A5B1] mt-1">
-                            The organizer is still setting up payments. Check back soon.
-                          </p>
-                        </>
-                      ) : (
-                        <>
-                          <h3 className="text-[14px] font-bold text-[#F2F3F6]">Secure payment with Stripe</h3>
-                          <p className="text-[12px] leading-relaxed text-[#A0A5B1] mt-1">
-                            Next you'll pay on Stripe's secure page (card, Apple Pay or Google Pay).
-                            Your tickets are held for you while you pay.
-                          </p>
-                        </>
-                      )
-                    ) : (
-                      <>
-                        <h3 className="text-[14px] font-bold text-[#F2F3F6]">
-                          Demo payment provider
-                        </h3>
-                        <p className="text-[12px] leading-relaxed text-[#A0A5B1] mt-1">
-                          No card or wallet details are collected. This checkout only simulates an
-                          approved payment response for product testing.
-                        </p>
-                        <label className="block mt-3">
-                          <span className="block text-[11px] font-bold uppercase tracking-wide text-[#8D93A0] mb-1.5">
-                            Test response
-                          </span>
-                          <select
-                            value={demoPaymentResult}
-                            onChange={(event) =>
-                              setDemoPaymentResult(event.target.value as typeof demoPaymentResult)
-                            }
-                            className="co-input min-h-10 py-2"
-                          >
-                            <option value="success">Approved</option>
-                            <option value="cancelled">Customer cancels</option>
-                            <option value="failed">Payment fails</option>
-                          </select>
-                        </label>
-                      </>
-                    )}
+                    <h3 className="co-section-label">Account</h3>
+                    <p className="mt-1 text-[12.5px] text-white/45">Optional. Keeps your passes in one place.</p>
                   </div>
+                  <button
+                    type="button"
+                    className="co-text-button shrink-0"
+                    onClick={() => setAccountChoice("guest")}
+                  >
+                    Continue as guest
+                  </button>
                 </div>
+                <div className="posh-tab-bar posh-tab-bar-sub" role="tablist" aria-label="Account">
+                  {(["signin", "signup"] as const).map((mode) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      role="tab"
+                      aria-selected={accountMode === mode}
+                      className={accountMode === mode ? "is-active" : ""}
+                      onClick={() => setAccountMode(mode)}
+                    >
+                      {mode === "signin" ? "Sign in" : "Create account"}
+                    </button>
+                  ))}
+                </div>
+                {accountError && <p className="text-[12px] text-red-300">{accountError}</p>}
+                <div className="co-field-group">
+                  <label className="co-field">
+                    <span>Email</span>
+                    <input
+                      type="email"
+                      placeholder="you@example.com"
+                      autoComplete="email"
+                      value={customerInfo.email}
+                      onChange={(e) => setCustomerInfo({ ...customerInfo, email: e.target.value })}
+                    />
+                  </label>
+                  <label className="co-field">
+                    <span>Password</span>
+                    <input
+                      type="password"
+                      placeholder="8 or more characters"
+                      autoComplete={accountMode === "signin" ? "current-password" : "new-password"}
+                      value={accountPassword}
+                      onChange={(e) => setAccountPassword(e.target.value)}
+                    />
+                  </label>
+                </div>
+                <Button
+                  variant="secondary"
+                  className="w-full"
+                  disabled={accountBusy || !customerInfo.email.includes("@") || accountPassword.length < 8}
+                  onClick={() => void authenticateFan()}
+                >
+                  {accountBusy ? "Please wait…" : accountMode === "signin" ? "Sign in" : "Create account"}
+                </Button>
               </section>
             )}
-            {tier.visibility === "code" && (
-              <div className="pt-3 border-t border-white/[0.07] space-y-2">
-                <label className="text-[12px] font-semibold text-[#A7ACB8]">
-                  Presale / access code
-                </label>
-                <input
-                  value={accessCode}
-                  onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-                  placeholder="Required access code"
-                  className="co-input py-2.5 text-sm"
-                />
-              </div>
-            )}
 
-            <section className="space-y-2.5">
-              <h3 className="text-[13px] font-semibold text-[#8C92A0]">
-                Attendee Info (For SMS Pass Delivery)
-              </h3>
-              <div className="space-y-2.5">
-                <input
-                  value={customerInfo.name}
-                  onChange={(e) => setCustomerInfo({ ...customerInfo, name: e.target.value })}
-                  placeholder="Full Name"
-                  autoComplete="name"
-                  className="co-input"
-                />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <section className="space-y-3" aria-label="Your details">
+              <div>
+                <h3 className="co-section-label">Your details</h3>
+                <p className="mt-1 text-[12.5px] text-white/45">Your passes are sent to this phone and email.</p>
+              </div>
+              <div className="co-field-group">
+                <label className="co-field">
+                  <span>Full name</span>
+                  <input
+                    value={customerInfo.name}
+                    onChange={(e) => setCustomerInfo({ ...customerInfo, name: e.target.value })}
+                    placeholder="First and last name"
+                    autoComplete="name"
+                  />
+                </label>
+                <label className="co-field">
+                  <span>Mobile</span>
                   <input
                     value={customerInfo.phone}
-                    onChange={(e) =>
-                      setCustomerInfo({
-                        ...customerInfo,
-                        phone: e.target.value,
-                      })
-                    }
+                    onChange={(e) => setCustomerInfo({ ...customerInfo, phone: e.target.value })}
                     type="tel"
-                    placeholder="Mobile Number (SMS Ticket Delivery)"
+                    placeholder="(555) 555-0123"
                     autoComplete="tel"
-                    className="co-input"
                   />
+                </label>
+                <label className="co-field">
+                  <span>Email</span>
                   <input
                     value={customerInfo.email}
-                    onChange={(e) =>
-                      setCustomerInfo({
-                        ...customerInfo,
-                        email: e.target.value,
-                      })
-                    }
+                    onChange={(e) => setCustomerInfo({ ...customerInfo, email: e.target.value })}
                     type="email"
-                    placeholder="Email Address"
+                    placeholder="you@example.com"
                     autoComplete="email"
-                    className="co-input"
                   />
-                </div>
+                </label>
+                {tier.visibility === "code" && (
+                  <label className="co-field">
+                    <span>Access code</span>
+                    <input
+                      value={accessCode}
+                      onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
+                      placeholder="Required for this ticket"
+                    />
+                  </label>
+                )}
               </div>
             </section>
 
-            <button
-              type="button"
-              onClick={() => setAgreed(!agreed)}
-              className="flex items-center gap-3 text-left min-h-[44px]"
-            >
-              <span
-                className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${
-                  agreed ? "bg-[#F59E0B] border-[#F59E0B] text-[#160F02]" : "border-[#676C7A]"
-                }`}
-              >
-                {agreed && <CheckCircle2 size={14} />}
-              </span>
-              <span className="text-[12px] text-[#8C92A0]">
-                I accept the event policies and understand that transactional ticket messages are
-                required for pass delivery.
-              </span>
-            </button>
+            {!isRSVP && (
+              <section className="space-y-3" aria-label="Payment">
+                <h3 className="co-section-label">Payment</h3>
+                {productionCheckout ? (
+                  <div className="flex items-start gap-3 rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3.5">
+                    <Lock size={16} className="mt-0.5 shrink-0 text-white/45" aria-hidden="true" />
+                    {paidSalesUnavailable ? (
+                      <div>
+                        <p className="text-[13.5px] font-medium text-white">Card payments aren't open for this event yet</p>
+                        <p className="mt-0.5 text-[12.5px] text-white/45">The organizer is still setting up payments. Check back soon.</p>
+                      </div>
+                    ) : (
+                      <div>
+                        <p className="text-[13.5px] font-medium text-white">Secure checkout with Stripe</p>
+                        <p className="mt-0.5 text-[12.5px] text-white/45">
+                          Card, Apple Pay or Google Pay on the next step. Your tickets are held while you pay.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3.5 space-y-3">
+                    <div className="flex items-start gap-3">
+                      <CreditCard size={16} className="mt-0.5 shrink-0 text-white/45" aria-hidden="true" />
+                      <div>
+                        <p className="text-[13.5px] font-medium text-white">Demo payment</p>
+                        <p className="mt-0.5 text-[12.5px] text-white/45">
+                          No card details are collected; this only simulates the payment response.
+                        </p>
+                      </div>
+                    </div>
+                    <label className="co-field !px-0 !py-0 !border-0">
+                      <span>Test response</span>
+                      <select
+                        value={demoPaymentResult}
+                        onChange={(e) => setDemoPaymentResult(e.target.value as typeof demoPaymentResult)}
+                      >
+                        <option value="success">Approved</option>
+                        <option value="cancelled">Customer cancels</option>
+                        <option value="failed">Payment fails</option>
+                      </select>
+                    </label>
+                  </div>
+                )}
+              </section>
+            )}
 
-            <div className="rounded-xl border border-white/[0.07] bg-[#101217] p-3.5 space-y-3">
-              <div>
-                <p className="text-[13px] font-bold">Optional event marketing</p>
-                <p className="text-[11px] text-[#7E8492] mt-0.5">
-                  These permissions are separate from order and pass notifications.
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <ConsentToggle
-                  label="Email updates"
+            <section className="space-y-1" aria-label="Agreements">
+              <label className="co-check">
+                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+                <span>I accept the event policies. Order and pass messages are always sent.</span>
+              </label>
+              <label className="co-check">
+                <input
+                  type="checkbox"
                   checked={marketingEmail}
-                  onChange={setMarketingEmail}
+                  onChange={(e) => setMarketingEmail(e.target.checked)}
                 />
-                <ConsentToggle
-                  label="SMS updates"
+                <span>Email me about future events (optional)</span>
+              </label>
+              <label className="co-check">
+                <input
+                  type="checkbox"
                   checked={marketingSms}
-                  onChange={setMarketingSms}
+                  onChange={(e) => setMarketingSms(e.target.checked)}
                 />
-              </div>
-            </div>
+                <span>Text me about future events (optional)</span>
+              </label>
+            </section>
           </div>
 
-          <Card className="lg:col-span-5 space-y-3 lg:sticky lg:top-6">
-            <div className="flex justify-between items-start gap-3">
-              <div>
-                <p className="font-bold text-[15px]">{tier.name}</p>
-                <p className="text-[12px] text-[#8C92A0]">
-                  {quantity} {quantity === 1 ? "Ticket" : "Tickets"} · {event.venue}
-                </p>
-              </div>
-              <p className="font-bold text-[15px] tabular-nums">${subtotal.toFixed(2)}</p>
+          {/* Order summary */}
+          <section
+            aria-label="Order summary"
+            className="lg:col-span-5 lg:sticky lg:top-6 rounded-2xl border border-white/[0.07] bg-[#0F0F10] p-4 space-y-3.5"
+          >
+            <h3 className="co-section-label">Order summary</h3>
+            <div className="flex justify-between gap-3 text-[13.5px]">
+              <span className="text-white/80">
+                {tier.name} <span className="text-white/40">× {quantity}</span>
+              </span>
+              <span className="tabular-nums text-white">{money(subtotal)}</span>
             </div>
 
             {!isRSVP && (
-              <div className="pt-3 border-t border-white/[0.07] space-y-2">
-                <div className="flex gap-2">
-                  <input
-                    value={promoCode}
-                    onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
-                    placeholder="Promo code (e.g. 4THROPE10)"
-                    className="co-input py-2.5 text-sm flex-1"
-                  />
-                  <Button
-                    variant="secondary"
-                    onClick={applyPromo}
-                    className="min-h-[44px] px-4 text-xs"
-                  >
-                    Apply
-                  </Button>
-                </div>
-                {promoStatus && (
-                  <p
-                    className={`text-[12px] ${promoStatus.type === "error" ? "text-red-400" : "text-emerald-400"}`}
-                  >
-                    {promoStatus.text}
-                  </p>
+              <div>
+                {promoOpen || appliedPromoCode ? (
+                  <div className="space-y-1.5">
+                    <div className="flex gap-2">
+                      <input
+                        aria-label="Promo code"
+                        value={promoCode}
+                        onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") applyPromo();
+                        }}
+                        placeholder="Promo code"
+                        className="co-input !min-h-10 !py-2 !text-sm flex-1"
+                      />
+                      <Button variant="secondary" size="sm" onClick={applyPromo}>
+                        Apply
+                      </Button>
+                    </div>
+                    {promoStatus && (
+                      <p className={`text-[12px] ${promoStatus.type === "error" ? "text-red-400" : "text-emerald-400"}`}>
+                        {promoStatus.text}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <button type="button" className="co-text-button" onClick={() => setPromoOpen(true)}>
+                    Add promo code
+                  </button>
                 )}
               </div>
             )}
 
-            <div className="pt-3 border-t border-white/[0.07] space-y-1.5 text-[13px]">
+            <div className="space-y-1.5 border-t border-white/[0.07] pt-3.5 text-[13px]">
               {discount > 0 && (
                 <div className="flex justify-between text-emerald-400 tabular-nums">
                   <span>Discount</span>
-                  <span>-${discount.toFixed(2)}</span>
+                  <span>-{money(discount)}</span>
                 </div>
               )}
               {!isRSVP && (
-                <div className="flex justify-between text-[#8C92A0] tabular-nums">
+                <div className="flex justify-between text-white/50 tabular-nums">
                   <span>Service fee</span>
-                  <span>${serviceFee.toFixed(2)}</span>
+                  <span>{feeLoading ? "…" : money(serviceFee)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-[16px] font-bold text-[#F0F1F5] pt-1 tabular-nums">
+              <div className="flex justify-between pt-1 text-[16px] font-semibold text-white tabular-nums">
                 <span>Total</span>
-                <span>${total.toFixed(2)}</span>
+                <span>{money(total)}</span>
               </div>
             </div>
-          </Card>
+          </section>
         </div>
       </div>
     </MobileScreen>
-  );
-}
-
-function ConsentToggle({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      onClick={() => onChange(!checked)}
-      className={`min-h-10 px-3 rounded-lg border text-[12px] font-semibold transition-colors ${
-        checked
-          ? "bg-[#F5A524]/12 border-[#F5A524]/35 text-[#FFD181]"
-          : "bg-white/[0.02] border-white/[0.09] text-[#9A9FAB]"
-      }`}
-    >
-      {checked ? "✓ " : ""}
-      {label}
-    </button>
   );
 }
 

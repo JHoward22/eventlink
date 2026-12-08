@@ -134,7 +134,7 @@ export function TrackingLinksPanel({ event }: { event: Event }) {
           </button>
         )}
         <button type="button" disabled={busy || !name.trim()} onClick={() => void create()}
-          className="flex min-h-10 items-center gap-1.5 rounded-full bg-[#F5A524] px-4 text-[13px] font-bold text-black disabled:opacity-40">
+          className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black disabled:opacity-40">
           <Link2 size={15} /> {busy ? "Saving…" : "Create link"}
         </button>
       </div>
@@ -265,7 +265,7 @@ function LinkRow({ event, link, busy, archived = false, onRename, onArchive, onC
 function RowButton({ children, icon, onClick, disabled }: { children: React.ReactNode; icon: React.ReactNode; onClick: () => void; disabled?: boolean }) {
   return (
     <button type="button" disabled={disabled} onClick={onClick}
-      className="flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-white/10 px-3.5 text-[12px] font-semibold text-white/85 disabled:opacity-40">
+      className="flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] co-press border border-white/10 px-3.5 text-[12px] font-semibold text-white/85 disabled:opacity-40">
       {icon} {children}
     </button>
   );

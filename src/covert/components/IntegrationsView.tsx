@@ -517,7 +517,7 @@ function ActionButton({ children, onClick, disabled, primary }: {
 }) {
   return (
     <button type="button" disabled={disabled} onClick={onClick}
-      className={`flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-4 text-[13px] font-semibold disabled:opacity-40 ${
+      className={`flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] co-press px-4 text-[13px] font-semibold disabled:opacity-40 ${
         primary ? "bg-[#F5A524] text-black" : "border border-white/10 text-white/80 hover:bg-white/[0.06]"
       }`}>
       {children}

@@ -216,7 +216,7 @@ export function TicketSetupPage({
             type="button"
             disabled={busy}
             onClick={cancelEditing}
-            className="min-h-[48px] rounded-full border border-white/10 px-4 text-[14px] font-semibold text-white/70 disabled:opacity-50"
+            className="min-h-[48px] rounded-xl co-press border border-white/10 px-4 text-[14px] font-semibold text-white/70 disabled:opacity-50"
           >
             <span className="flex items-center gap-1.5">
               <X size={16} /> Cancel
@@ -226,7 +226,7 @@ export function TicketSetupPage({
             type="button"
             disabled={busy || !dirty}
             onClick={() => void run("draft")}
-            className="min-h-[48px] flex-1 rounded-full border border-white/15 text-[14px] font-bold text-white disabled:opacity-40"
+            className="min-h-[48px] flex-1 rounded-xl co-press border border-white/15 text-[14px] font-bold text-white disabled:opacity-40"
           >
             {saving === "draft" ? "Saving…" : published ? "Save changes" : "Save draft"}
           </button>
@@ -235,7 +235,7 @@ export function TicketSetupPage({
               type="button"
               disabled={busy}
               onClick={() => void run("publish")}
-              className="min-h-[48px] flex-1 rounded-full bg-[#F5A524] text-[14px] font-bold text-black disabled:opacity-50"
+              className="min-h-[48px] flex-1 rounded-xl co-press bg-[#F5A524] text-[14px] font-bold text-black disabled:opacity-50"
             >
               {saving === "publish" ? "Publishing…" : "Publish"}
             </button>
@@ -247,7 +247,7 @@ export function TicketSetupPage({
             type="button"
             disabled={busy}
             onClick={startEditing}
-            className="min-h-[48px] flex-1 rounded-full bg-[#F5A524] text-[14px] font-bold text-black disabled:opacity-50"
+            className="min-h-[48px] flex-1 rounded-xl co-press bg-[#F5A524] text-[14px] font-bold text-black disabled:opacity-50"
           >
             <span className="flex items-center justify-center gap-1.5">
               <Pencil size={16} /> Edit
@@ -258,7 +258,7 @@ export function TicketSetupPage({
               type="button"
               disabled={busy}
               onClick={() => void run("unpublish")}
-              className="min-h-[48px] flex-1 rounded-full border border-white/15 text-[14px] font-bold text-white disabled:opacity-50"
+              className="min-h-[48px] flex-1 rounded-xl co-press border border-white/15 text-[14px] font-bold text-white disabled:opacity-50"
             >
               {saving === "unpublish" ? "Unpublishing…" : "Unpublish"}
             </button>
@@ -268,7 +268,7 @@ export function TicketSetupPage({
                 type="button"
                 disabled={busy}
                 onClick={() => void run("publish")}
-                className="min-h-[48px] flex-1 rounded-full border border-[#F5A524]/50 text-[14px] font-bold text-[#F5A524] disabled:opacity-50"
+                className="min-h-[48px] flex-1 rounded-xl co-press border border-[#F5A524]/50 text-[14px] font-bold text-[#F5A524] disabled:opacity-50"
               >
                 {saving === "publish" ? "Publishing…" : "Publish"}
               </button>

@@ -1,4 +1,5 @@
 import { z } from "https://esm.sh/zod@4";
+import { canSaveCards, fanCustomer } from "../_shared/fanPayments.ts";
 import {
   authenticatedClient,
   corsHeaders,
@@ -97,7 +98,8 @@ Deno.serve(async (request) => {
     if (limit.error) throw limit.error;
     if (!limit.data) return json({ error: "Too many checkout requests. Try again shortly." }, 429);
     const userResult = await authenticatedClient(request).auth.getUser();
-    const actorId = userResult.data.user?.id || null;
+    const actor = userResult.data.user || null;
+    const actorId = actor?.id || null;
     if (input.action === "unlock") {
       const result = await admin.rpc("ticketing_public_catalog_with_access", {
         p_slug: input.publicSlug,
@@ -206,10 +208,28 @@ Deno.serve(async (request) => {
         organization_id: order.organizationId,
         event_id: order.eventId,
       };
+      // Signed-in fans pay as their own Stripe Customer: Checkout lists the cards they saved and
+      // offers to save this one. A lookup failure never blocks the sale; it falls back to guest.
+      let fanCustomerRef: string | null = null;
+      if (canSaveCards(actor)) {
+        try {
+          fanCustomerRef = await fanCustomer(admin, stripe(), actor!, order.stripeMode as "test" | "live", true);
+        } catch (error) {
+          console.error("fan customer unavailable", error instanceof Error ? error.message : error);
+        }
+      }
       const session = await stripe().checkout.sessions.create(
         {
           mode: "payment",
-          customer_email: order.email,
+          ...(fanCustomerRef
+            ? {
+                customer: fanCustomerRef,
+                saved_payment_method_options: {
+                  payment_method_save: "enabled" as const,
+                  allow_redisplay_filters: ["always", "limited", "unspecified"] as ("always" | "limited" | "unspecified")[],
+                },
+              }
+            : { customer_email: order.email }),
           client_reference_id: order.holdId,
           line_items: lineItems,
           payment_intent_data: {
