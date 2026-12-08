@@ -179,7 +179,7 @@ export function FinancesView({
       }
       bottomBar={bottomNav}
     >
-      <RevealStack className="mx-auto max-w-[760px] space-y-5">
+      <RevealStack className="max-w-[760px] space-y-5">
         {loadError && (
           <div
             className="flex items-start gap-2 rounded-2xl border border-red-400/20 bg-red-500/10 p-4 text-[13px] text-red-200"

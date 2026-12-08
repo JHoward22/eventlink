@@ -61,7 +61,7 @@ export function IntegrationsView({
 
   return (
     <MobileScreen header={<MobileHeader title="Integrations" onBack={onBack} />} bottomBar={bottomNav}>
-      <RevealStack className="mx-auto max-w-[680px] space-y-5 pb-8">
+      <RevealStack className="max-w-[680px] space-y-5 pb-8">
         <p className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 text-[12px] leading-relaxed text-white/55">
           Connect your team's own accounts. Ticket sales pay out to your Stripe account, and ticket emails,
           campaigns and automations go out through your email and Twilio accounts. Keys are checked with the

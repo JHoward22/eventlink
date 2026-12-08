@@ -139,7 +139,7 @@ export function TeamAccessView({
       header={<MobileHeader title="Team & access" onBack={onBack} />}
       bottomBar={bottomNav}
     >
-      <RevealStack className="mx-auto max-w-[680px] space-y-5">
+      <RevealStack className="max-w-[680px] space-y-5">
         <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 text-[12px] leading-relaxed text-white/55">
           <p>
             <span className="font-semibold text-white">Managers</span> have full access, including

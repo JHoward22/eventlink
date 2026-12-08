@@ -150,7 +150,7 @@ export function NewEventWizard({
 
   return (
     <MobileScreen header={<MobileHeader title="New Event" onBack={onCancel} />}>
-      <section className="mx-auto max-w-[720px] space-y-5 pb-10">
+      <section className="max-w-[720px] space-y-5 pb-10">
         <div>
           <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/40">
             Step {step + 1} of {WIZARD_STEPS.length}

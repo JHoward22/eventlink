@@ -414,7 +414,7 @@ export function AutomationSettingsView({
   const timingOptions = draft ? TIMINGS[timingGroup(draft.triggerKind)] : [];
 
   const body = (
-    <RevealStack className="mx-auto max-w-[760px] space-y-6">
+    <RevealStack className="max-w-[760px] space-y-6">
       {!embedded && (
         <div className="rounded-2xl border border-[#F5A524]/20 bg-[#F5A524]/[0.06] p-4">
           <div className="flex gap-3">

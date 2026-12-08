@@ -536,7 +536,7 @@ export function AlertsHubView({
 
   const content = (
       <div
-        className="mx-auto max-w-[760px] space-y-5"
+        className="max-w-[760px] space-y-5"
         style={{ "--sticky-offset": `${embedded ? 0 : tabBarHeight}px` } as React.CSSProperties}
       >
         <div

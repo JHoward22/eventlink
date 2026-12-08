@@ -155,7 +155,7 @@ export function PlatformAdminView({
       }
       bottomBar={bottomNav}
     >
-      <RevealStack className="mx-auto max-w-[760px] space-y-5">
+      <RevealStack className="max-w-[760px] space-y-5">
         <div className="flex items-center gap-2 text-[12px] text-[#8C92A0]">
           <ShieldCheck size={14} className="text-[#F5A524]" /> Only the platform owner can see this
           page.
