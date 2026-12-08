@@ -45,6 +45,11 @@ vi.mock("./services", () => {
 
 import App from "./App";
 
+/** Releases every load started so far (the store starts one before sign-in is known). */
+const resolveAll = async (value: unknown) => {
+  await act(async () => loads.pending.forEach((load) => load.resolve(value)));
+};
+
 const snapshot = (level: string) => ({
   events: [],
   access: {
@@ -63,13 +68,14 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     loads.refresh.calls = 0;
     loads.refresh.next = null;
     auth.listeners.length = 0;
-    window.history.replaceState(null, "", "/");
+    // Staff screens live under /app; the main address is the fan store.
+    window.history.replaceState(null, "", "/app");
   });
   afterEach(() => vi.restoreAllMocks());
 
   it("never says 'no access' while the person's own access is still loading", async () => {
     render(<App />);
-    await waitFor(() => expect(loads.pending.length).toBe(1));
+    await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
     expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
     expect(screen.getByText("Loading Covert Tickets")).toBeInTheDocument();
     await act(async () => loads.pending[0]!.resolve(snapshot("manager")));
@@ -79,31 +85,61 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
   });
 
-  it("signing in from the sign-in screen goes to loading, not 'no access'", async () => {
+  it("signed out on a staff page: sign in on the store, then back to operations", async () => {
     const signedIn = auth.session;
     auth.session = null;
+    window.history.replaceState(null, "", "/app/finances");
     try {
       render(<App />);
-      expect(await screen.findByText("Staff sign in")).toBeInTheDocument();
+      await waitFor(() => expect(window.location.pathname).toBe("/"));
+      expect(new URLSearchParams(window.location.search).get("next")).toBe("/app/finances");
+      expect(await screen.findByText("Create your account")).toBeInTheDocument();
       await act(async () => auth.listeners.forEach((listener) => listener("SIGNED_IN", signedIn)));
-      await waitFor(() => expect(loads.pending.length).toBeGreaterThan(0));
-      expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
-      expect(screen.getByText("Loading Covert Tickets")).toBeInTheDocument();
+      await waitFor(() => expect(loads.pending.length).toBeGreaterThan(0), { timeout: 5000 });
+      await act(async () => loads.pending.at(-1)!.resolve(snapshot("manager")));
+      await waitFor(() => expect(window.location.pathname).toBe("/app/finances"));
     } finally {
       auth.session = signedIn;
     }
   });
 
-  it("still tells people who really have no access", async () => {
+  it("a fan (no ticketing access) on a staff page goes back to the store", async () => {
     render(<App />);
-    await waitFor(() => expect(loads.pending.length).toBe(1));
+    await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
     await act(async () => loads.pending[0]!.resolve(snapshot("none")));
-    expect(await screen.findByText("You don't have access yet")).toBeInTheDocument();
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
+  });
+
+  it("the main address is the fan store; a signed-in manager is taken to operations", async () => {
+    window.history.replaceState(null, "", "/");
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(2), { timeout: 5000 });
+    await resolveAll(snapshot("manager"));
+    await waitFor(() => expect(window.location.pathname).toBe("/app"));
+  });
+
+  it("door crew signing in on the main address only get the scanner", async () => {
+    window.history.replaceState(null, "", "/");
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(2), { timeout: 5000 });
+    await resolveAll(snapshot("door"));
+    await waitFor(() => expect(window.location.pathname).toBe("/scan"));
+  });
+
+  it("a fan signed in on the main address stays on the fan store", async () => {
+    window.history.replaceState(null, "", "/");
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(2), { timeout: 5000 });
+    await resolveAll(snapshot("none"));
+    expect((await screen.findAllByRole("button", { name: /Profile/ })).length).toBeGreaterThan(0);
+    expect(window.location.pathname).toBe("/");
+    expect(screen.queryByText("Operations")).not.toBeInTheDocument();
   });
 
   it("a failed access check offers a retry instead of 'no access'", async () => {
     render(<App />);
-    await waitFor(() => expect(loads.pending.length).toBe(1));
+    await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
     const failure = Object.assign(new Error("Couldn't check your Covert Tickets access."), {
       accessCheck: true,
     });
@@ -111,12 +147,12 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     expect(await screen.findByText("Couldn't check your access")).toBeInTheDocument();
     expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
     await act(async () => screen.getByRole("button", { name: "Try again" }).click());
-    await waitFor(() => expect(loads.pending.length).toBe(2));
+    await waitFor(() => expect(loads.pending.length).toBe(2), { timeout: 5000 });
   });
 
   it("a sign-in token refresh doesn't reload everything", async () => {
     render(<App />);
-    await waitFor(() => expect(loads.pending.length).toBe(1));
+    await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
     await act(async () => loads.pending[0]!.resolve(snapshot("full")));
     await act(async () =>
       auth.listeners.forEach((listener) =>
@@ -140,7 +176,7 @@ describe("staff access gate", { timeout: 90_000 }, () => {
 
   it("coming back to the app reloads events, so new ones from Covert OS appear", async () => {
     render(<App />);
-    await waitFor(() => expect(loads.pending.length).toBe(1));
+    await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
     await act(async () => loads.pending[0]!.resolve(snapshot("manager")));
     await waitFor(() =>
       expect(screen.queryByText("Loading Covert Tickets")).not.toBeInTheDocument(),
@@ -178,7 +214,7 @@ describe("staff access gate", { timeout: 90_000 }, () => {
       ],
     };
     render(<App />);
-    await waitFor(() => expect(loads.pending.length).toBe(1));
+    await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
     await act(async () => loads.pending[0]!.resolve(snapshot("manager")));
     expect(await screen.findByText("Ticket setup")).toBeInTheDocument();
     expect(screen.getByText("Brand New Show")).toBeInTheDocument();

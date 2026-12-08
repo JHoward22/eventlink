@@ -13,7 +13,8 @@ describe("Covert Tickets as an installed app", () => {
     const manifest = JSON.parse(read("public/manifest.webmanifest"));
     expect(manifest.name).toBe("Covert Tickets");
     expect(manifest.display).toBe("standalone");
-    expect(manifest.start_url).toBe("/app");
+    // One address: the installed app opens on the fan store; signing in routes staff to their screens.
+    expect(manifest.start_url).toBe("/");
     expect(manifest.icons.map((icon: { sizes: string }) => icon.sizes)).toEqual([
       "192x192",
       "512x512",

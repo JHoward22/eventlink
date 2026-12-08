@@ -5,7 +5,7 @@
   "description": "Ticket sales, fans and door scanning for Covert events.",
   "lang": "en",
   "dir": "ltr",
-  "start_url": "/app",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "display_override": ["standalone", "minimal-ui"],

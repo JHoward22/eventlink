@@ -19,6 +19,7 @@ import {
   Plus,
   QrCode,
   Scan,
+  ScanLine,
   Search,
   Settings,
   ShoppingBag,
@@ -187,7 +188,8 @@ export function PromoterLayout({
   operationalStatus: OperationalStatus[];
   securityConfig: { requirePin: boolean };
   onUpdateSecurityConfig: (cfg: Partial<SecurityConfig>) => Promise<void>;
-  onEnterDoorMode: () => void;
+  /** Opens the door scanner (on one event when given its id), inside the app. */
+  onEnterDoorMode: (eventId?: string) => void;
   onPreviewCustomerStore: () => void;
   onResetDemo: () => Promise<void>;
   showToast: (m: string) => void;
@@ -687,6 +689,7 @@ export function PromoterLayout({
             ? { onManageTeam: () => setActiveTab("team"), onOpenIntegrations: () => setActiveTab("integrations") }
             : {})}
           covertOsBaseUrl={covertOsBaseUrl}
+          onOpenScanner={() => onEnterDoorMode(viewingEvent.id)}
         />
       );
     }
@@ -2147,6 +2150,7 @@ function EventManagementView({
   onResolveCancellation,
   onRefundOrder,
   onManageTeam,
+  onOpenScanner,
 }: {
   event: Event;
   tickets: TicketRecord[];
@@ -2171,6 +2175,8 @@ function EventManagementView({
   onResolveCancellation: (requestId: string, approve: boolean, note?: string) => Promise<void>;
   onRefundOrder?: (input: RefundOrderInput) => Promise<{ status: string }>;
   onManageTeam?: () => void;
+  /** Door scanner for this event (managers and admins can always scan). */
+  onOpenScanner?: () => void;
   /** Managers: open Settings › Integrations when nothing can send. */
   onOpenIntegrations?: () => void;
   covertOsBaseUrl?: string | undefined;
@@ -2308,13 +2314,17 @@ function EventManagementView({
             title={event.name}
             onBack={onBack}
             rightAction={
-              <button
-                type="button"
-                onClick={onEditEvent}
-                className="min-h-[36px] px-3 rounded-full bg-white/[0.07] border border-white/10 text-[12px] font-semibold text-white/80"
-              >
-                Edit
-              </button>
+              <div className="flex items-center gap-1.5">
+                {onOpenScanner && (
+                  <Button variant="primary" size="sm" onClick={onOpenScanner} aria-label={`Scan tickets for ${event.name}`}>
+                    <ScanLine size={15} />
+                    Scan
+                  </Button>
+                )}
+                <Button variant="secondary" size="sm" onClick={onEditEvent}>
+                  Edit
+                </Button>
+              </div>
             }
           />
         }

@@ -7,7 +7,6 @@ import {
   ChevronRight,
   CheckCircle2,
   CreditCard,
-  Filter,
   House,
   LogIn,
   Lock,
@@ -35,7 +34,6 @@ import {
   hapticFeedback,
 } from "./MobileShell";
 import { hasSupabaseConfig, requireSupabase } from "../integrations/supabase/client";
-import { Drawer } from "vaul";
 import { getTicketingService } from "../services";
 import type { FeeConfig } from "../services/TicketingService";
 import { serviceFeeFor } from "../fees";
@@ -56,6 +54,7 @@ export function CustomerLayout({
   showToast,
   onSwitchToPromoter,
   onViewEvent,
+  onSignedIn,
 }: {
   events: Event[];
   tickets: TicketRecord[];
@@ -88,6 +87,8 @@ export function CustomerLayout({
   onSwitchToPromoter?: () => void;
   /** A fan opened an event's ticket page (counts as a page visit). */
   onViewEvent?: (eventId: string) => void;
+  /** Someone signed in from the profile: the app sends staff and door crew to their screens. */
+  onSignedIn?: () => void;
 }) {
   // An event page address may use the event's id or its public link name (/events/<slug>).
   const findEvent = (key: string) =>
@@ -98,10 +99,12 @@ export function CustomerLayout({
   const [selectedTier, setSelectedTier] = useState<TicketTier | null>(null);
   const [quantity, setQuantity] = useState(1);
   const [isCheckout, setIsCheckout] = useState(false);
+  // Posh-style: the event page has one "Get tickets" button; tickets are picked on their own screen.
+  const [choosingTickets, setChoosingTickets] = useState(false);
+  const [carriedCodes, setCarriedCodes] = useState<{ accessCode?: string; promoCode?: string }>({});
   const [confirmedTicket, setConfirmedTicket] = useState<TicketRecord | null>(null);
   const [claimToken, setClaimToken] = useState("");
   const [claimBusy, setClaimBusy] = useState(false);
-  const [fanSignInContact, setFanSignInContact] = useState("");
   const [claimError, setClaimError] = useState<string | null>(null);
   const [retrievalStarted, setRetrievalStarted] = useState(false);
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
@@ -111,10 +114,22 @@ export function CustomerLayout({
 
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearch, setShowSearch] = useState(false);
-  const [filter, setFilter] = useState<"upcoming" | "past" | "tickets">("upcoming");
-  const [categoryFilter, setCategoryFilter] = useState<string>("All");
-  const [showFilters, setShowFilters] = useState(false);
-  const [fanNav, setFanNav] = useState<"home" | "tickets" | "profile">("home");
+  const [filter, setFilter] = useState<"upcoming" | "past">("upcoming");
+  // Home and Profile. My tickets, payment methods and personal info are pages inside Profile.
+  // /tickets and pass links open My tickets; ?signin=1 (from a staff page) opens the sign-in.
+  const [fanNav, setFanNav] = useState<"home" | "profile">(() => {
+    const path = window.location.pathname;
+    const params = new URLSearchParams(window.location.search);
+    return path === "/tickets" || path.startsWith("/passes") || params.get("signin") === "1" ? "profile" : "home";
+  });
+  const [profilePage, setProfilePage] = useState<FanProfilePage>(() => {
+    const path = window.location.pathname;
+    return path === "/tickets" || path.startsWith("/passes") ? "tickets" : null;
+  });
+  const openMyTickets = () => {
+    setFanNav("profile");
+    setProfilePage("tickets");
+  };
 
   useEffect(() => {
     if (initialEventId) {
@@ -153,8 +168,7 @@ export function CustomerLayout({
 
       await onClaimOrder(token);
       setClaimToken("");
-      setFanNav("tickets");
-      setFilter("tickets");
+      openMyTickets();
       showToast("Private ticket link loaded.");
     } catch (error) {
       setClaimError(error instanceof Error ? error.message : "Unable to claim this purchase.");
@@ -173,6 +187,7 @@ export function CustomerLayout({
       const rest = params.toString();
       window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
       setFanNav("profile");
+      setProfilePage("payments");
       showToast(cards === "saved" ? "Card saved to your profile." : "No card was added.");
       return;
     }
@@ -190,8 +205,7 @@ export function CustomerLayout({
     if (outcome !== "success" || !sessionId || !onConfirmPaidCheckout) return;
     let stopped = false;
     setPaidReturn("waiting");
-    setFanNav("tickets");
-    setFilter("tickets");
+    openMyTickets();
     const poll = async (attempt: number) => {
       if (stopped) return;
       try {
@@ -230,8 +244,7 @@ export function CustomerLayout({
     if (token.length < 32) return;
     setRetrievalStarted(true);
     setClaimToken(token);
-    setFanNav("tickets");
-    setFilter("tickets");
+    openMyTickets();
     void claimGuestOrder(token);
   }, [retrievalStarted]);
 
@@ -260,6 +273,8 @@ export function CustomerLayout({
         quantity={quantity}
         userProfile={userProfile}
         setUserProfile={setUserProfile}
+        initialAccessCode={carriedCodes.accessCode}
+        initialPromoCode={carriedCodes.promoCode}
         onBack={() => setIsCheckout(false)}
         onConfirm={async (
           accessCode,
@@ -280,6 +295,26 @@ export function CustomerLayout({
           });
           setConfirmedTicket(newTicket);
           setIsCheckout(false);
+          setChoosingTickets(false);
+        }}
+      />
+    );
+  }
+
+  if (choosingTickets && activeSelectedEvent) {
+    return (
+      <TicketSelectView
+        event={activeSelectedEvent}
+        userProfile={userProfile}
+        showToast={showToast}
+        onBack={() => setChoosingTickets(false)}
+        onUnlockEvent={onUnlockEvent}
+        onRequestVipTable={onRequestVipTable}
+        onContinue={(tier, qty, codes) => {
+          setSelectedTier(tier);
+          setQuantity(qty);
+          setCarriedCodes(codes);
+          setIsCheckout(true);
         }}
       />
     );
@@ -291,34 +326,10 @@ export function CustomerLayout({
         event={activeSelectedEvent}
         showToast={showToast}
         onBack={() => setSelectedEvent(null)}
-        onRequestVipTable={onRequestVipTable}
-        onUnlockEvent={onUnlockEvent}
-        onSelectTier={(tier, qty) => {
-          setSelectedTier(tier);
-          setQuantity(qty);
-          setIsCheckout(true);
-        }}
-        userProfile={userProfile}
-        onQuickRSVP={async () => {
-          if (!userProfile) return;
-          try {
-            const newTicket = await onPurchaseComplete({
-              event: activeSelectedEvent,
-              tier: activeSelectedEvent.tiers[0],
-              quantity: 1,
-              customerInfo: userProfile,
-            });
-            setConfirmedTicket(newTicket);
-            showToast("RSVP confirmed!");
-          } catch (err) {
-            showToast(err instanceof Error ? err.message : "Unable to confirm RSVP.");
-          }
-        }}
+        onChooseTickets={() => setChoosingTickets(true)}
       />
     );
   }
-
-  const categories = ["All", "4th Rope Wrestling", "Westside Gunn", "Afterparty"];
 
   const filteredEvents = events.filter((e) => {
     if (e.status === "Draft" || e.isTemplate) return false;
@@ -326,11 +337,8 @@ export function CustomerLayout({
       e.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       e.venue.toLowerCase().includes(searchQuery.toLowerCase()) ||
       e.city.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesCategory = categoryFilter === "All" || e.category === categoryFilter;
     const isPast = e.isPast || e.status === "Ended";
-    if (filter === "upcoming") return matchesSearch && matchesCategory && !isPast;
-    if (filter === "past") return matchesSearch && matchesCategory && isPast;
-    return matchesSearch && matchesCategory;
+    return matchesSearch && (filter === "past" ? isPast : !isPast);
   });
 
   const openFanHome = () => {
@@ -339,22 +347,16 @@ export function CustomerLayout({
     setShowSearch(false);
   };
 
-  const openFanTickets = () => {
-    setFanNav("tickets");
-    setFilter("tickets");
-    setShowSearch(false);
-  };
-
   const openFanProfile = () => {
     setFanNav("profile");
+    setProfilePage(null);
     setShowSearch(false);
   };
 
   const fanBottomBar = (
-    <nav className="fan-bottom-nav grid grid-cols-3 gap-1 md:hidden" aria-label="Fan navigation">
+    <nav className="fan-bottom-nav grid grid-cols-2 gap-1 md:hidden" aria-label="Fan navigation">
       {[
         { id: "home", label: "Home", icon: House, onClick: openFanHome },
-        { id: "tickets", label: "Tickets", icon: Ticket, onClick: openFanTickets },
         { id: "profile", label: "Profile", icon: User, onClick: openFanProfile },
       ].map((item) => {
         const Icon = item.icon;
@@ -386,7 +388,6 @@ export function CustomerLayout({
       >
         {[
           { id: "home", label: "Discover", onClick: openFanHome },
-          { id: "tickets", label: "My tickets", onClick: openFanTickets },
           { id: "profile", label: "Profile", onClick: openFanProfile },
         ].map((item) => (
           <button
@@ -404,9 +405,9 @@ export function CustomerLayout({
           <button
             type="button"
             onClick={onSwitchToPromoter}
-            className="hidden min-h-9 rounded-lg border border-[#F59E0B]/25 bg-[#F59E0B]/10 px-3 text-[12px] font-bold text-[#FBBF24] lg:inline-flex lg:items-center"
+            className="co-press inline-flex min-h-9 items-center rounded-[10px] border border-[#F59E0B]/25 bg-[#F59E0B]/10 px-3 text-[12px] font-bold text-[#FBBF24]"
           >
-            Ticket operations
+            Operations
           </button>
         )}
         <button
@@ -425,160 +426,31 @@ export function CustomerLayout({
         >
           <Search size={19} />
         </button>
-        <button
-          type="button"
-          aria-label="Filter events"
-          onClick={() => setShowFilters(true)}
-          className={`flex min-h-[44px] min-w-[44px] items-center justify-center rounded-full border transition-colors ${
-            categoryFilter !== "All"
-              ? "border-[#F59E0B] bg-[#F59E0B] text-[#160f02]"
-              : "border-white/10 text-[#a0a0a7] hover:text-white"
-          }`}
-        >
-          <Filter size={19} />
-        </button>
       </div>
     </header>
   );
 
-  if (fanNav === "profile") {
-    return (
-      <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
-        <FanProfileView
-          userProfile={userProfile}
-          setUserProfile={setUserProfile}
-          onOpenTickets={openFanTickets}
-          showToast={showToast}
-        />
-      </MobileScreen>
-    );
-  }
-
-  return (
-    <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
-      <div className="space-y-8">
-        {paidReturn && (
-          <div className="flex items-center gap-3 rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.07] p-4" role="status">
-            {paidReturn === "waiting" && (
-              <div className="size-5 shrink-0 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
-            )}
-            <p className="text-[13px] text-[#F0F1F5]">
-              {paidReturn === "waiting"
-                ? "Payment received. Getting your tickets ready…"
-                : "Payment received. Your tickets are taking a little longer; they'll also arrive by email."}
-            </p>
-          </div>
-        )}
-        <AnimatePresence>
-          {showSearch && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              className="overflow-hidden md:hidden"
-            >
-              <div className="relative">
-                <Search
-                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#676C7A]"
-                  size={17}
-                />
-                <input
-                  autoFocus
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Search shows, venues, cities..."
-                  className="co-input pl-10"
-                />
-              </div>
-            </motion.div>
+  const myTicketsPage = (
+    <div className="space-y-4">
+      {paidReturn && (
+        <div className="flex items-center gap-3 rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.07] p-4" role="status">
+          {paidReturn === "waiting" && (
+            <div className="size-5 shrink-0 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
           )}
-        </AnimatePresence>
-
-        {/* Posh tab bar filter + Tablet/Desktop Inline Search */}
-        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-          <div className="posh-tab-bar shrink-0 -mx-0.5 px-0.5">
-            {[
-              { id: "upcoming", label: "Upcoming" },
-              { id: "past", label: "Past" },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  hapticFeedback("light");
-                  setFilter(tab.id as "upcoming" | "past" | "tickets");
-                  setFanNav("home");
-                }}
-                className={filter === tab.id ? "is-active" : ""}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="hidden md:block relative flex-1 max-w-[380px]">
-            <Search
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#676C7A]"
-              size={16}
-            />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search shows, venues, cities..."
-              className="co-input pl-10 py-2.5 text-[13px]"
-            />
-          </div>
+          <p className="text-[13px] text-[#F0F1F5]">
+            {paidReturn === "waiting"
+              ? "Payment received. Getting your tickets ready…"
+              : "Payment received. Your tickets are taking a little longer; they'll also arrive by email."}
+          </p>
         </div>
-
-        {filter === "tickets" ? (
-          <div className="space-y-4">
-            {!userProfile ? (
-              <div className="py-8 space-y-6 max-w-[360px] mx-auto">
-                <div className="text-center space-y-2">
-                  <div className="mx-auto h-14 w-14 rounded-full bg-[#F5A524]/15 flex items-center justify-center">
-                    <Ticket size={22} className="text-[#F5A524]" />
-                  </div>
-                  <h3 className="text-[20px] font-bold text-white">Access your tickets</h3>
-                  <p className="text-[13px] text-white/50">
-                    Enter your phone number or email to sign in and view your tickets.
-                  </p>
-                </div>
-                <div className="space-y-3">
-                  <input
-                    value={fanSignInContact}
-                    onChange={(e) => setFanSignInContact(e.target.value)}
-                    placeholder="Phone number or email"
-                    className="co-input"
-                    type="text"
-                    inputMode="email"
-                  />
-                  <Button
-                    variant="primary"
-                    className="w-full"
-                    disabled={fanSignInContact.trim().length < 5}
-                    onClick={() => {
-                      const contact = fanSignInContact.trim();
-                      const isEmail = contact.includes("@");
-                      setUserProfile({
-                        name: "",
-                        email: isEmail ? contact : "",
-                        phone: !isEmail ? contact : "",
-                      });
-                      setFanSignInContact("");
-                      showToast("Signed in successfully!");
-                    }}
-                  >
-                    Sign in
-                  </Button>
-                </div>
-              </div>
-            ) : tickets.length === 0 ? (
+      )}
+      {tickets.length === 0 ? (
               <Card className="py-12 text-center space-y-3">
                 <Ticket size={36} className="mx-auto text-zinc-600" />
                 <p className="text-sm text-zinc-400">
                   No active passes yet. Grab tickets to an upcoming show.
                 </p>
-                <Button variant="primary" onClick={() => setFilter("upcoming")} className="mx-auto">
+                <Button variant="primary" onClick={openFanHome} className="mx-auto">
                   Browse Shows
                 </Button>
               </Card>
@@ -683,8 +555,108 @@ export function CustomerLayout({
                 )}
               </div>
             )}
+      <section className="space-y-2 pt-2" aria-label="Find a guest order">
+        <h3 className="co-section-label">Bought as a guest?</h3>
+        <p className="text-[12.5px] text-white/45">Paste the ticket link from your text or email.</p>
+        <div className="flex gap-2">
+          <input
+            aria-label="Ticket link"
+            value={claimToken}
+            onChange={(e) => setClaimToken(e.target.value)}
+            placeholder="https://…/passes?token=…"
+            className="co-input !min-h-10 !py-2 !text-sm flex-1"
+          />
+          <Button variant="secondary" size="sm" disabled={claimBusy || claimToken.trim().length < 10} onClick={() => void claimGuestOrder()}>
+            {claimBusy ? "Opening…" : "Open"}
+          </Button>
+        </div>
+        {claimError && <p className="text-[12px] text-red-300">{claimError}</p>}
+      </section>
+    </div>
+  );
+
+  if (fanNav === "profile") {
+    return (
+      <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
+        <FanProfileView
+          userProfile={userProfile}
+          setUserProfile={setUserProfile}
+          showToast={showToast}
+          page={profilePage}
+          onPage={setProfilePage}
+          ticketCount={tickets.length}
+          ticketsPage={myTicketsPage}
+          onSignedIn={onSignedIn}
+        />
+      </MobileScreen>
+    );
+  }
+
+  return (
+    <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
+      <div className="space-y-8">
+        <AnimatePresence>
+          {showSearch && (
+            <motion.div
+              initial={{ height: 0, opacity: 0 }}
+              animate={{ height: "auto", opacity: 1 }}
+              exit={{ height: 0, opacity: 0 }}
+              className="overflow-hidden md:hidden"
+            >
+              <div className="relative">
+                <Search
+                  className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#676C7A]"
+                  size={17}
+                />
+                <input
+                  autoFocus
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search shows, venues, cities..."
+                  className="co-input pl-10"
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Posh tab bar filter + Tablet/Desktop Inline Search */}
+        <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div className="posh-tab-bar shrink-0 -mx-0.5 px-0.5">
+            {[
+              { id: "upcoming", label: "Upcoming" },
+              { id: "past", label: "Past" },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  hapticFeedback("light");
+                  setFilter(tab.id as "upcoming" | "past");
+                  setFanNav("home");
+                }}
+                className={filter === tab.id ? "is-active" : ""}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
-        ) : (
+
+          <div className="hidden md:block relative flex-1 max-w-[380px]">
+            <Search
+              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#676C7A]"
+              size={16}
+            />
+            <input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search shows, venues, cities..."
+              className="co-input pl-10 py-2.5 text-[13px]"
+            />
+          </div>
+        </div>
+
+        {(
           <div className="space-y-6">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
               {filteredEvents.map((event, i) => {
@@ -742,69 +714,58 @@ export function CustomerLayout({
             {filteredEvents.length === 0 && (
               <Card className="py-12 text-center space-y-3">
                 <Search size={32} className="mx-auto text-[#676C7A]" />
-                <p className="text-sm text-[#8C92A0]">No {filter} events match your filters.</p>
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setSearchQuery("");
-                    setCategoryFilter("All");
-                    setShowSearch(false);
-                  }}
-                  className="mx-auto"
-                >
-                  Reset Filters
-                </Button>
+                <p className="text-sm text-[#8C92A0]">
+                  {searchQuery ? `No ${filter} events match “${searchQuery}”.` : filter === "past" ? "No past events yet." : "No upcoming events right now. Check back soon."}
+                </p>
+                {searchQuery && (
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      setSearchQuery("");
+                      setShowSearch(false);
+                    }}
+                    className="mx-auto"
+                  >
+                    Clear search
+                  </Button>
+                )}
               </Card>
             )}
           </div>
         )}
       </div>
 
-      <Drawer.Root open={showFilters} onOpenChange={setShowFilters}>
-        <Drawer.Portal>
-          <Drawer.Overlay className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm" />
-          <Drawer.Content className="fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-[1.75rem] border-t border-white/[0.08] bg-[#111111] px-5 pt-5 pb-8 focus:outline-none">
-            <div className="mx-auto mb-5 h-[3px] w-10 rounded-full bg-white/20" />
-            <h3 className="mb-4 text-[18px] font-bold text-white tracking-[-0.02em]">Filter by Brand / Roster</h3>
-            <div className="grid grid-cols-2 gap-2.5">
-              {categories.map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setCategoryFilter(cat)}
-                  className={`min-h-[44px] rounded-xl co-press px-3 text-[13px] font-semibold border transition-colors ${
-                    categoryFilter === cat
-                      ? "border-[#F5A524]/40 bg-[#F5A524]/10 text-[#F5A524]"
-                      : "border-white/[0.08] bg-white/[0.04] text-white/50"
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-            <Button variant="primary" className="mt-5 w-full" onClick={() => setShowFilters(false)}>
-              Apply Filter
-            </Button>
-          </Drawer.Content>
-        </Drawer.Portal>
-      </Drawer.Root>
     </MobileScreen>
   );
 }
 
+export type FanProfilePage = null | "tickets" | "payments" | "details";
+
+/**
+ * Profile: signed out, "Create account" (or sign in). Signed in, a hub that opens My tickets, Payment
+ * methods and Personal info as their own pages. Fans only ever see their own things here.
+ */
 function FanProfileView({
   userProfile,
   setUserProfile,
-  onOpenTickets,
   showToast,
+  page,
+  onPage,
+  ticketCount,
+  ticketsPage,
+  onSignedIn,
 }: {
   userProfile: { name: string; email: string; phone: string } | null;
   setUserProfile: (profile: { name: string; email: string; phone: string } | null) => void;
-  onOpenTickets: () => void;
   showToast: (message: string) => void;
+  page: FanProfilePage;
+  onPage: (page: FanProfilePage) => void;
+  ticketCount: number;
+  ticketsPage: React.ReactNode;
+  onSignedIn?: () => void;
 }) {
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [mode, setMode] = useState<"signin" | "signup">("signup");
   const [name, setName] = useState(userProfile?.name || "");
   const [email, setEmail] = useState(userProfile?.email || "");
   const [phone, setPhone] = useState(userProfile?.phone || "");
@@ -864,6 +825,7 @@ function FanProfileView({
       setUserProfile(profile);
       setSignedInEmail(response.data.session?.user.email || null);
       setPassword("");
+      if (response.data.session) onSignedIn?.();
       showToast(
         response.data.session
           ? "You're signed in."
@@ -901,6 +863,7 @@ function FanProfileView({
     if (!demo) await requireSupabase().auth.signOut();
     setSignedInEmail(null);
     setUserProfile(null);
+    onPage(null);
     showToast("Signed out.");
   };
 
@@ -914,27 +877,51 @@ function FanProfileView({
       .toUpperCase() || "F";
   const detailsChanged = name.trim() !== savedDetails.name.trim() || phone.trim() !== savedDetails.phone.trim();
 
+  const back = (title: string) => (
+    <div className="space-y-3">
+      <button type="button" className="co-text-button inline-flex items-center gap-1" onClick={() => onPage(null)}>
+        <ArrowLeft size={14} /> Profile
+      </button>
+      <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-white">{title}</h1>
+    </div>
+  );
+
+  // My tickets also works without an account: a guest's passes from this visit or a pasted ticket link.
+  if (page === "tickets") {
+    return (
+      <div className="mx-auto w-full max-w-3xl space-y-5 pb-8 pt-2">
+        {back("My tickets")}
+        {ticketsPage}
+      </div>
+    );
+  }
+
   if (!signedIn) {
     return (
       <div className="mx-auto w-full max-w-md space-y-6 pb-8 pt-2">
         <div className="space-y-1.5">
-          <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-white">Your profile</h1>
+          <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-white">
+            {mode === "signup" ? "Create your account" : "Welcome back"}
+          </h1>
           <p className="text-[13.5px] leading-5 text-white/50">
-            Optional. Keep your passes together, check out faster and save cards for next time.
+            Keep your tickets in one place, check out faster and save cards for next time.
           </p>
         </div>
 
-        <div className="posh-tab-bar" role="tablist" aria-label="Profile">
-          {(["signin", "signup"] as const).map((item) => (
+        <div className="posh-tab-bar" role="tablist" aria-label="Account">
+          {(["signup", "signin"] as const).map((item) => (
             <button
               key={item}
               type="button"
               role="tab"
               aria-selected={mode === item}
               className={mode === item ? "is-active" : ""}
-              onClick={() => setMode(item)}
+              onClick={() => {
+                setMode(item);
+                setError(null);
+              }}
             >
-              {item === "signin" ? "Sign in" : "Create profile"}
+              {item === "signin" ? "Sign in" : "Create account"}
             </button>
           ))}
         </div>
@@ -985,56 +972,48 @@ function FanProfileView({
           onClick={() => void authenticate()}
         >
           <LogIn size={16} />
-          {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create profile"}
+          {busy ? "Please wait…" : mode === "signin" ? "Sign in" : "Create account"}
         </Button>
+
+        <button
+          type="button"
+          onClick={() => onPage("tickets")}
+          className="co-press flex w-full items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] px-4 py-3.5 text-left hover:border-white/[0.12]"
+        >
+          <Ticket size={17} className="shrink-0 text-white/45" />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13.5px] text-white">
+              {ticketCount > 0 ? `Tickets from this visit (${ticketCount})` : "Bought as a guest?"}
+            </span>
+            <span className="block text-[12px] text-white/45">
+              {ticketCount > 0 ? "Open your passes" : "Open your tickets with the link from your text or email"}
+            </span>
+          </span>
+          <ChevronRight size={16} className="shrink-0 text-white/30" />
+        </button>
       </div>
     );
   }
 
-  return (
-    <div className="mx-auto w-full max-w-2xl space-y-7 pb-8 pt-2">
-      <header className="flex items-center gap-4">
-        <div className="relative grid size-16 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#F8B23A] to-[#B4690E] text-[20px] font-bold text-[#140e02] shadow-[0_8px_24px_-10px_rgba(245,158,11,0.6)]">
-          {initials}
-        </div>
-        <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[22px] font-semibold tracking-[-0.02em] text-white">{name || "Your profile"}</h1>
-          <p className="truncate text-[13.5px] text-white/50">{signedInEmail || email || "Demo profile"}</p>
-        </div>
-        {!demo && (
-          <Button variant="ghost" size="sm" onClick={() => void signOut()} aria-label="Sign out">
-            <LogOut size={15} />
-            <span className="hidden sm:inline">Sign out</span>
-          </Button>
+  if (page === "payments") {
+    return (
+      <div className="mx-auto w-full max-w-2xl space-y-5 pb-8 pt-2">
+        {back("Payment methods")}
+        <PaymentMethods showToast={showToast} />
+      </div>
+    );
+  }
+
+  if (page === "details") {
+    return (
+      <div className="mx-auto w-full max-w-2xl space-y-5 pb-8 pt-2">
+        {back("Personal info")}
+        {error && (
+          <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/[0.08] px-3.5 py-3 text-[13px] text-red-200">
+            {error}
+          </p>
         )}
-      </header>
-
-      <button
-        type="button"
-        onClick={onOpenTickets}
-        className="co-press flex w-full items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.03] px-4 py-3.5 text-left hover:border-white/[0.12]"
-      >
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#F5A524]/10 text-[#F5A524]">
-          <Ticket size={17} />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block text-[14px] font-medium text-white">My tickets</span>
-          <span className="block text-[12.5px] text-white/45">Passes for upcoming and past events</span>
-        </span>
-        <ChevronRight size={16} className="shrink-0 text-white/30" />
-      </button>
-
-      {error && (
-        <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/[0.08] px-3.5 py-3 text-[13px] text-red-200">
-          {error}
-        </p>
-      )}
-
-      <section className="space-y-3" aria-label="Personal details">
-        <div>
-          <h2 className="co-section-label">Personal details</h2>
-          <p className="mt-1 text-[12.5px] text-white/45">Fills in checkout for you.</p>
-        </div>
+        <p className="text-[12.5px] text-white/45">Used to fill in checkout and send your passes.</p>
         <div className="co-field-group">
           <label className="co-field">
             <span>Name</span>
@@ -1049,13 +1028,12 @@ function FanProfileView({
             <input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
           </label>
         </div>
-        {detailsChanged && (
-          <div className="flex gap-2">
-            <Button size="sm" disabled={busy || !name.trim()} onClick={() => void saveProfile()}>
-              {busy ? "Saving…" : "Save changes"}
-            </Button>
+        <div className="flex gap-2">
+          <Button disabled={busy || !name.trim() || !detailsChanged} onClick={() => void saveProfile()}>
+            {busy ? "Saving…" : "Save changes"}
+          </Button>
+          {detailsChanged && (
             <Button
-              size="sm"
               variant="ghost"
               disabled={busy}
               onClick={() => {
@@ -1065,11 +1043,64 @@ function FanProfileView({
             >
               Cancel
             </Button>
-          </div>
-        )}
-      </section>
+          )}
+        </div>
+      </div>
+    );
+  }
 
-      <PaymentMethods showToast={showToast} />
+  const rows: { id: Exclude<FanProfilePage, null>; label: string; hint: string; icon: typeof Ticket }[] = [
+    {
+      id: "tickets",
+      label: "My tickets",
+      hint: ticketCount ? `${ticketCount} ${ticketCount === 1 ? "pass" : "passes"}` : "Your passes for upcoming and past events",
+      icon: Ticket,
+    },
+    { id: "payments", label: "Payment methods", hint: "Saved cards for faster checkout", icon: CreditCard },
+    { id: "details", label: "Personal info", hint: "Name, email and mobile", icon: User },
+  ];
+
+  return (
+    <div className="mx-auto w-full max-w-2xl space-y-7 pb-8 pt-2">
+      <header className="flex items-center gap-4">
+        <div className="relative grid size-16 shrink-0 place-items-center rounded-full bg-gradient-to-br from-[#F8B23A] to-[#B4690E] text-[20px] font-bold text-[#140e02] shadow-[0_8px_24px_-10px_rgba(245,158,11,0.6)]">
+          {initials}
+        </div>
+        <div className="min-w-0 flex-1">
+          <h1 className="truncate text-[22px] font-semibold tracking-[-0.02em] text-white">{name || "Your profile"}</h1>
+          <p className="truncate text-[13.5px] text-white/50">{signedInEmail || email || "Demo profile"}</p>
+        </div>
+      </header>
+
+      <nav className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.02]" aria-label="Profile">
+        {rows.map((row) => {
+          const Icon = row.icon;
+          return (
+            <button
+              key={row.id}
+              type="button"
+              onClick={() => onPage(row.id)}
+              className="co-press flex w-full items-center gap-3 border-b border-white/[0.05] px-4 py-3.5 text-left last:border-b-0 hover:bg-white/[0.02]"
+            >
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#F5A524]/10 text-[#F5A524]">
+                <Icon size={17} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block text-[14px] font-medium text-white">{row.label}</span>
+                <span className="block truncate text-[12.5px] text-white/45">{row.hint}</span>
+              </span>
+              <ChevronRight size={16} className="shrink-0 text-white/30" />
+            </button>
+          );
+        })}
+      </nav>
+
+      {!demo && (
+        <Button variant="ghost" className="w-full" onClick={() => void signOut()}>
+          <LogOut size={15} />
+          Sign out
+        </Button>
+      )}
     </div>
   );
 }
@@ -1214,43 +1245,15 @@ export function PaymentMethods({ showToast }: { showToast: (message: string) => 
 export function EventDetailView({
   event,
   onBack,
-  onSelectTier,
-  onRequestVipTable,
-  onUnlockEvent,
-  userProfile,
-  onQuickRSVP,
+  onChooseTickets,
   showToast,
 }: {
   event: Event;
   onBack: () => void;
-  onSelectTier: (tier: TicketTier, qty: number) => void;
-  onRequestVipTable: (payload: {
-    eventId: string;
-    name: string;
-    phone: string;
-    email?: string;
-    guests: number;
-    notes?: string;
-  }) => Promise<void>;
-  onUnlockEvent: (eventId: string, accessCode: string) => Promise<void>;
-  userProfile: { name: string; email: string; phone: string } | null;
-  onQuickRSVP: () => void;
+  /** Opens the ticket screen (promo code, ticket types, quantities). */
+  onChooseTickets: () => void;
   showToast: (m: string) => void;
 }) {
-  const [quantities, setQuantities] = useState<Record<string, number>>({});
-  const [showVipForm, setShowVipForm] = useState(false);
-  const [tableInquirySent, setTableInquirySent] = useState(false);
-  const [vipForm, setVipForm] = useState({
-    name: userProfile?.name || "",
-    phone: userProfile?.phone || "",
-    email: userProfile?.email || "",
-    guests: 6,
-    notes: "",
-  });
-  const [vipSubmitting, setVipSubmitting] = useState(false);
-  const [accessCode, setAccessCode] = useState("");
-  const [accessBusy, setAccessBusy] = useState(false);
-  const [accessError, setAccessError] = useState<string | null>(null);
   const [details, setDetails] = useState<PublicEventDetails | null>(null);
 
   useEffect(() => {
@@ -1267,78 +1270,54 @@ export function EventDetailView({
     };
   }, [event.id]);
 
-  const isRSVPOnly = !!event.isRSVPOnly;
-  const hasUserInfo = !!(
-    userProfile &&
-    userProfile.name &&
-    (userProfile.email || userProfile.phone)
-  );
-
-  const updateQty = (id: string, delta: number, remaining: number) => {
-    const current = quantities[id] || 0;
-    const maxAllowed = Math.min(8, remaining);
-    const next = Math.max(0, Math.min(maxAllowed, current + delta));
-    if (delta > 0) {
-      setQuantities({ [id]: next });
-    } else {
-      setQuantities({ ...quantities, [id]: next });
-    }
-  };
-
-  const selectedTier = event.tiers.find((t) => (quantities[t.id] || 0) > 0);
-  const totalSelected = selectedTier ? quantities[selectedTier.id] : 0;
-
-  const handleAction = () => {
-    if (isRSVPOnly) {
-      if (hasUserInfo) onQuickRSVP();
-      else onSelectTier(event.tiers[0], 1);
-      return;
-    }
-    if (selectedTier) {
-      onSelectTier(selectedTier, totalSelected);
-    }
-  };
+  const ended = Boolean(event.isPast || event.status === "Ended");
+  const onSale = event.tiers.filter((tier) => Math.max(0, tier.quantity - tier.sold) > 0);
+  const allFree =
+    event.tiers.length > 0 && event.tiers.every((tier) => tier.kind === "rsvp" || tier.price === 0);
+  const fromPrice = onSale.length
+    ? Math.min(...onSale.filter((t) => t.price > 0).map((t) => t.price))
+    : 0;
+  const soldOut = !ended && event.tiers.length > 0 && onSale.length === 0;
+  const hasTickets = !ended && event.tiers.length > 0;
 
   return (
     <MobileScreen
       noPadding
       bottomBar={
-        <Button
-          disabled={!isRSVPOnly && totalSelected === 0}
-          onClick={handleAction}
-          variant="primary"
-          className="w-full min-h-[52px] text-[16px] font-bold"
-        >
-          {isRSVPOnly
-            ? hasUserInfo
-              ? "Confirm RSVP"
-              : "RSVP"
-            : totalSelected > 0 && selectedTier
-              ? selectedTier.kind === "rsvp" || selectedTier.price === 0
-                ? `RSVP · ${totalSelected} ${totalSelected === 1 ? "spot" : "spots"} · Free`
-                : `Get Tickets · $${(selectedTier.price * totalSelected).toLocaleString()}`
-              : event.tiers.length > 0 &&
-                  event.tiers.every((tier) => tier.kind === "rsvp" || tier.price === 0)
-                ? "Choose your RSVP"
-                : "Select tickets"}
-        </Button>
+        ended ? (
+          <p className="py-3 text-center text-[13px] text-white/45">This event has ended.</p>
+        ) : !hasTickets ? (
+          <p className="py-3 text-center text-[13px] text-white/45">Tickets aren't on sale yet.</p>
+        ) : (
+          <Button
+            disabled={soldOut}
+            onClick={onChooseTickets}
+            variant="primary"
+            size="lg"
+            className="w-full"
+          >
+            {soldOut
+              ? "Sold out"
+              : allFree
+                ? "RSVP"
+                : Number.isFinite(fromPrice) && fromPrice > 0
+                  ? `Get tickets · from $${fromPrice.toFixed(2)}`
+                  : "Get tickets"}
+          </Button>
+        )
       }
     >
       {/* Hero image with floating back + share */}
       <div className="relative">
         <div className="w-full" style={{ aspectRatio: "1 / 1" }}>
-          <EventImage
-            src={resolveEventImage(event.image)}
-            alt={event.name}
-            className="w-full h-full object-cover"
-          />
+          <EventImage src={resolveEventImage(event.image)} alt={event.name} className="w-full h-full object-cover" />
         </div>
         <div className="absolute inset-x-0 top-0 safe-top flex items-start justify-between px-4 pt-4">
           <button
             type="button"
             aria-label="Back"
             onClick={onBack}
-            className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-white"
+            className="co-press flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-white"
           >
             <ArrowLeft size={20} />
           </button>
@@ -1346,26 +1325,21 @@ export function EventDetailView({
             type="button"
             aria-label="Share event"
             onClick={() => {
-              const url = `${window.location.origin}/?event=${event.id}`;
+              const url = `${window.location.origin}/events/${encodeURIComponent(event.publicSlug || event.id)}`;
               navigator.clipboard?.writeText(url);
               showToast("Event link copied!");
             }}
-            className="flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-white"
+            className="co-press flex min-h-[42px] min-w-[42px] items-center justify-center rounded-full bg-black/50 backdrop-blur-md border border-white/10 text-white"
           >
             <Share2 size={18} />
           </button>
         </div>
       </div>
 
-      <div className="px-4 py-5 space-y-5">
-        {/* Event name + date + location */}
+      <div className="px-4 py-5 space-y-6 md:mx-auto md:max-w-2xl">
         <div className="space-y-1.5">
-          <h2 className="text-[26px] font-bold text-white tracking-[-0.02em] leading-tight">
-            {event.name}
-          </h2>
-          <p className="text-[13px] text-white/50">
-            {formatEventWhen(event)}
-          </p>
+          <h2 className="text-[26px] font-bold text-white tracking-[-0.02em] leading-tight">{event.name}</h2>
+          <p className="text-[13px] text-white/50">{formatEventWhen(event)}</p>
           {(event.venue || event.city) && (
             <p className="flex items-center gap-1.5 text-[13px] text-white/50">
               <MapPin size={13} className="shrink-0" />
@@ -1374,138 +1348,255 @@ export function EventDetailView({
           )}
         </div>
 
-        {/* Promo / presale code */}
-        <div className="border-t border-white/[0.07] pt-4 space-y-1.5">
-          <div className="flex gap-2">
-            <input
-              aria-label="Promo or presale access code"
-              className="co-input py-2.5 text-sm flex-1"
-              value={accessCode}
-              onChange={(e) => setAccessCode(e.target.value.toUpperCase())}
-              placeholder="Have a promo or presale code?"
-            />
-            <Button
-              variant="secondary"
-              disabled={accessBusy || accessCode.trim().length < 3}
-              onClick={async () => {
-                setAccessBusy(true);
-                setAccessError(null);
-                try {
-                  await onUnlockEvent(event.id, accessCode);
-                } catch (error) {
-                  setAccessError(
-                    error instanceof Error ? error.message : "Unable to unlock presale.",
-                  );
-                } finally {
-                  setAccessBusy(false);
-                }
-              }}
-            >
-              {accessBusy ? "Checking…" : "Apply"}
-            </Button>
-          </div>
-          {accessError && <p className="text-xs text-red-300">{accessError}</p>}
-        </div>
-
-        {/* About */}
         {event.description && (
-          <div className="space-y-1.5">
+          <section className="space-y-1.5" aria-label="About">
             <p className="text-[12px] font-semibold text-white/40 uppercase tracking-[0.08em]">About</p>
-            <p className="text-[14px] text-white/70 leading-6">{event.description}</p>
-          </div>
+            <p className="text-[14px] text-white/70 leading-6 whitespace-pre-line">{event.description}</p>
+          </section>
         )}
 
+        <EventLocation event={event} details={details} />
+      </div>
+    </MobileScreen>
+  );
+}
 
-        {/* Ticket tiers */}
-        <div className="space-y-2.5">
+const PERK_TEXT = (perk: { name: string; description?: string }) =>
+  perk.description ? `${perk.name} · ${perk.description}` : perk.name;
+
+/**
+ * The ticket screen (Posh-style): a promo or presale code at the top, then every ticket type with its
+ * description, perks and a − / + quantity. "Continue to checkout" appears once something is picked.
+ */
+export function TicketSelectView({
+  event,
+  onBack,
+  onContinue,
+  onUnlockEvent,
+  onRequestVipTable,
+  userProfile,
+  showToast,
+}: {
+  event: Event;
+  onBack: () => void;
+  onContinue: (tier: TicketTier, quantity: number, codes: { accessCode?: string; promoCode?: string }) => void;
+  onUnlockEvent: (eventId: string, accessCode: string) => Promise<void>;
+  onRequestVipTable: (payload: {
+    eventId: string;
+    name: string;
+    phone: string;
+    email?: string;
+    guests: number;
+    notes?: string;
+  }) => Promise<void>;
+  userProfile: { name: string; email: string; phone: string } | null;
+  showToast: (m: string) => void;
+}) {
+  const [quantities, setQuantities] = useState<Record<string, number>>({});
+  const [code, setCode] = useState("");
+  const [codeBusy, setCodeBusy] = useState(false);
+  const [codeStatus, setCodeStatus] = useState<{ type: "ok" | "error"; text: string } | null>(null);
+  const [codes, setCodes] = useState<{ accessCode?: string; promoCode?: string }>({});
+  const [showVipForm, setShowVipForm] = useState(false);
+  const [tableInquirySent, setTableInquirySent] = useState(false);
+  const [vipSubmitting, setVipSubmitting] = useState(false);
+  const [vipForm, setVipForm] = useState({
+    name: userProfile?.name || "",
+    phone: userProfile?.phone || "",
+    email: userProfile?.email || "",
+    guests: 6,
+    notes: "",
+  });
+
+  // One ticket type per order: picking another type starts that one from zero.
+  const updateQty = (id: string, delta: number, remaining: number) => {
+    const current = quantities[id] || 0;
+    const next = Math.max(0, Math.min(Math.min(8, remaining), current + delta));
+    setQuantities(delta > 0 ? { [id]: next } : { ...quantities, [id]: next });
+  };
+  const selectedTier = event.tiers.find((t) => (quantities[t.id] || 0) > 0);
+  const totalSelected = selectedTier ? quantities[selectedTier.id] || 0 : 0;
+  const selectedFree = Boolean(selectedTier && (selectedTier.kind === "rsvp" || selectedTier.price === 0));
+
+  const applyCode = async () => {
+    const clean = code.trim().toUpperCase();
+    if (clean.length < 3) return;
+    setCodeBusy(true);
+    setCodeStatus(null);
+    try {
+      // A presale code unlocks hidden tickets; anything else is a discount code checked at checkout.
+      await onUnlockEvent(event.id, clean);
+      setCodes({ accessCode: clean });
+      setCodeStatus({ type: "ok", text: "Presale tickets unlocked." });
+    } catch {
+      const demoPromo = event.promoCodes?.find((p) => p.code.toUpperCase() === clean);
+      if (!hasSupabaseConfig && !demoPromo) {
+        setCodes({});
+        setCodeStatus({ type: "error", text: "That code isn't valid for this event." });
+      } else {
+        setCodes({ promoCode: clean });
+        setCodeStatus({ type: "ok", text: `${clean} will be applied at checkout.` });
+      }
+    } finally {
+      setCodeBusy(false);
+    }
+  };
+
+  return (
+    <MobileScreen
+      contentWidth="narrow"
+      header={<MobileHeader title="Tickets" subtitle={event.name} onBack={onBack} />}
+      bottomBar={
+        selectedTier && totalSelected > 0 ? (
+          <Button
+            variant="primary"
+            size="lg"
+            className="w-full"
+            onClick={() => onContinue(selectedTier, totalSelected, codes)}
+          >
+            {selectedFree
+              ? `Continue · ${totalSelected} ${totalSelected === 1 ? "spot" : "spots"} · Free`
+              : `Continue to checkout · $${(selectedTier.price * totalSelected).toFixed(2)}`}
+          </Button>
+        ) : undefined
+      }
+    >
+      <div className="space-y-6">
+        <section className="space-y-2" aria-label="Code">
+          <div className="flex gap-2">
+            <input
+              aria-label="Promo or presale code"
+              className="co-input !min-h-11 !py-2 !text-sm flex-1"
+              value={code}
+              onChange={(e) => {
+                setCode(e.target.value.toUpperCase());
+                setCodeStatus(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") void applyCode();
+              }}
+              placeholder="Promo or presale code"
+            />
+            <Button variant="secondary" disabled={codeBusy || code.trim().length < 3} onClick={() => void applyCode()}>
+              {codeBusy ? "Checking…" : "Apply"}
+            </Button>
+          </div>
+          {codeStatus && (
+            <p className={`text-[12px] ${codeStatus.type === "error" ? "text-red-300" : "text-emerald-400"}`}>
+              {codeStatus.text}
+            </p>
+          )}
+        </section>
+
+        <section className="space-y-2.5" aria-label="Ticket types">
+          <h3 className="co-section-label">Choose tickets</h3>
+          {event.tiers.length === 0 && (
+            <p className="rounded-2xl border border-white/[0.07] p-4 text-[13px] text-white/50">
+              Tickets aren't on sale yet.
+            </p>
+          )}
           {event.tiers.map((tier) => {
             const remaining = Math.max(0, tier.quantity - tier.sold);
             const isSoldOut = remaining === 0;
             const qty = quantities[tier.id] || 0;
+            const free = tier.kind === "rsvp" || tier.price === 0;
             return (
-              <Card
+              <div
                 key={tier.id}
-                className={`flex items-center justify-between gap-3 !rounded-[1.25rem] !bg-white/[0.035] !p-4 ${isSoldOut ? "opacity-50" : ""}`}
+                className={`rounded-2xl border p-4 transition-colors ${
+                  qty > 0 ? "border-[#F5A524]/45 bg-[#F5A524]/[0.05]" : "border-white/[0.08] bg-white/[0.025]"
+                } ${isSoldOut ? "opacity-50" : ""}`}
               >
-                <div className="min-w-0">
-                  <p className="font-extrabold text-[15px] text-[#F6F1E7] truncate">
-                    {tier.name}
-                  </p>
-                  <p className="text-[13px] text-[#8C92A0] tabular-nums mt-0.5">
-                    {tier.kind === "rsvp" || tier.price === 0
-                      ? "Free RSVP · no fees"
-                      : `$${tier.price.toFixed(2)}`}{" "}
-                    · {isSoldOut ? "Sold Out" : `${remaining} left`}
-                  </p>
-                  {tier.description && (
-                    <p className="mt-1 text-[12px] leading-snug text-[#AEB3BF] whitespace-pre-line">
-                      {tier.description}
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-[15px] font-semibold text-white">{tier.name}</p>
+                    <p className="mt-0.5 text-[13px] tabular-nums text-white/60">
+                      {free ? "Free" : `$${tier.price.toFixed(2)}`}
+                      {isSoldOut ? " · Sold out" : remaining <= 20 ? ` · ${remaining} left` : ""}
                     </p>
-                  )}
-                  {(tier.entitlements || []).length > 0 && (
-                    <ul className="mt-1.5 space-y-0.5 text-[12px] text-[#AEB3BF]">
-                      {tier.entitlements.map((perk, i) => (
-                        <li key={`${perk.code}-${i}`}>
-                          <span className="text-[#F5A524]">+</span> {perk.name}
-                          {perk.description ? ` · ${perk.description}` : ""}
-                        </li>
-                      ))}
-                    </ul>
+                  </div>
+                  {!isSoldOut && (
+                    <div className="flex shrink-0 items-center gap-1 rounded-xl border border-white/10 bg-[#080808] p-1">
+                      <button
+                        type="button"
+                        aria-label={`Decrease ${tier.name}`}
+                        disabled={qty === 0}
+                        onClick={() => updateQty(tier.id, -1, remaining)}
+                        className="co-press grid size-9 place-items-center rounded-lg text-lg font-bold text-white/70 hover:text-white disabled:opacity-30"
+                      >
+                        −
+                      </button>
+                      <span className="w-6 text-center text-sm font-bold tabular-nums" aria-live="polite">
+                        {qty}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={`Increase ${tier.name}`}
+                        disabled={qty >= Math.min(8, remaining)}
+                        onClick={() => updateQty(tier.id, 1, remaining)}
+                        className="co-press grid size-9 place-items-center rounded-lg text-lg font-bold text-white/70 hover:text-white disabled:opacity-30"
+                      >
+                        +
+                      </button>
+                    </div>
                   )}
                 </div>
-                {!isSoldOut && (
-                  <div className="flex items-center gap-1 bg-[#080808] rounded-xl p-1 border border-white/10 shrink-0">
-                    <button
-                      type="button"
-                      aria-label={`Decrease ${tier.name}`}
-                      onClick={() => updateQty(tier.id, -1, remaining)}
-                      className="min-w-[38px] min-h-[38px] flex items-center justify-center text-[#8C92A0] hover:text-[#F0F1F5] font-bold text-lg"
-                    >
-                      -
-                    </button>
-                    <span className="w-6 text-center font-bold text-sm tabular-nums">{qty}</span>
-                    <button
-                      type="button"
-                      aria-label={`Increase ${tier.name}`}
-                      disabled={qty >= Math.min(8, remaining)}
-                      onClick={() => updateQty(tier.id, 1, remaining)}
-                      className="min-w-[38px] min-h-[38px] flex items-center justify-center text-[#8C92A0] hover:text-[#F0F1F5] font-bold text-lg disabled:opacity-30"
-                    >
-                      +
-                    </button>
-                  </div>
+                {tier.description && (
+                  <p className="mt-2 text-[12.5px] leading-snug text-white/55 whitespace-pre-line">{tier.description}</p>
                 )}
-              </Card>
+                {(tier.entitlements || []).length > 0 && (
+                  <ul className="mt-2 space-y-1 text-[12.5px] text-white/65" aria-label={`${tier.name} perks`}>
+                    {(tier.entitlements || []).map((perk, i) => (
+                      <li key={`${perk.code}-${i}`} className="flex gap-1.5">
+                        <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-[#F5A524]" />
+                        <span>{PERK_TEXT(perk)}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             );
           })}
-        </div>
+          {event.tiers.length > 1 && (
+            <p className="text-[12px] text-white/35">One ticket type per order.</p>
+          )}
+        </section>
 
-        {/* VIP Table */}
         {event.tableDeposit && event.tableDeposit > 0 && (
-          <section className="space-y-2.5">
-            <Card className="space-y-3 border-[#F5A524]/30">
-              <div className="flex justify-between items-start gap-3">
+          <section className="space-y-2.5" aria-label="VIP table">
+            <h3 className="co-section-label">VIP table</h3>
+            <div className="space-y-3 rounded-2xl border border-[#F5A524]/25 p-4">
+              <div className="flex items-start justify-between gap-3">
                 <div>
-                  <p className="font-bold text-[15px]">VIP Table Deposit</p>
-                  <p className="text-sm font-bold text-[#F5A524] tabular-nums">${event.tableDeposit}</p>
+                  <p className="text-[15px] font-semibold text-white">VIP Table Deposit</p>
+                  <p className="text-sm font-semibold tabular-nums text-[#F5A524]">${event.tableDeposit}</p>
                 </div>
                 <span className="text-[12px] font-semibold text-[#34D399]">Available</span>
               </div>
-              {event.tableNotes && (
-                <p className="text-[13px] text-[#8C92A0] leading-relaxed">{event.tableNotes}</p>
-              )}
+              {event.tableNotes && <p className="text-[13px] leading-relaxed text-white/55">{event.tableNotes}</p>}
               {showVipForm && !tableInquirySent ? (
-                <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
-                  <input value={vipForm.name} onChange={(e) => setVipForm({ ...vipForm, name: e.target.value })} placeholder="Full Name" className="co-input py-2.5 text-sm" />
-                  <div className="grid grid-cols-2 gap-2">
-                    <input value={vipForm.phone} onChange={(e) => setVipForm({ ...vipForm, phone: e.target.value })} placeholder="Mobile Number" className="co-input py-2.5 text-sm" />
-                    <input type="number" min={1} value={vipForm.guests} onChange={(e) => setVipForm({ ...vipForm, guests: Math.max(1, Number(e.target.value)) })} placeholder="Party Size" className="co-input py-2.5 text-sm tabular-nums" />
+                <div className="space-y-2.5 border-t border-white/[0.06] pt-2">
+                  <div className="co-field-group">
+                    <label className="co-field">
+                      <span>Full name</span>
+                      <input value={vipForm.name} onChange={(e) => setVipForm({ ...vipForm, name: e.target.value })} />
+                    </label>
+                    <label className="co-field">
+                      <span>Mobile</span>
+                      <input type="tel" value={vipForm.phone} onChange={(e) => setVipForm({ ...vipForm, phone: e.target.value })} />
+                    </label>
+                    <label className="co-field">
+                      <span>Party size</span>
+                      <input type="number" min={1} value={vipForm.guests} onChange={(e) => setVipForm({ ...vipForm, guests: Math.max(1, Number(e.target.value)) })} />
+                    </label>
+                    <label className="co-field">
+                      <span>Bottle / seating preferences (optional)</span>
+                      <input value={vipForm.notes} onChange={(e) => setVipForm({ ...vipForm, notes: e.target.value })} />
+                    </label>
                   </div>
-                  <input value={vipForm.notes} onChange={(e) => setVipForm({ ...vipForm, notes: e.target.value })} placeholder="Bottle / seating preferences (optional)" className="co-input py-2.5 text-sm" />
                   <div className="flex gap-2">
-                    <Button variant="secondary" className="flex-1" onClick={() => setShowVipForm(false)}>Cancel</Button>
+                    <Button variant="ghost" className="flex-1" onClick={() => setShowVipForm(false)}>Cancel</Button>
                     <Button
-                      variant="gold"
                       className="flex-1"
                       disabled={vipSubmitting || !vipForm.name.trim() || vipForm.phone.replace(/\D/g, "").length < 7}
                       onClick={async () => {
@@ -1514,37 +1605,25 @@ export function EventDetailView({
                           await onRequestVipTable({ eventId: event.id, name: vipForm.name.trim(), phone: vipForm.phone.trim(), email: vipForm.email.trim() || undefined, guests: vipForm.guests, notes: vipForm.notes.trim() || undefined });
                           setTableInquirySent(true);
                           setShowVipForm(false);
-                          showToast("VIP request saved. Host will text you shortly.");
+                          showToast("VIP request saved. The host will text you shortly.");
+                        } catch (error) {
+                          showToast(error instanceof Error ? error.message : "Couldn't send the request.");
                         } finally {
                           setVipSubmitting(false);
                         }
                       }}
                     >
-                      {vipSubmitting ? "Sending..." : "Submit Inquiry"}
+                      {vipSubmitting ? "Sending…" : "Submit inquiry"}
                     </Button>
                   </div>
                 </div>
               ) : (
-                <Button variant={tableInquirySent ? "secondary" : "gold"} disabled={tableInquirySent} className="w-full" onClick={() => setShowVipForm(true)}>
-                  {tableInquirySent ? "VIP Inquiry Saved" : "Request VIP Table"}
+                <Button variant="secondary" disabled={tableInquirySent} className="w-full" onClick={() => setShowVipForm(true)}>
+                  {tableInquirySent ? "VIP inquiry saved" : "Request VIP table"}
                 </Button>
               )}
-            </Card>
+            </div>
           </section>
-        )}
-
-        <EventLocation event={event} details={details} />
-
-        {details?.contactEmail && (
-          <a
-            href={`mailto:${details.contactEmail}?subject=${encodeURIComponent(event.name)}`}
-            className="co-link-row"
-          >
-            <Mail size={14} className="shrink-0" />
-            <span className="truncate">
-              Questions? Contact {details.organizerName || "the organizer"}
-            </span>
-          </a>
         )}
       </div>
     </MobileScreen>
@@ -1570,7 +1649,13 @@ export function mapQuery(
 /** Map of the venue; tapping it opens Google Maps directions in a new tab. */
 function EventLocation({ event, details }: { event: Event; details: PublicEventDetails | null }) {
   const query = mapQuery(event, details);
-  if (!query) return null;
+  const contact = details?.contactEmail ? (
+    <a href={`mailto:${details.contactEmail}?subject=${encodeURIComponent(event.name)}`} className="co-link-row">
+      <Mail size={14} className="shrink-0" />
+      <span className="truncate">Contact {details.organizerName || "the organizer"}</span>
+    </a>
+  ) : null;
+  if (!query) return contact ? <section aria-label="Contact">{contact}</section> : null;
   const encoded = encodeURIComponent(query);
   const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encoded}`;
   const venue = details?.venue || event.venue;
@@ -1609,6 +1694,7 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
           </span>
         </div>
       </a>
+      {contact}
     </section>
   );
 }
@@ -1621,6 +1707,8 @@ function CheckoutView({
   onBack,
   userProfile,
   setUserProfile,
+  initialAccessCode,
+  initialPromoCode,
 }: {
   event: Event;
   tier: TicketTier;
@@ -1635,6 +1723,9 @@ function CheckoutView({
   onBack: () => void;
   userProfile: { name: string; email: string; phone: string } | null;
   setUserProfile: (p: { name: string; email: string; phone: string } | null) => void;
+  /** Codes entered on the ticket screen. */
+  initialAccessCode?: string;
+  initialPromoCode?: string;
 }) {
   const [agreed, setAgreed] = useState(true);
   const [marketingEmail, setMarketingEmail] = useState(false);
@@ -1642,8 +1733,8 @@ function CheckoutView({
   const [demoPaymentResult, setDemoPaymentResult] = useState<"success" | "cancelled" | "failed">(
     "success",
   );
-  const [promoCode, setPromoCode] = useState("");
-  const [accessCode, setAccessCode] = useState("");
+  const [promoCode, setPromoCode] = useState(initialPromoCode || "");
+  const [accessCode, setAccessCode] = useState(initialAccessCode || "");
   const [appliedPromoCode, setAppliedPromoCode] = useState<string | undefined>(undefined);
   const [discount, setDiscount] = useState(0);
   const [promoStatus, setPromoStatus] = useState<{
@@ -1715,8 +1806,8 @@ function CheckoutView({
   const paidSalesUnavailable = productionCheckout && !isRSVP && feeConfig !== null && !feeConfig.paidCheckout;
   const feeLoading = !isRSVP && feeConfig === null;
 
-  const applyPromo = () => {
-    const clean = promoCode.trim().toUpperCase();
+  const applyPromo = (raw: string = promoCode) => {
+    const clean = raw.trim().toUpperCase();
     if (productionCheckout) {
       setAppliedPromoCode(clean || undefined);
       setDiscount(0);
@@ -1788,6 +1879,12 @@ function CheckoutView({
       setIsSubmitting(false);
     }
   };
+
+  // A code from the ticket screen is applied as soon as checkout opens.
+  useEffect(() => {
+    if (initialPromoCode) applyPromo(initialPromoCode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const money = (value: number) => `$${value.toFixed(2)}`;
   const payLabel = isSubmitting
@@ -2057,7 +2154,7 @@ function CheckoutView({
                         placeholder="Promo code"
                         className="co-input !min-h-10 !py-2 !text-sm flex-1"
                       />
-                      <Button variant="secondary" size="sm" onClick={applyPromo}>
+                      <Button variant="secondary" size="sm" onClick={() => applyPromo()}>
                         Apply
                       </Button>
                     </div>

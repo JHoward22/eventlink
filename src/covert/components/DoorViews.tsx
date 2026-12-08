@@ -82,7 +82,12 @@ export function DoorStaffLayout({
   const liveEvents = events.filter(
     (e) => e.status !== "Draft" && e.status !== "Ended" && !e.isPast && !e.isTemplate,
   );
-  const [activeEventId, setActiveEventId] = useState(liveEvents[0]?.id || events[0]?.id || "");
+  // Opened from an event's screen (/scan?event=<id>): start on that event.
+  const [activeEventId, setActiveEventId] = useState(() => {
+    const requested = new URLSearchParams(window.location.search).get("event");
+    if (requested && events.some((e) => e.id === requested)) return requested;
+    return liveEvents[0]?.id || events[0]?.id || "";
+  });
   const [doorSubPage, setDoorSubPage] = useState<
     "search" | "vip" | "history" | "conflicts" | "switcher" | "walkup" | "guide" | null
   >(null);

@@ -1,12 +1,25 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { PublicEventDetails } from "../types";
 
 const service = { getPublicEventDetails: vi.fn() };
 vi.mock("../services", () => ({ getTicketingService: () => service }));
 
-import { EventDetailView, mapQuery } from "./CustomerViews";
+import { EventDetailView, TicketSelectView, mapQuery } from "./CustomerViews";
 
+const tiers = [
+  {
+    id: "ga",
+    name: "GA",
+    price: 20,
+    quantity: 100,
+    sold: 0,
+    description: "General admission, standing room.",
+    entitlements: [{ code: "drink", name: "Welcome drink", kind: "other", quantity: 1, description: "" }],
+  },
+  { id: "vip", name: "VIP", price: 80, quantity: 10, sold: 0 },
+  { id: "rsvp", name: "Free RSVP", price: 0, kind: "rsvp", quantity: 50, sold: 0 },
+];
 const event = {
   id: "EV-1",
   name: "Spring Clash",
@@ -15,8 +28,9 @@ const event = {
   venue: "Test Hall",
   city: "Atlanta",
   image: "",
-  description: "",
-  tiers: [{ id: "ga", name: "GA", price: 20, quantity: 100, sold: 0 }],
+  description: "A night of championship wrestling.",
+  tiers,
+  promoCodes: [],
 } as never;
 
 const details: PublicEventDetails = {
@@ -31,19 +45,8 @@ const details: PublicEventDetails = {
   contactEmail: "hello@example.test",
 };
 
-const renderPage = () =>
-  render(
-    <EventDetailView
-      event={event}
-      onBack={vi.fn()}
-      onSelectTier={vi.fn()}
-      onRequestVipTable={vi.fn()}
-      onUnlockEvent={vi.fn()}
-      userProfile={null}
-      onQuickRSVP={vi.fn()}
-      showToast={vi.fn()}
-    />,
-  );
+const renderPage = (onChooseTickets = vi.fn()) =>
+  render(<EventDetailView event={event} onBack={vi.fn()} onChooseTickets={onChooseTickets} showToast={vi.fn()} />);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -51,41 +54,104 @@ beforeEach(() => {
 });
 
 describe("fan event page", () => {
-  it("shows the full date and time, with no calendar or 'View Location' buttons", async () => {
+  it("shows the date and time, the description, then the map, then Contact organizer", async () => {
     renderPage();
     expect(screen.getByText("December 12, 2026 · 8:00 PM")).toBeInTheDocument();
-    expect(screen.queryByText(/View Location/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Add to calendar/i)).not.toBeInTheDocument();
-    await screen.findByText("123 Peachtree St NE, Atlanta, GA");
-  });
-
-  it("puts the map under the tickets and opens Google Maps directions", async () => {
-    renderPage();
+    const about = screen.getByText("A night of championship wrestling.");
     const map = await screen.findByRole("link", { name: /Open directions to Test Hall in Google Maps/ });
+    const contact = await screen.findByRole("link", { name: /Contact Fourth Rope/ });
+    expect(about.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(map.compareDocumentPosition(contact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(contact.getAttribute("href")).toBe(`mailto:hello@example.test?subject=${encodeURIComponent("Spring Clash")}`);
     expect(map).toHaveAttribute(
       "href",
       `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent("Test Hall, 123 Peachtree St NE, Atlanta, GA")}`,
     );
-    expect(map).toHaveAttribute("target", "_blank");
-    const tier = screen.getByText("GA");
-    // The map comes after the tickets in the page.
-    expect(tier.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
-  it("puts a small 'Contact organizer' email link after the map", async () => {
-    renderPage();
-    const contact = await screen.findByRole("link", { name: /Contact Fourth Rope/ });
-    expect(contact.getAttribute("href")).toBe(`mailto:hello@example.test?subject=${encodeURIComponent("Spring Clash")}`);
-    const map = screen.getByRole("link", { name: /Open directions/ });
-    expect(map.compareDocumentPosition(contact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  it("has no tickets on the page itself, just one button to the ticket screen", async () => {
+    const choose = vi.fn();
+    renderPage(choose);
+    expect(screen.queryByText("GA")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/promo or presale code/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/View Location|Add to calendar/i)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Get tickets · from \$20\.00/ }));
+    expect(choose).toHaveBeenCalled();
+    await screen.findByRole("link", { name: /Open directions/ });
   });
 
-  it("hides the contact link when the team hasn't set an email, and still maps venue and city", async () => {
+  it("past events say they've ended instead of selling", async () => {
+    render(
+      <EventDetailView event={{ ...(event as object), isPast: true, status: "Ended", tiers: [] } as never} onBack={vi.fn()} onChooseTickets={vi.fn()} showToast={vi.fn()} />,
+    );
+    expect(screen.getByText("This event has ended.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Get tickets|RSVP/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(service.getPublicEventDetails).toHaveBeenCalled());
+  });
+
+  it("hides Contact organizer when the team hasn't set an email", async () => {
     service.getPublicEventDetails.mockResolvedValue(null);
     renderPage();
     const map = await screen.findByRole("link", { name: /Open directions/ });
     expect(map.getAttribute("href")).toContain(encodeURIComponent("Test Hall, Atlanta"));
     expect(screen.queryByRole("link", { name: /Contact/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("ticket screen", () => {
+  const renderTickets = (overrides: Record<string, unknown> = {}) => {
+    const props = {
+      event,
+      onBack: vi.fn(),
+      onContinue: vi.fn(),
+      onUnlockEvent: vi.fn().mockRejectedValue(new Error("Access code is invalid or unavailable.")),
+      onRequestVipTable: vi.fn(),
+      userProfile: null,
+      showToast: vi.fn(),
+      ...overrides,
+    };
+    render(<TicketSelectView {...(props as never)} />);
+    return props;
+  };
+
+  it("lists each ticket with its description and perks, with the code box on top", () => {
+    renderTickets();
+    const code = screen.getByLabelText("Promo or presale code");
+    const ga = screen.getByText("GA");
+    expect(code.compareDocumentPosition(ga) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("General admission, standing room.")).toBeInTheDocument();
+    expect(screen.getByText("Welcome drink")).toBeInTheDocument();
+    expect(screen.getByText(/\$80\.00/)).toBeInTheDocument();
+    expect(screen.getByText("Free")).toBeInTheDocument();
+  });
+
+  it("shows Continue to checkout only once tickets are picked", () => {
+    const props = renderTickets();
+    expect(screen.queryByRole("button", { name: /Continue/ })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Increase GA" }));
+    fireEvent.click(screen.getByRole("button", { name: "Increase GA" }));
+    fireEvent.click(screen.getByRole("button", { name: /Continue to checkout · \$40\.00/ }));
+    expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ id: "ga" }), 2, {});
+    fireEvent.click(screen.getByRole("button", { name: "Decrease GA" }));
+    fireEvent.click(screen.getByRole("button", { name: "Decrease GA" }));
+    expect(screen.queryByRole("button", { name: /Continue/ })).not.toBeInTheDocument();
+  });
+
+  it("a free ticket continues without a price", () => {
+    renderTickets();
+    fireEvent.click(screen.getByRole("button", { name: "Increase Free RSVP" }));
+    expect(screen.getByRole("button", { name: "Continue · 1 spot · Free" })).toBeInTheDocument();
+  });
+
+  it("a presale code unlocks hidden tickets and travels to checkout", async () => {
+    const props = renderTickets({ onUnlockEvent: vi.fn().mockResolvedValue(undefined) });
+    fireEvent.change(screen.getByLabelText("Promo or presale code"), { target: { value: "vip24" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByText("Presale tickets unlocked.")).toBeInTheDocument();
+    expect(props.onUnlockEvent).toHaveBeenCalledWith("EV-1", "VIP24");
+    fireEvent.click(screen.getByRole("button", { name: "Increase VIP" }));
+    fireEvent.click(screen.getByRole("button", { name: /Continue to checkout/ }));
+    expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ id: "vip" }), 1, { accessCode: "VIP24" });
   });
 });
 

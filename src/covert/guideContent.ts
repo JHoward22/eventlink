@@ -70,7 +70,8 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         points: [
           "Covert Tickets sells and scans tickets for the events your team runs in Covert OS. Both apps share one account and one database.",
           "Managers create events here (Events › New, or + › New event) or in Covert OS. Both use the same wizard and make the same event: it shows up in both apps, with its crew, checklist and production channel in Covert OS and its ticket setup here.",
-          "Fans never see this side of the app. They buy from the public ticket page for each event.",
+          "One address for everyone: it opens the fan store. Sign in from Profile and the app takes you to your screens: managers and full-access staff to operations, door scanner staff to the scanner. Fans only ever see the fan store and their own tickets.",
+          "Fans see events only once they're published here, plus past events.",
         ],
       },
       {
@@ -86,7 +87,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
       {
         heading: "Door scanner staff",
         points: [
-          "With door scanner access, the app opens straight to the scanner: for every event, or only the events a manager picked for you. Everything else stays with your managers.",
+          "With door scanner access, signing in opens straight to the scanner: for every event, or only the events a manager picked for you. Everything else stays with your managers.",
         ],
       },
     ],
@@ -194,7 +195,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
       {
         heading: "Check people in",
         steps: [
-          "Open the scanner (+ › Door scanner, or Settings › Open Scanner) and choose the show.",
+          "Managers: open the event and tap Scan to scan that show. Or open the scanner from + › Door scanner or Settings › Open Scanner and choose the show.",
           "Tap Open Camera QR Scanner and point the camera at the ticket. Green means admitted; anything else says why (already used, wrong event, refunded).",
           "No QR code? Use Guest Lookup to search by name, phone or ticket code and check them in from there.",
         ],

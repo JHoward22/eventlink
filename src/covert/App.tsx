@@ -30,7 +30,6 @@ import type { ScanOutcome } from "./components/DoorViews";
 import { hapticFeedback, installTapHaptics } from "./haptics";
 import { getTicketingService, type TicketingSnapshot } from "./services";
 import { requireSupabase } from "./integrations/supabase/client";
-import { StaffSignIn } from "./components/StaffAuthGate";
 // Buyers only download the storefront; staff screens (charts, scanner, PDF export) load on demand.
 const PromoterLayout = lazy(() =>
   import("./components/PromoterViews").then((m) => ({ default: m.PromoterLayout })),
@@ -79,7 +78,8 @@ export default function App() {
         eventId: decodeURIComponent(path.slice("/events/".length)),
         setupEventId: null,
       };
-    if (path === "/tickets" || path.startsWith("/passes"))
+    // The main address is the fan store; signing in there sends staff and door crew to their screens.
+    if (path === "/" || path === "" || path === "/tickets" || path.startsWith("/passes"))
       return {
         role: "customer" as UserRole,
         tab: "home",
@@ -211,6 +211,8 @@ export default function App() {
     }
     setLoadError(null);
     setAccessCheckFailed(false);
+    // Until this load finishes nothing is decided from the previous person's (or a failed) access.
+    setLoadedFor(null);
     let current = true;
     const owner = authUserId ?? "signed-out";
     service
@@ -341,6 +343,39 @@ export default function App() {
     if (access.doorOnly && role === "promoter") navigate("/scan");
   }, [access.doorOnly, role]);
 
+  // One address for everyone. Signed out on a staff page: sign in on the fan store's profile, then come
+  // back. Signed in on the store: owners, managers and full-access staff go to operations, door crew
+  // to the scanner, and fans stay on the fan side (they never see a staff screen).
+  const [routeAfterSignIn, setRouteAfterSignIn] = useState(false);
+  const staffAccess = access.level === "owner" || access.level === "manager" || access.level === "full";
+  const signedOutOnStaffPage = requiresStaffAuth && authReady && !authUser;
+  useEffect(() => {
+    if (!signedOutOnStaffPage) return;
+    const next = `${window.location.pathname}${window.location.search}`;
+    replaceRoute(`/?signin=1&next=${encodeURIComponent(next)}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signedOutOnStaffPage]);
+  useEffect(() => {
+    if (service.mode !== "supabase" || !authUser || !isHydrated || loadedFor !== authUserId) return;
+    if (accessCheckFailed || loadError) return;
+    if (role === "customer") {
+      if (isFanPreview) return;
+      const params = new URLSearchParams(window.location.search);
+      const path = window.location.pathname;
+      const atStoreHome = path === "/" || path === "" || path === "/tickets";
+      if (!atStoreHome && !routeAfterSignIn) return;
+      setRouteAfterSignIn(false);
+      const next = params.get("next") || "";
+      const safeNext = /^\/(app|scan)(\/|\?|$)/.test(next) ? next : "";
+      if (staffAccess) replaceRoute(safeNext || "/app");
+      else if (access.doorOnly) replaceRoute(safeNext.startsWith("/scan") ? safeNext : "/scan");
+      return;
+    }
+    // A fan (or crew without ticketing access) on a staff page goes back to the store.
+    if (access.level === "none") replaceRoute("/");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authUserId, isHydrated, loadedFor, role, access.level, access.doorOnly, routeAfterSignIn, accessCheckFailed, loadError]);
+
   useEffect(() => {
     const reconcile = () => {
       void service.reconcileOfflineScans().then((result) => {
@@ -355,6 +390,12 @@ export default function App() {
     window.addEventListener("online", reconcile);
     return () => window.removeEventListener("online", reconcile);
   }, [service]);
+
+  /** Swap the address without adding a Back step (used when sending someone to their screens). */
+  const replaceRoute = (path: string) => {
+    window.history.replaceState(window.history.state, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  };
 
   const navigate = (path: string) => {
     // Count in-app steps so a Back button knows it can go back instead of leaving the app.
@@ -372,7 +413,7 @@ export default function App() {
     hapticFeedback("light");
     navigate(
       targetRole === "customer"
-        ? "/tickets?preview=staff"
+        ? "/?preview=staff"
         : targetRole === "door"
           ? "/scan?preview=staff"
           : "/app",
@@ -601,8 +642,13 @@ export default function App() {
     showToast("Demo data reset to the Covert Tickets baseline.");
   };
 
-  if (requiresStaffAuth && authReady && !authUser) {
-    return <StaffSignIn errorMessage={loadError} />;
+  if (signedOutOnStaffPage) {
+    // On the way to the store's sign-in (see the routing effect above).
+    return (
+      <div className="flex min-h-dvh items-center justify-center bg-background">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
+      </div>
+    );
   }
 
   // Signed in, but this person's own access hasn't loaded yet (they just signed in, or the app
@@ -652,21 +698,8 @@ export default function App() {
     access.level === "none"
   ) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-background px-6 text-foreground">
-        <div className="max-w-[360px] text-center">
-          <p className="text-[17px] font-bold">You don't have access yet</p>
-          <p className="mt-2 text-[13px] leading-relaxed text-[#8C92A0]">
-            Ask a manager to give you access in Settings › Team &amp; access. They can give you full
-            access, or the door scanner at every event or at chosen events.
-          </p>
-          <button
-            type="button"
-            onClick={() => void requireSupabase().auth.signOut()}
-            className="mt-5 min-h-11 rounded-xl border border-white/[0.12] px-5 text-[13px] font-semibold"
-          >
-            Sign out
-          </button>
-        </div>
+      <div className="flex min-h-dvh items-center justify-center bg-background">
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
       </div>
     );
   }
@@ -768,7 +801,12 @@ export default function App() {
               operationalStatus={operationalStatus}
               securityConfig={securityConfig}
               onUpdateSecurityConfig={handleUpdateSecurityConfig}
-              onEnterDoorMode={() => requestRoleChange("door")}
+              onEnterDoorMode={(eventId?: unknown) => {
+                // From an event's screen: open the scanner on that event, still inside the app.
+                if (typeof eventId !== "string") return requestRoleChange("door");
+                hapticFeedback("light");
+                navigate(`/scan?preview=staff&event=${encodeURIComponent(eventId)}`);
+              }}
               onPreviewCustomerStore={() => requestRoleChange("customer")}
               onResetDemo={handleResetDemo}
               showToast={showToast}
@@ -791,7 +829,10 @@ export default function App() {
             userProfile={userProfile}
             setUserProfile={setUserProfile}
             showToast={showToast}
-            onSwitchToPromoter={isFanPreview ? () => requestRoleChange("promoter") : undefined}
+            onSwitchToPromoter={
+              isFanPreview || (authUser && staffAccess) ? () => requestRoleChange("promoter") : undefined
+            }
+            onSignedIn={() => setRouteAfterSignIn(true)}
             onViewEvent={isFanPreview ? undefined : (eventId) => void service.recordPageVisit?.(eventId)}
           />
         )}

@@ -177,6 +177,21 @@ export class AccessCheckError extends Error {
   readonly accessCheck = true;
 }
 
+/**
+ * Fan pages: the store at the main address, event pages, My tickets and pass links. Everything else
+ * (/app, /scan) is the staff app. `?preview=staff` on the store is a manager previewing it.
+ */
+export function isFanPath(path: string, search = "") {
+  if (path.startsWith("/events/") || path.startsWith("/passes")) return true;
+  const home = path === "/" || path === "" || path === "/tickets";
+  return home && new URLSearchParams(search).get("preview") !== "staff";
+}
+
+/** Fan pages, including a manager's preview of them: only ever show the signed-in person's own orders. */
+export function isFanSurface(path: string) {
+  return path === "/" || path === "" || path === "/tickets" || path.startsWith("/events/") || path.startsWith("/passes");
+}
+
 const NO_ACCESS: AccessInfo = {
   level: "none",
   finance: false,
@@ -453,15 +468,9 @@ export class SupabaseTicketingService implements TicketingService {
   async queryEvents(page = 0, pageSize = 50): Promise<Event[]> {
     const client = requireSupabase();
     const { data: sessionData } = await client.auth.getSession();
-    const staffPreview = new URLSearchParams(window.location.search).get("preview") === "staff";
-    // Every staff address (the bare address opens the staff app too) sees drafts; the fan pages
-    // (an event's store page, My tickets, passes) see published events only.
-    const path = window.location.pathname;
-    const fanPage =
-      path.startsWith("/events/") ||
-      path.startsWith("/passes") ||
-      (path.startsWith("/tickets") && !staffPreview);
-    const staffSurface = !fanPage;
+    // Staff pages (and a manager's preview of the store) see drafts; fan pages see published events
+    // and past events only.
+    const staffSurface = !isFanPath(window.location.pathname, window.location.search);
     let rows: unknown[];
 
     if (sessionData.session && staffSurface) {
@@ -768,7 +777,13 @@ export class SupabaseTicketingService implements TicketingService {
     page = 0,
     pageSize = 500,
   ): Promise<{ orders: Order[]; tickets: TicketRecord[] }> {
-    const response = await requireSupabase()
+    const client = requireSupabase();
+    // On fan pages everyone sees only their own orders, even staff who can read the team's.
+    const ownerId = isFanSurface(window.location.pathname)
+      ? (await client.auth.getSession()).data.session?.user.id ?? null
+      : null;
+    if (isFanSurface(window.location.pathname) && !ownerId) return { orders: [], tickets: [] };
+    let query = client
       .from("ticketing_orders")
       .select(
         `
@@ -779,6 +794,8 @@ export class SupabaseTicketingService implements TicketingService {
       )
       .order("created_at", { ascending: false })
       .range(page * pageSize, page * pageSize + pageSize - 1);
+    if (ownerId) query = query.eq("auth_user_id", ownerId);
+    const response = await query;
     if (response.error) throw await edgeError(response.error);
     const rowSchema = z.object({
       id: z.string(),
@@ -1120,14 +1137,8 @@ export class SupabaseTicketingService implements TicketingService {
       this.queryEvents(),
       requireSupabase().auth.getSession(),
     ]);
-    // Every staff address (the bare address too, which opens the staff app); only the fan pages
-    // (an event's store page, My tickets, passes) skip staff data.
-    const path = window.location.pathname;
-    const staffSurface = !(
-      path.startsWith("/events/") ||
-      path === "/tickets" ||
-      path.startsWith("/passes")
-    );
+    // Fan pages (the store, event pages, My tickets, passes) skip staff data.
+    const staffSurface = !isFanSurface(window.location.pathname);
     const commerceSurface =
       Boolean(sessionData.session) && !window.location.pathname.startsWith("/scan");
     const [commerce, scannerDevices, scannerAssignments, operationalStatus, cancellationRequests,
@@ -1144,9 +1155,13 @@ export class SupabaseTicketingService implements TicketingService {
         sessionData.session && staffSurface ? this.queryCampaigns().catch(() => []) : Promise.resolve([]),
         sessionData.session && staffSurface ? this.queryAutomations().catch(() => []) : Promise.resolve([]),
         sessionData.session && staffSurface ? this.queryRefunds().catch(() => []) : Promise.resolve([]),
-        sessionData.session && staffSurface
-          ? this.queryAccess()
-          : Promise.resolve(NO_ACCESS),
+        // Fan pages check too, so a signed-in manager or door crew member can be sent to their
+        // screens; a failed check there just means the fan store, never an error.
+        !sessionData.session
+          ? Promise.resolve(NO_ACCESS)
+          : staffSurface
+            ? this.queryAccess()
+            : this.queryAccess().catch(() => NO_ACCESS),
       ]);
     // Build customer event attendance history from orders: one pass to group orders by email, so
     // thousands of fans and orders don't mean millions of comparisons at startup.
@@ -1622,6 +1637,18 @@ export class SupabaseTicketingService implements TicketingService {
     });
     if (reserve.error) throw await edgeError(reserve.error);
     const hold = reserveResultSchema.parse(reserve.data);
+    return this.finishFreeOrder(input, event, tier, hold, mutationId);
+  }
+
+  /** A $0 hold (free tickets, or fully discounted): the server issues the order only if its total is $0. */
+  private async finishFreeOrder(
+    input: CheckoutInput,
+    event: Event,
+    tier: Event["tiers"][number],
+    hold: z.infer<typeof reserveResultSchema>,
+    mutationId: string,
+  ): Promise<CheckoutResult> {
+    const client = requireSupabase();
     const finalize = await client.functions.invoke("ticketing-checkout", {
       body: {
         action: "finalize-free",
@@ -1723,9 +1750,8 @@ export class SupabaseTicketingService implements TicketingService {
     });
     if (reserve.error) throw await edgeError(reserve.error);
     const hold = reserveResultSchema.parse(reserve.data);
-    if (hold.totalMinor <= 0) {
-      throw new Error("This order came to $0 after discounts. Refresh and try again.");
-    }
+    // A promo code can bring a paid ticket to $0: no payment step, the free path issues it.
+    if (hold.totalMinor <= 0) return this.finishFreeOrder(input, event, tier, hold, mutationId);
     const orderKey = `order-${mutationId}`;
     const session = await this.invoke(
       "ticketing-checkout",
