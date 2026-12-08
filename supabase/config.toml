@@ -38,3 +38,6 @@ verify_jwt = true
 
 [functions.ticketing-platform-admin]
 verify_jwt = true
+
+[functions.ticketing-integrations]
+verify_jwt = true
