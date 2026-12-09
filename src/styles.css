@@ -792,15 +792,16 @@
 
 /* Shared Reveal (MobileShell.tsx), the same in Covert OS: a quick settle on first appearance, run by
    the compositor. "backwards" applies only while waiting, so nothing keeps a transform afterwards. */
+/* Near-instant: content shows at once (40% visible) and settles in 120ms, the first pieces 15ms apart. */
 @keyframes reveal-rise {
   from {
-    opacity: 0;
-    transform: translateY(6px);
+    opacity: 0.4;
+    transform: translateY(4px);
   }
 }
 .reveal {
-  animation: reveal-rise 180ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
-  animation-delay: calc(var(--reveal-i, 0) * 30ms);
+  animation: reveal-rise 120ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation-delay: calc(var(--reveal-i, 0) * 15ms);
 }
 @media (prefers-reduced-motion: reduce) {
   .reveal {

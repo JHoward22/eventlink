@@ -68,7 +68,7 @@ export function Button({
  * The settle-in used across the app, shared with Covert OS (intel-nexus/src/components/shared/
  * reveal.tsx): a quick fade on first appearance, the first few pieces one after another. Pure CSS
  * (.reveal in styles.css), run by the compositor: no JavaScript per element, nothing held back while
- * scrolling. 180ms, 6px, at most 4 steps of 30ms. Off for reduced motion.
+ * scrolling. Near-instant: from 40% visible, 120ms, at most 4 steps of 15ms. Off for reduced motion.
  */
 const REVEAL_MAX_STEPS = 4;
 
