@@ -11,13 +11,13 @@
  * Pages always come from the network first, so a new release shows up as soon as you're online.
  * Data requests (the shared database, Stripe, edge functions) are never touched.
  */
-const VERSION = "covert-tickets-sw-v1";
+const VERSION = "covert-tickets-sw-v2";
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const OFFLINE_URL = "/offline.html";
 /** The last page frame that loaded, used when a page can't be fetched. */
 const APP_SHELL_KEY = "/__covert-app-shell";
-const SHELL_FILES = [OFFLINE_URL, "/icons/covert-tickets-192.png"];
+const SHELL_FILES = [OFFLINE_URL, "/icons/covert-tickets-v2-192.png"];
 const MAX_ASSETS = 200;
 
 /**

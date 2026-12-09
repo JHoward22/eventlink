@@ -108,8 +108,10 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         href: appCss,
       },
       // The Covert logo (the template's favicon was Lovable's heart), also for home-screen shortcuts.
-      { rel: "icon", href: "/favicon.ico", sizes: "any" },
-      { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },
+      // The version query makes browsers drop a cached old logo.
+      { rel: "icon", href: "/icons/favicon-v2-32.png", type: "image/png", sizes: "32x32" },
+      { rel: "icon", href: "/favicon.ico?v=2", sizes: "any" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png?v=2", sizes: "180x180" },
       { rel: "manifest", href: "/manifest.webmanifest" },
     ],
   }),

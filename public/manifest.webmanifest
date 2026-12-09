@@ -17,19 +17,19 @@
   "launch_handler": { "client_mode": "navigate-existing" },
   "icons": [
     {
-      "src": "/icons/covert-tickets-192.png",
+      "src": "/icons/covert-tickets-v2-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/covert-tickets-512.png",
+      "src": "/icons/covert-tickets-v2-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "/icons/covert-tickets-maskable-512.png",
+      "src": "/icons/covert-tickets-v2-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"
@@ -39,17 +39,17 @@
     {
       "name": "Door scanner",
       "url": "/scan",
-      "icons": [{ "src": "/icons/covert-tickets-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/icons/covert-tickets-v2-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "Events",
       "url": "/app/events",
-      "icons": [{ "src": "/icons/covert-tickets-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/icons/covert-tickets-v2-192.png", "sizes": "192x192", "type": "image/png" }]
     },
     {
       "name": "Campaigns",
       "url": "/app/alerts",
-      "icons": [{ "src": "/icons/covert-tickets-192.png", "sizes": "192x192", "type": "image/png" }]
+      "icons": [{ "src": "/icons/covert-tickets-v2-192.png", "sizes": "192x192", "type": "image/png" }]
     }
   ]
 }
