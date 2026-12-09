@@ -11,25 +11,11 @@ import {
 } from "../domain/contracts";
 import { normalizeSetup } from "../ticketSetup";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
-import {
-  SEED_AUTOMATIONS,
-  SEED_CAMPAIGNS,
-  SEED_CONVERSATIONS,
-  SEED_CREW,
-  SEED_CUSTOMERS,
-  SEED_EVENTS,
-  SEED_GHL_CONFIG,
-  SEED_MESSAGES,
-  SEED_NOTIFICATIONS,
-  SEED_SECURITY_CONFIG,
-  SEED_TICKETS,
-} from "../seedData";
 import type {
   AudienceDefinition,
   AudiencePreview,
   FinanceOverview,
   FinanceSummary,
-  PayoutRecord,
   PlatformFeeSettings,
   PlatformOverview,
   RefundOrderInput,
@@ -46,7 +32,6 @@ import type {
   ConnectEmailInput,
   ConnectSmsInput,
   IntegrationsStatus,
-  EventLink,
   EventLinkInput,
   NewTeamMemberInput,
   PublicEventDetails,
@@ -62,10 +47,12 @@ import { serviceFeeFor } from "../fees";
 import type {
   CheckoutResult,
   FinanceRange,
+  MockFinanceState,
   ScanOutcome,
   TicketingService,
   TicketingSnapshot,
 } from "./TicketingService";
+import { buildDemoSnapshot, DEMO_SEED_VERSION, demoSeedDate } from "../demo/demoSeed";
 
 const nowIso = () => new Date().toISOString();
 const shortTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -73,13 +60,6 @@ const money = (value: number) => Math.round(value * 100) / 100;
 const DAY_MS = 86400000;
 /** Demo stand-in for Stripe's settlement delay: sales become withdrawable after two days. */
 const SETTLE_MS = 2 * DAY_MS;
-
-interface MockFinanceState {
-  platform: PlatformFeeSettings;
-  feeOverrides: Record<string, number>;
-  payouts: PayoutRecord[];
-  platformPayouts: PayoutRecord[];
-}
 
 const defaultFinance = (): MockFinanceState => ({
   platform: { bps: 1000, fixed: 0.99, currency: "USD", stripeMode: "test", version: 1 },
@@ -178,123 +158,8 @@ function parseMockQr(payload?: string) {
   };
 }
 
-function seedTickets(): TicketRecord[] {
-  return SEED_TICKETS.flatMap((ticket) =>
-    Array.from({ length: Math.max(1, ticket.quantity) }, (_, index) => {
-      const code = ticket.quantity > 1 ? `${ticket.code}-${index + 1}` : ticket.code;
-      return {
-        ...structuredClone(ticket),
-        id: ticket.quantity > 1 ? `${ticket.id}-${index + 1}` : ticket.id,
-        code,
-        qrPayload: mockQr(code, ticket.eventId),
-        quantity: 1,
-        admissionNumber: index + 1,
-        admissionCount: Math.max(1, ticket.quantity),
-        pricePaid: money(ticket.pricePaid / Math.max(1, ticket.quantity)),
-        status: "valid" as const,
-        syncStatus: "confirmed" as const,
-      };
-    }),
-  );
-}
-
-function seedOrders(tickets: TicketRecord[]): Order[] {
-  const grouped = new Map<string, TicketRecord[]>();
-  tickets.forEach((ticket) => {
-    const key = `${ticket.eventId}:${ticket.customerId}:${ticket.purchasedAt}`;
-    grouped.set(key, [...(grouped.get(key) ?? []), ticket]);
-  });
-  return [...grouped.values()].map((group, index) => {
-    const first = group[0];
-    const total = money(group.reduce((sum, ticket) => sum + ticket.pricePaid, 0));
-    const orderId = `ord-seed-${index + 1}`;
-    group.forEach((ticket) => (ticket.orderId = orderId));
-    return {
-      id: orderId,
-      eventId: first.eventId,
-      eventName: first.eventName,
-      customerId: first.customerId,
-      customerName: first.customerName,
-      customerEmail: first.customerEmail,
-      customerPhone: first.customerPhone,
-      status: "confirmed",
-      paymentStatus: total === 0 ? "free" : "demo-paid",
-      channel: "online",
-      subtotal: total,
-      discount: 0,
-      serviceFee: 0,
-      total,
-      createdAt: first.purchasedAt,
-      lineItems: [
-        {
-          id: `line-${orderId}`,
-          tierId: "seed-tier",
-          tierName: first.tierName,
-          quantity: group.length,
-          unitPrice: group[0].pricePaid,
-          subtotal: total,
-        },
-      ],
-      ticketIds: group.map((ticket) => ticket.id),
-    };
-  });
-}
-
 export function createSeedSnapshot(): TicketingSnapshot {
-  const tickets = seedTickets();
-  return {
-    version: 3,
-    schemaVersion: 6,
-    access: DEMO_ACCESS,
-    mockTeam: defaultTeam(),
-    mockFinance: defaultFinance(),
-    events: structuredClone(SEED_EVENTS),
-    customers: structuredClone(SEED_CUSTOMERS).map((customer) => ({
-      ...customer,
-      ghlSynced: false,
-    })),
-    tickets,
-    orders: seedOrders(tickets),
-    campaigns: structuredClone(SEED_CAMPAIGNS),
-    automations: structuredClone(SEED_AUTOMATIONS),
-    crew: structuredClone(SEED_CREW),
-    messages: structuredClone(SEED_MESSAGES),
-    conversations: structuredClone(SEED_CONVERSATIONS),
-    notifications: structuredClone(SEED_NOTIFICATIONS),
-    auditEvents: [],
-    scanEvents: [],
-    scannerDevices: [
-      {
-        id: "mock-door-01",
-        userId: "demo-operator",
-        name: "Demo front door scanner",
-        status: "active",
-        lastSeenAt: nowIso(),
-        createdAt: nowIso(),
-      },
-    ],
-    scannerAssignments: [],
-    operationalStatus: [],
-    cancellationRequests: [],
-    refunds: [],
-    ghlConfig: {
-      ...structuredClone(SEED_GHL_CONFIG),
-      connected: false,
-      liveApiConfigured: false,
-      autoSyncContacts: false,
-    },
-    securityConfig: {
-      ...structuredClone(SEED_SECURITY_CONFIG),
-      requirePin: false,
-    },
-    providerState: {
-      dataMode: "mock",
-      payment: "demo",
-      email: "mock",
-      sms: "mock",
-      offline: false,
-    },
-  };
+  return buildDemoSnapshot(new Date());
 }
 
 function audit(action: string, subject: string, metadata?: AuditEvent["metadata"]): AuditEvent {
@@ -334,7 +199,14 @@ export class MockTicketingService implements TicketingService {
   }
 
   private async current() {
-    if (!this.snapshot) this.snapshot = (await readMockSnapshot()) ?? createSeedSnapshot();
+    if (!this.snapshot) {
+      const stored = await readMockSnapshot();
+      this.snapshot =
+        stored?.seedVersion === DEMO_SEED_VERSION && stored.seededForDate === demoSeedDate()
+          ? stored
+          : createSeedSnapshot();
+      if (this.snapshot !== stored) await writeMockSnapshot(this.snapshot);
+    }
     if (!this.snapshot.scannerDevices)
       this.snapshot.scannerDevices = createSeedSnapshot().scannerDevices;
     if (!this.snapshot.operationalStatus) this.snapshot.operationalStatus = [];
@@ -467,8 +339,14 @@ export class MockTicketingService implements TicketingService {
     });
   }
 
-  async unlockEvent(_eventId: string, _accessCode: string) {
-    return this.snapshot;
+  async unlockEvent(eventId: string, accessCode: string) {
+    const snapshot = await this.current();
+    const event = snapshot.events.find((candidate) => candidate.id === eventId);
+    const clean = accessCode.trim().toUpperCase();
+    if (!event?.tiers.some((tier) => tier.accessCode?.toUpperCase() === clean)) {
+      throw new Error("That access code is not valid for this event.");
+    }
+    return structuredClone(snapshot);
   }
 
   async checkout(raw: CheckoutInput): Promise<CheckoutResult> {
@@ -1489,48 +1367,49 @@ export class MockTicketingService implements TicketingService {
     found.lastTestAt = nowIso();
     return this.integrationsStatus();
   }
-  // Demo tracking links: kept in memory with sample results.
-  private demoLinks = new Map<string, EventLink[]>();
   async listEventLinks(eventId: string) {
-    return structuredClone(this.demoLinks.get(eventId) || []);
+    return structuredClone((await this.current()).mockLinks?.[eventId] || []);
   }
   async saveEventLink(eventId: string, link: EventLinkInput) {
     const name = link.name.trim();
     if (!name || name.length > 80) throw new Error("Give the link a name (up to 80 characters)");
-    const links = this.demoLinks.get(eventId) || [];
-    if (link.id) {
-      const found = links.find((l) => l.id === link.id);
-      if (!found) throw new Error("That link is not on this event");
-      found.name = name;
-      found.utmSource = link.utmSource ?? found.utmSource;
-      found.utmMedium = link.utmMedium ?? found.utmMedium;
-      found.utmCampaign = link.utmCampaign ?? found.utmCampaign;
-      if (link.archived === true) found.archivedAt = found.archivedAt || nowIso();
-      if (link.archived === false) found.archivedAt = null;
-    } else {
-      let base = (link.code || name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34);
-      if (base.length < 3) base = `link-${Math.random().toString(36).slice(2, 8)}`;
-      let code = base;
-      for (let n = 2; links.some((l) => l.code === code); n += 1) code = `${base}-${n}`;
-      links.unshift({
-        id: uid("link"), code, name, utmSource: link.utmSource || "", utmMedium: link.utmMedium || "",
-        utmCampaign: link.utmCampaign || "", createdAt: nowIso(), archivedAt: null,
-        visits: 0, orders: 0, tickets: 0, sales: 0,
-      });
-    }
-    this.demoLinks.set(eventId, links);
-    return structuredClone(links);
+    const snapshot = await this.mutate((draft) => {
+      const links = (draft.mockLinks ||= {})[eventId] ||= [];
+      if (link.id) {
+        const found = links.find((candidate) => candidate.id === link.id);
+        if (!found) throw new Error("That link is not on this event");
+        found.name = name;
+        found.utmSource = link.utmSource ?? found.utmSource;
+        found.utmMedium = link.utmMedium ?? found.utmMedium;
+        found.utmCampaign = link.utmCampaign ?? found.utmCampaign;
+        if (link.archived === true) found.archivedAt = found.archivedAt || nowIso();
+        if (link.archived === false) found.archivedAt = null;
+      } else {
+        let base = (link.code || name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34);
+        if (base.length < 3) base = `link-${Math.random().toString(36).slice(2, 8)}`;
+        let code = base;
+        for (let n = 2; links.some((candidate) => candidate.code === code); n += 1) code = `${base}-${n}`;
+        links.unshift({
+          id: uid("link"), code, name, utmSource: link.utmSource || "", utmMedium: link.utmMedium || "",
+          utmCampaign: link.utmCampaign || "", createdAt: nowIso(), archivedAt: null,
+          visits: 0, orders: 0, tickets: 0, sales: 0,
+        });
+      }
+    });
+    return structuredClone(snapshot.mockLinks?.[eventId] || []);
   }
-  async getOrderSources(_orderIds: string[]): Promise<Record<string, OrderSource>> {
-    return {};
+  async getOrderSources(orderIds: string[]): Promise<Record<string, OrderSource>> {
+    const sources = (await this.current()).mockOrderSources || {};
+    return Object.fromEntries(orderIds.filter((id) => sources[id]).map((id) => [id, structuredClone(sources[id])]));
   }
   async getOrderDetails(orderId: string): Promise<OrderDetails> {
-    const order = (await this.current()).orders.find((o) => o.id === orderId);
+    const current = await this.current();
+    const order = current.orders.find((o) => o.id === orderId);
     if (!order) throw new Error("Order not found.");
     return {
       createdAt: order.createdAt,
       confirmedAt: order.createdAt,
-      source: null,
+      source: structuredClone(current.mockOrderSources?.[orderId] || null),
       deliveries: [{ status: "succeeded", attempts: 1, lastError: null, createdAt: order.createdAt, updatedAt: order.createdAt, resend: false }],
       refunds: order.refundedAmount ? [{ amount: order.refundedAmount, status: "succeeded", reason: "Refund", createdAt: order.createdAt }] : [],
     };
@@ -1566,9 +1445,10 @@ export class MockTicketingService implements TicketingService {
   private demoContactEmail: string | null = "hello@covert.demo";
 
   async getPublicEventDetails(eventId: string): Promise<PublicEventDetails | null> {
-    const event = (await this.bootstrap()).events.find((e) => e.id === eventId || e.publicSlug === eventId);
+    const current = await this.current();
+    const event = current.events.find((e) => e.id === eventId || e.publicSlug === eventId);
     if (!event) return null;
-    return {
+    return structuredClone(current.mockPublicDetails?.[event.id] || {
       venue: event.venue || "",
       address: "",
       city: event.city || "",
@@ -1578,7 +1458,7 @@ export class MockTicketingService implements TicketingService {
       longitude: null,
       organizerName: "Covert Demo",
       contactEmail: this.demoContactEmail,
-    };
+    });
   }
 
   private demoCards: SavedCardsStatus["methods"] = [

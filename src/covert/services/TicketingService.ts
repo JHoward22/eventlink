@@ -38,6 +38,8 @@ import type {
   OrderSource,
   ResendResult,
   TicketRecord,
+  PayoutRecord,
+  PlatformFeeSettings,
 } from "../types";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
 import type {
@@ -49,6 +51,10 @@ import type {
 
 export interface TicketingSnapshot {
   version: number;
+  /** Browser demo seed identity. A mismatch intentionally discards an old local demo. */
+  seedVersion?: number;
+  /** YYYY-MM-DD anchor used for relative demo dates. A new day gets a fresh, current demo. */
+  seededForDate?: string;
   /** Version of the shared database; features newer than it stay hidden. */
   schemaVersion: number;
   /** finance: may see balances, withdraw and refund (owner/admin). platformAdmin: the platform owner only. */
@@ -70,6 +76,19 @@ export interface TicketingSnapshot {
   refunds: RefundRecord[];
   securityConfig: SecurityConfig;
   providerState: ProviderState;
+  /** Mock-only state. Supabase snapshots intentionally omit these fields. */
+  mockTeam?: TeamMember[];
+  mockFinance?: MockFinanceState;
+  mockLinks?: Record<string, EventLink[]>;
+  mockOrderSources?: Record<string, OrderSource>;
+  mockPublicDetails?: Record<string, PublicEventDetails>;
+}
+
+export interface MockFinanceState {
+  platform: PlatformFeeSettings;
+  feeOverrides: Record<string, number>;
+  payouts: PayoutRecord[];
+  platformPayouts: PayoutRecord[];
 }
 
 export interface CheckoutResult {

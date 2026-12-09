@@ -27,6 +27,13 @@ vi.mock("./integrations/supabase/client", () => {
   return { hasSupabaseConfig: true, supabase: client, requireSupabase: () => client };
 });
 
+// These tests cover the normal production access-routing contract. Global demo authentication has
+// its own focused tests and deliberately changes the root route while the temporary switch is on.
+vi.mock("./demo/demoMode", () => ({
+  isGlobalDemoMode: () => false,
+  usesSupabaseAuthentication: (mode: string) => mode === "supabase",
+}));
+
 vi.mock("./services", () => {
   const service = {
     mode: "supabase",

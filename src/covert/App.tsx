@@ -30,6 +30,10 @@ import type { ScanOutcome } from "./components/DoorViews";
 import { hapticFeedback, installTapHaptics } from "./haptics";
 import { getTicketingService, type TicketingSnapshot } from "./services";
 import { requireSupabase } from "./integrations/supabase/client";
+import { isGlobalDemoMode, usesSupabaseAuthentication } from "./demo/demoMode";
+import { DEMO_VIEWER_CUSTOMER_ID } from "./demo/demoSeed";
+import { DemoBanner } from "./components/DemoBanner";
+import { StaffSignIn } from "./components/StaffAuthGate";
 // Buyers only download the storefront; staff screens (charts, scanner, PDF export) load on demand.
 const PromoterLayout = lazy(() =>
   import("./components/PromoterViews").then((m) => ({ default: m.PromoterLayout })),
@@ -62,6 +66,8 @@ const EMPTY_PROVIDER_STATE: ProviderState = {
 export default function App() {
   const covertOsBaseUrl = (import.meta.env.VITE_COVERT_OS_URL || "").trim().replace(/\/$/, "");
   const service = useRef(getTicketingService()).current;
+  const globalDemo = isGlobalDemoMode();
+  const authEnabled = usesSupabaseAuthentication(service.mode);
   const routeForLocation = () => {
     const path = window.location.pathname;
     if (path.startsWith("/scan"))
@@ -79,6 +85,13 @@ export default function App() {
         setupEventId: null,
       };
     // The main address is the fan store; signing in there sends staff and door crew to their screens.
+    if (globalDemo && (path === "/" || path === ""))
+      return {
+        role: "promoter" as UserRole,
+        tab: "home",
+        eventId: null,
+        setupEventId: null,
+      };
     if (path === "/" || path === "" || path === "/tickets" || path.startsWith("/passes"))
       return {
         role: "customer" as UserRole,
@@ -116,7 +129,7 @@ export default function App() {
   const isFanPreview =
     role === "customer" && new URLSearchParams(window.location.search).get("preview") === "staff";
   const [isHydrated, setIsHydrated] = useState(false);
-  const [authReady, setAuthReady] = useState(service.mode === "mock");
+  const [authReady, setAuthReady] = useState(!authEnabled);
   const [authUser, setAuthUser] = useState<User | null>(null);
   /** Whose data (and access) has finished loading: decisions about access wait for this. */
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
@@ -125,7 +138,7 @@ export default function App() {
   const [reloadKey, setReloadKey] = useState(0);
   const authUserId = authUser?.id ?? null;
   const [loadError, setLoadError] = useState<string | null>(null);
-  const requiresStaffAuth = service.mode === "supabase" && role !== "customer";
+  const requiresAuth = globalDemo || (service.mode === "supabase" && role !== "customer");
 
   const [events, setEvents] = useState<Event[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -191,21 +204,37 @@ export default function App() {
   };
 
   useEffect(() => {
-    if (service.mode === "mock") return;
+    if (!authEnabled) return;
     const client = requireSupabase();
     void client.auth.getSession().then(({ data }) => {
-      setAuthUser(data.session?.user ?? null);
+      const user = data.session?.user ?? null;
+      setAuthUser(user);
+      if (globalDemo && user) {
+        setUserProfile({
+          name: "Demo Guest",
+          email: "demo.viewer@example.com",
+          phone: "+15550100",
+        });
+      }
       setAuthReady(true);
     });
     const { data: listener } = client.auth.onAuthStateChange((_event, session) => {
-      setAuthUser(session?.user ?? null);
+      const user = session?.user ?? null;
+      setAuthUser(user);
+      if (globalDemo && user) {
+        setUserProfile({
+          name: "Demo Guest",
+          email: "demo.viewer@example.com",
+          phone: "+15550100",
+        });
+      }
       setAuthReady(true);
     });
     return () => listener.subscription.unsubscribe();
-  }, [service]);
+  }, [service, authEnabled, globalDemo]);
 
   useEffect(() => {
-    if (requiresStaffAuth && (!authReady || !authUser)) {
+    if (requiresAuth && (!authReady || !authUser)) {
       if (authReady) setIsHydrated(true);
       return;
     }
@@ -235,7 +264,7 @@ export default function App() {
     };
     // Reload for a different person (or Try again), not every time the sign-in token refreshes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [service, requiresStaffAuth, authReady, authUserId, reloadKey]);
+  }, [service, requiresAuth, authReady, authUserId, reloadKey]);
 
   // Stable key — only changes when the actual set of event IDs changes, preventing
   // the subscription from tearing down and re-registering on every applyBootstrap call.
@@ -348,15 +377,15 @@ export default function App() {
   // to the scanner, and fans stay on the fan side (they never see a staff screen).
   const [routeAfterSignIn, setRouteAfterSignIn] = useState(false);
   const staffAccess = access.level === "owner" || access.level === "manager" || access.level === "full";
-  const signedOutOnStaffPage = requiresStaffAuth && authReady && !authUser;
+  const signedOutOnProtectedPage = requiresAuth && authReady && !authUser;
   useEffect(() => {
-    if (!signedOutOnStaffPage) return;
+    if (!signedOutOnProtectedPage || globalDemo) return;
     const next = `${window.location.pathname}${window.location.search}`;
     replaceRoute(`/?signin=1&next=${encodeURIComponent(next)}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signedOutOnStaffPage]);
+  }, [signedOutOnProtectedPage, globalDemo]);
   useEffect(() => {
-    if (service.mode !== "supabase" || !authUser || !isHydrated || loadedFor !== authUserId) return;
+    if (!authEnabled || !authUser || !isHydrated || loadedFor !== authUserId) return;
     if (accessCheckFailed || loadError) return;
     if (role === "customer") {
       if (isFanPreview) return;
@@ -642,7 +671,11 @@ export default function App() {
     showToast("Demo data reset to the Covert Tickets baseline.");
   };
 
-  if (signedOutOnStaffPage) {
+  if (globalDemo && signedOutOnProtectedPage) {
+    return <StaffSignIn demo errorMessage={loadError} />;
+  }
+
+  if (signedOutOnProtectedPage) {
     // On the way to the store's sign-in (see the routing effect above).
     return (
       <div className="flex min-h-dvh items-center justify-center bg-background">
@@ -654,10 +687,10 @@ export default function App() {
   // Signed in, but this person's own access hasn't loaded yet (they just signed in, or the app
   // loaded while signed out): keep loading rather than judging access from someone else's data.
   const accessPending =
-    requiresStaffAuth && authReady && Boolean(authUser) && loadedFor !== authUserId;
+    requiresAuth && authReady && Boolean(authUser) && loadedFor !== authUserId;
 
   // The access check couldn't be completed: say so and offer a retry, never "no access".
-  if (requiresStaffAuth && authUser && !accessPending && accessCheckFailed) {
+  if (requiresAuth && authUser && !accessPending && accessCheckFailed) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-background px-6 text-foreground">
         <div className="max-w-[360px] text-center">
@@ -704,7 +737,7 @@ export default function App() {
     );
   }
 
-  if (!isHydrated || (requiresStaffAuth && !authReady) || accessPending) {
+  if (!isHydrated || (requiresAuth && !authReady) || accessPending) {
     return (
       <div className="min-h-dvh bg-background text-foreground flex items-center justify-center">
         <div className="text-center">
@@ -718,9 +751,23 @@ export default function App() {
     );
   }
 
+  const fanTickets = globalDemo
+    ? tickets.filter(
+        (ticket) =>
+          ticket.customerId === DEMO_VIEWER_CUSTOMER_ID ||
+          Boolean(userProfile?.email && ticket.customerEmail.toLowerCase() === userProfile.email.toLowerCase()),
+      )
+    : tickets;
+
   return (
-    <div className="min-h-dvh w-full bg-background text-foreground flex flex-col">
-      <div className="w-full h-dvh bg-background flex flex-col overflow-hidden relative">
+    <div className="h-dvh min-h-dvh w-full bg-background text-foreground flex flex-col overflow-hidden">
+      {globalDemo && (
+        <DemoBanner
+          onReset={() => void handleResetDemo()}
+          onSignOut={() => void requireSupabase().auth.signOut()}
+        />
+      )}
+      <div className="w-full min-h-0 flex-1 bg-background flex flex-col overflow-hidden relative">
         {/* Active Role Experience */}
         <Suspense fallback={<ScreenLoader />}>
         {role === "promoter" && setupEventId && !setupEventLoaded && setupLookup !== "idle" ? (
@@ -818,7 +865,7 @@ export default function App() {
         {role === "customer" && (
           <CustomerLayout
             events={events}
-            tickets={tickets}
+            tickets={fanTickets}
             initialEventId={initialEventId}
             onPurchaseComplete={handlePurchaseComplete}
             onUnlockEvent={handleUnlockEvent}
@@ -830,8 +877,10 @@ export default function App() {
             setUserProfile={setUserProfile}
             showToast={showToast}
             onSwitchToPromoter={
-              isFanPreview || (authUser && staffAccess) ? () => requestRoleChange("promoter") : undefined
+              globalDemo || isFanPreview || (authUser && staffAccess) ? () => requestRoleChange("promoter") : undefined
             }
+            dataMode={service.mode}
+            authMode={authEnabled ? "supabase" : "none"}
             onSignedIn={() => setRouteAfterSignIn(true)}
             onViewEvent={isFanPreview ? undefined : (eventId) => void service.recordPageVisit?.(eventId)}
           />
@@ -848,6 +897,9 @@ export default function App() {
             covertOsBaseUrl={covertOsBaseUrl || undefined}
             loadError={loadError}
             access={access}
+            {...(authEnabled
+              ? { onSignOut: () => void requireSupabase().auth.signOut() }
+              : {})}
             {...(access.doorOnly ? {} : { onExitDoorMode: () => requestRoleChange("promoter") })}
           />
         )}

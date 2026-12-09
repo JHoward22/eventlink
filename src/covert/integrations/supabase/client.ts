@@ -1,5 +1,6 @@
 // @ts-nocheck -- ported prototype code; strict types pending
 import { createClient } from "@supabase/supabase-js";
+import { isGlobalDemoMode } from "../../demo/demoMode";
 
 // The ticketing app and Covert OS intentionally share this Supabase project.
 // These are public browser credentials (not the service-role secret), so the
@@ -14,6 +15,25 @@ const publishableKey =
 
 export const hasSupabaseConfig = Boolean(url && publishableKey);
 
+export function isAllowedDemoSupabaseRequest(input: RequestInfo | URL) {
+  const target =
+    typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  try {
+    return new URL(target, url).pathname.startsWith("/auth/v1");
+  } catch {
+    return false;
+  }
+}
+
+const authOnlyFetch: typeof fetch = (input, init) => {
+  if (!isAllowedDemoSupabaseRequest(input)) {
+    return Promise.reject(
+      new Error("Blocked non-auth Supabase request while Covert Tickets global demo mode is enabled."),
+    );
+  }
+  return fetch(input, init);
+};
+
 export const supabase = hasSupabaseConfig
   ? createClient(url!, publishableKey!, {
       auth: {
@@ -22,6 +42,7 @@ export const supabase = hasSupabaseConfig
         detectSessionInUrl: true,
         storageKey: "covert-tickets-auth",
       },
+      ...(isGlobalDemoMode() ? { global: { fetch: authOnlyFetch } } : {}),
     })
   : null;
 

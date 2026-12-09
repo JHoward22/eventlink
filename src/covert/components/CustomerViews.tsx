@@ -33,7 +33,7 @@ import {
   MobileScreen,
   hapticFeedback,
 } from "./MobileShell";
-import { hasSupabaseConfig, requireSupabase } from "../integrations/supabase/client";
+import { requireSupabase } from "../integrations/supabase/client";
 import { getTicketingService } from "../services";
 import type { FeeConfig } from "../services/TicketingService";
 import { serviceFeeFor } from "../fees";
@@ -55,6 +55,8 @@ export function CustomerLayout({
   onSwitchToPromoter,
   onViewEvent,
   onSignedIn,
+  dataMode,
+  authMode,
 }: {
   events: Event[];
   tickets: TicketRecord[];
@@ -89,6 +91,8 @@ export function CustomerLayout({
   onViewEvent?: (eventId: string) => void;
   /** Someone signed in from the profile: the app sends staff and door crew to their screens. */
   onSignedIn?: () => void;
+  dataMode: "mock" | "supabase";
+  authMode: "none" | "supabase";
 }) {
   // An event page address may use the event's id or its public link name (/events/<slug>).
   const findEvent = (key: string) =>
@@ -275,6 +279,7 @@ export function CustomerLayout({
         setUserProfile={setUserProfile}
         initialAccessCode={carriedCodes.accessCode}
         initialPromoCode={carriedCodes.promoCode}
+        dataMode={dataMode}
         onBack={() => setIsCheckout(false)}
         onConfirm={async (
           accessCode,
@@ -305,6 +310,7 @@ export function CustomerLayout({
     return (
       <TicketSelectView
         event={activeSelectedEvent}
+        dataMode={dataMode}
         userProfile={userProfile}
         showToast={showToast}
         onBack={() => setChoosingTickets(false)}
@@ -587,6 +593,8 @@ export function CustomerLayout({
           ticketCount={tickets.length}
           ticketsPage={myTicketsPage}
           onSignedIn={onSignedIn}
+          dataMode={dataMode}
+          authMode={authMode}
         />
       </MobileScreen>
     );
@@ -764,6 +772,8 @@ function FanProfileView({
   ticketCount,
   ticketsPage,
   onSignedIn,
+  dataMode,
+  authMode,
 }: {
   userProfile: { name: string; email: string; phone: string } | null;
   setUserProfile: (profile: { name: string; email: string; phone: string } | null) => void;
@@ -773,6 +783,8 @@ function FanProfileView({
   ticketCount: number;
   ticketsPage: React.ReactNode;
   onSignedIn?: () => void;
+  dataMode: "mock" | "supabase";
+  authMode: "none" | "supabase";
 }) {
   const [signedInEmail, setSignedInEmail] = useState<string | null>(null);
   const [mode, setMode] = useState<"signin" | "signup">("signup");
@@ -783,21 +795,21 @@ function FanProfileView({
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // Demo mode has no sign-in: the profile shows as signed in with demo cards.
-  const demo = !hasSupabaseConfig;
-  const signedIn = demo || Boolean(signedInEmail);
+  const demoData = dataMode === "mock";
+  const usesAuth = authMode === "supabase";
+  const signedIn = usesAuth ? Boolean(signedInEmail) : true;
 
   useEffect(() => {
-    if (!hasSupabaseConfig) return;
+    if (!usesAuth) return;
     const client = requireSupabase();
     void client.auth.getSession().then(({ data }) => {
       const user = data.session?.user;
       if (!user || user.is_anonymous) return;
       const metadata = user.user_metadata || {};
       const nextProfile = {
-        name: String(metadata["name"] || metadata["full_name"] || userProfile?.name || ""),
-        email: user.email || userProfile?.email || "",
-        phone: String(metadata["phone"] || userProfile?.phone || ""),
+        name: demoData ? "Demo Guest" : String(metadata["name"] || metadata["full_name"] || userProfile?.name || ""),
+        email: demoData ? "demo.viewer@example.com" : user.email || userProfile?.email || "",
+        phone: demoData ? "+15550100" : String(metadata["phone"] || userProfile?.phone || ""),
       };
       setSignedInEmail(nextProfile.email);
       setName(nextProfile.name);
@@ -807,7 +819,7 @@ function FanProfileView({
       setUserProfile(nextProfile);
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [usesAuth, demoData]);
 
   const authenticate = async () => {
     setBusy(true);
@@ -853,7 +865,8 @@ function FanProfileView({
     setError(null);
     try {
       const profile = { name: name.trim(), email: email.trim(), phone: phone.trim() };
-      if (!demo) {
+      // Authenticated demo profiles are intentionally local. Do not update production Auth metadata.
+      if (!demoData) {
         const response = await requireSupabase().auth.updateUser({
           data: { name: profile.name, phone: profile.phone },
         });
@@ -870,7 +883,7 @@ function FanProfileView({
   };
 
   const signOut = async () => {
-    if (!demo) await requireSupabase().auth.signOut();
+    if (usesAuth) await requireSupabase().auth.signOut();
     setSignedInEmail(null);
     setUserProfile(null);
     onPage(null);
@@ -1380,6 +1393,7 @@ const PERK_TEXT = (perk: { name: string; description?: string }) =>
  */
 export function TicketSelectView({
   event,
+  dataMode,
   onBack,
   onContinue,
   onUnlockEvent,
@@ -1388,6 +1402,7 @@ export function TicketSelectView({
   showToast,
 }: {
   event: Event;
+  dataMode: "mock" | "supabase";
   onBack: () => void;
   onContinue: (tier: TicketTier, quantity: number, codes: { accessCode?: string; promoCode?: string }) => void;
   onUnlockEvent: (eventId: string, accessCode: string) => Promise<void>;
@@ -1440,7 +1455,7 @@ export function TicketSelectView({
       setCodeStatus({ type: "ok", text: "Presale tickets unlocked." });
     } catch {
       const demoPromo = event.promoCodes?.find((p) => p.code.toUpperCase() === clean);
-      if (!hasSupabaseConfig && !demoPromo) {
+      if (dataMode === "mock" && !demoPromo) {
         setCodes({});
         setCodeStatus({ type: "error", text: "That code isn't valid for this event." });
       } else {
@@ -1719,6 +1734,7 @@ function CheckoutView({
   setUserProfile,
   initialAccessCode,
   initialPromoCode,
+  dataMode,
 }: {
   event: Event;
   tier: TicketTier;
@@ -1736,6 +1752,7 @@ function CheckoutView({
   /** Codes entered on the ticket screen. */
   initialAccessCode?: string;
   initialPromoCode?: string;
+  dataMode: "mock" | "supabase";
 }) {
   const [agreed, setAgreed] = useState(true);
   const [marketingEmail, setMarketingEmail] = useState(false);
@@ -1759,7 +1776,8 @@ function CheckoutView({
     email: userProfile?.email || "",
     phone: userProfile?.phone || "",
   });
-  const productionCheckout = hasSupabaseConfig;
+  // Credentials are present in authenticated demo mode, but checkout must remain browser-only.
+  const productionCheckout = dataMode === "supabase";
   const [accountChoice, setAccountChoice] = useState<"account" | "guest" | null>(
     productionCheckout ? null : "guest",
   );

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   History,
+  LogOut,
   QrCode,
   RotateCcw,
   Scan,
@@ -55,6 +56,7 @@ export function DoorStaffLayout({
   onIssueWalkUp,
   covertOsBaseUrl,
   onExitDoorMode,
+  onSignOut,
   loadError,
   access,
 }: {
@@ -75,6 +77,7 @@ export function DoorStaffLayout({
   }) => Promise<TicketRecord>;
   covertOsBaseUrl?: string;
   onExitDoorMode?: () => void;
+  onSignOut?: () => void;
   loadError?: string | null;
   /** Who's scanning, so the Guide shows the help their access covers. */
   access?: AccessInfo;
@@ -161,6 +164,19 @@ export function DoorStaffLayout({
             title="Door Scanner"
             subtitle="Choose an assigned event to begin"
             {...(onExitDoorMode ? { onBack: onExitDoorMode } : {})}
+            rightAction={
+              onSignOut ? (
+                <button
+                  type="button"
+                  aria-label="Sign out"
+                  title="Sign out"
+                  onClick={onSignOut}
+                  className="min-h-[40px] min-w-[40px] rounded-xl border border-white/[0.09] bg-[#1B1E27] text-[#C8CDD8] transition-colors hover:border-red-400/30 hover:text-red-300 flex items-center justify-center"
+                >
+                  <LogOut size={17} />
+                </button>
+              ) : undefined
+            }
           />
         }
       >
@@ -1033,6 +1049,19 @@ export function DoorStaffLayout({
               History
             </Button>
           </div>
+          {onSignOut ? (
+            <Button
+              variant="secondary"
+              className="w-full gap-2 text-red-200 hover:border-red-400/30 hover:text-red-100"
+              onClick={() => {
+                stopCamera();
+                onSignOut();
+              }}
+            >
+              <LogOut size={16} />
+              Sign out of door scanner
+            </Button>
+          ) : null}
 
           {/* Tablet / Desktop Live Check-In Feed */}
           <section className="hidden md:block space-y-2.5 pt-1">

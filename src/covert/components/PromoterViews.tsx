@@ -2247,8 +2247,26 @@ function EventManagementView({
 
   // Only this event's buyers (Marketing uses them for sample names in previews).
   const eventCustomers = customers.filter((c) =>
-    orders.some((o) => (o.customerId && o.customerId === c.id) || (o.customerEmail && o.customerEmail === c.email)),
+    eventOrders.some((o) => (o.customerId && o.customerId === c.id) || (o.customerEmail && o.customerEmail === c.email)),
   );
+  const attendeeCities = (() => {
+    const counts = new Map<string, number>();
+    eventOrders.forEach((order) => {
+      const customer = customers.find(
+        (candidate) =>
+          (order.customerId && candidate.id === order.customerId) ||
+          (order.customerEmail && candidate.email.toLowerCase() === order.customerEmail.toLowerCase()),
+      );
+      const city = customer?.city?.trim();
+      if (!city) return;
+      const quantity = order.lineItems.reduce((sum, item) => sum + item.quantity, 0);
+      counts.set(city, (counts.get(city) || 0) + quantity);
+    });
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+      .slice(0, 5)
+      .map(([city, count]) => ({ city, count }));
+  })();
 
   const filteredAttendees = tickets.filter((t) => {
     const q = attendeeQuery.trim().toLowerCase();
@@ -2608,9 +2626,28 @@ function EventManagementView({
               {/* Attendee location */}
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
                 <p className="text-[13px] font-semibold text-white mb-3">Attendee location</p>
-                <div className="py-6 text-center">
-                  <p className="text-[13px] text-white/35">No attendee locations for this range yet</p>
-                </div>
+                {attendeeCities.length ? (
+                  <div className="space-y-3">
+                    {attendeeCities.map((entry) => {
+                      const max = attendeeCities[0]?.count || 1;
+                      return (
+                        <div key={entry.city} className="space-y-1.5">
+                          <div className="flex items-center justify-between gap-3 text-[12px]">
+                            <span className="font-medium text-white/70">{entry.city}</span>
+                            <span className="tabular-nums text-white/40">{entry.count}</span>
+                          </div>
+                          <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
+                            <div className="h-full rounded-full bg-[#F5A524]" style={{ width: `${Math.max(8, Math.round((entry.count / max) * 100))}%` }} />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="py-6 text-center">
+                    <p className="text-[13px] text-white/35">No attendee locations for this range yet</p>
+                  </div>
+                )}
               </div>
             </div>
           )}

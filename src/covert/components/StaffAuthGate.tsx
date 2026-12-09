@@ -3,7 +3,13 @@ import { useState, type FormEvent } from "react";
 import { LockKeyhole } from "lucide-react";
 import { requireSupabase } from "../integrations/supabase/client";
 
-export function StaffSignIn({ errorMessage }: { errorMessage?: string | null }) {
+export function StaffSignIn({
+  errorMessage,
+  demo = false,
+}: {
+  errorMessage?: string | null;
+  demo?: boolean;
+}) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -34,9 +40,11 @@ export function StaffSignIn({ errorMessage }: { errorMessage?: string | null }) 
           <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#F5A524]">
             Covert Tickets
           </p>
-          <h1 className="text-2xl font-bold mt-1">Staff sign in</h1>
+          <h1 className="text-2xl font-bold mt-1">{demo ? "Demo preview sign in" : "Staff sign in"}</h1>
           <p className="text-sm text-[#8C92A0] mt-2">
-            Use the same Supabase account you use for Covert OS.
+            {demo
+              ? "Use the temporary account provided for this private demo. Ticketing data stays in this browser."
+              : "Use the same Supabase account you use for Covert OS."}
           </p>
           {(error || errorMessage) && (
             <p className="mt-4 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-sm text-red-300">
