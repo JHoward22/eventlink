@@ -1,5 +1,5 @@
-import React, { useEffect, useId, useMemo, useState } from "react";
-import { Check, ChevronLeft, ChevronRight, ExternalLink, FileText, Plus, UserPlus, X } from "lucide-react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, FileText, Plus, UserPlus, X } from "lucide-react";
 import { getTicketingService } from "../services";
 import { hapticFeedback } from "../haptics";
 import {
@@ -21,12 +21,14 @@ import {
   nameVariants,
   newCrewEntries,
   readinessTitle,
+  roleOptions,
   staffPositions,
   type CrewEntry,
   type CrewTier,
   type EventWizardOptions,
   type NewEventDraft,
   type ProjectType,
+  type ReadinessItem,
   type WizardContact,
 } from "../eventWizard";
 import { Button, MobileHeader, MobileScreen } from "./MobileShell";
@@ -35,7 +37,7 @@ import { HelpButton } from "./HelpButton";
 const EMPTY_OPTIONS: EventWizardOptions = { readiness: {}, team: [], contacts: [], venues: [] };
 
 /**
- * New event, the same wizard as Covert OS (Basics, Crew, Paperwork, Review). The database creates
+ * New event, the same wizard as Covert OS (Basics, Crew, Tasks, Paperwork, Review). The database creates
  * the Covert OS event exactly as Covert OS does (ticketing_create_event), so it shows up there with
  * its readiness checklist, crew and production channel, and here as a ticketing draft.
  */
@@ -62,6 +64,9 @@ export function NewEventWizard({
   // null = the default for the type (autofill on 4th Rope shows).
   const [autofillChoice, setAutofillChoice] = useState<boolean | null>(null);
   const autofill = autofillChoice ?? draft.type === "4th Rope";
+  // Tasks step: autofill the type's readiness checklist (minus any removed) or skip it.
+  const [taskAutofill, setTaskAutofill] = useState(true);
+  const [skippedTasks, setSkippedTasks] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     let alive = true;
@@ -80,6 +85,7 @@ export function NewEventWizard({
 
   const contacts = options?.contacts ?? [];
   const readiness = options?.readiness[draft.type] ?? [];
+  const checklist = taskAutofill ? readiness.filter((t) => !skippedTasks.has(t.templateKey)) : [];
   const templateCount = options ? fourthRopeStaff(contacts).length : null;
   const fourthRopeLoading = step === 0 && autofill && !templateApplied && !options;
 
@@ -87,6 +93,8 @@ export function NewEventWizard({
     const keep = autofillChoice ?? type === "4th Rope";
     setDraft((d) => ({ ...d, type, staff: keep ? d.staff : d.staff.filter((s) => !s.fromTemplate) }));
     if (!keep) setTemplateApplied(false);
+    // Another type has another checklist: start it whole.
+    setSkippedTasks(new Set());
   };
 
   /** Adds the manual's personnel (from Crew) that aren't on the crew yet, filling free positions. */
@@ -140,7 +148,16 @@ export function NewEventWizard({
     setCreating(true);
     setError(null);
     try {
-      const { eventId } = await service.createCanonicalEvent(draftForCreate(draft));
+      // The whole checklist needs no list (so it still arrives if the checklist didn't load here);
+      // a trimmed one sends the items kept, and Enter manually sends none.
+      const readinessKeys = !taskAutofill
+        ? []
+        : skippedTasks.size
+          ? checklist.map((t) => t.templateKey)
+          : undefined;
+      const { eventId } = await service.createCanonicalEvent(
+        draftForCreate({ ...draft, ...(readinessKeys ? { readinessKeys } : {}) }),
+      );
       hapticFeedback("success");
       onCreated(eventId, setUpTickets, draft.name.trim());
     } catch (cause) {
@@ -198,11 +215,23 @@ export function NewEventWizard({
             loadError={optionsError}
           />
         )}
-        {step === 2 && <PaperworkStep draft={draft} setDraft={setDraft} covertOsBaseUrl={covertOsBaseUrl} />}
-        {step === 3 && (
+        {step === 2 && (
+          <TasksStep
+            draft={draft}
+            setDraft={setDraft}
+            readiness={readiness}
+            checklist={checklist}
+            autofill={taskAutofill}
+            onAutofill={setTaskAutofill}
+            skipped={skippedTasks}
+            setSkipped={setSkippedTasks}
+          />
+        )}
+        {step === 3 && <PaperworkStep covertOsBaseUrl={covertOsBaseUrl} />}
+        {step === 4 && (
           <div className="space-y-4 rounded-2xl border border-white/[0.07] bg-[#111] p-5">
             <div className="grid grid-cols-3 gap-2 sm:gap-4">
-              <Summary label="Tasks" value={readiness.length + taskCount} />
+              <Summary label="Tasks" value={checklist.length + taskCount} />
               <Summary label="Crew" value={crewCount} />
               <Summary label="Key times" value={timesCount} />
             </div>
@@ -246,8 +275,16 @@ export function NewEventWizard({
               </p>
             )}
             <p className="rounded-xl bg-[#F5A524]/10 p-3 text-[12px] text-white/80">
-              {readiness.length} {readinessTitle(draft.type)} tasks will be created unassigned. Crew can claim an open
-              task; managers can assign any crew member.
+              {checklist.length + taskCount === 0
+                ? "No tasks will be created. Add them from the event in Covert OS whenever you're ready."
+                : `${[
+                    checklist.length
+                      ? `${checklist.length} ${readinessTitle(draft.type)} task${checklist.length === 1 ? "" : "s"}`
+                      : "",
+                    taskCount ? `${taskCount} task${taskCount === 1 ? "" : "s"} of your own` : "",
+                  ]
+                    .filter(Boolean)
+                    .join(" and ")} will be created unassigned. Crew can claim an open task; managers can assign any crew member.`}
             </p>
             <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-white/10 p-3.5">
               <input
@@ -513,14 +550,26 @@ function CrewStep({
     .sort((a, b) => a.localeCompare(b))
     .map((item) => ({ value: item, label: item }));
   const others = draft.staff.map((s, index) => ({ s, index })).filter(({ s }) => !inSection(s));
+  // The people dropdown: talent and affiliates (4th Rope shows, whose personnel are in the sections
+  // above) or every unused Crew contact, then team logins.
+  const pickContacts = fourthRope ? quickAdd : unusedContacts;
+  const contactHint = (c: WizardContact) =>
+    fourthRope
+      ? [
+          ...new Set(
+            c.roles.filter((r) => isNotFourthRope(r.category)).map((r) => r.role || CONTACT_CATEGORIES[r.category]?.label),
+          ),
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : [c.role, CONTACT_CATEGORIES[c.category]?.label].filter(Boolean).join(" · ");
   const findOptions = [
+    ...pickContacts.map((c) => ({ value: `c:${c.id}`, label: c.name, hint: contactHint(c) })),
     ...pickable.map((m) => ({ value: `u:${m.userId}`, label: m.name, hint: [m.title, "Team login"].filter(Boolean).join(" · ") })),
-    ...(!fourthRope ? unusedContacts : []).map((c) => ({
-      value: `c:${c.id}`,
-      label: c.name,
-      hint: [c.role, CONTACT_CATEGORIES[c.category]?.label].filter(Boolean).join(" · "),
-    })),
   ];
+  // Role boxes: type, or pick a preset (the role text is the value).
+  const asRoleChoices = (list: { label: string }[]) => list.map((o) => ({ value: o.label, label: o.label }));
+  const addRoleChoices = asRoleChoices(roleOptions({ type: draft.type, contacts }));
 
   return (
     <div className="space-y-4">
@@ -577,13 +626,15 @@ function CrewStep({
                 <div className="divide-y divide-white/[0.05]">
                   {rows.map(({ s, index }) => (
                     <div key={index} className="grid gap-2 p-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] sm:items-center">
-                      <input
-                        className="co-input font-semibold"
+                      <PickInput
+                        label={`Role for ${s.name || "this person"}`}
                         name="crew-position"
-                        aria-label="Position"
-                        placeholder="Position (e.g. Production Assistant)"
                         value={s.role}
-                        onChange={(e) => editRow(index, { role: e.target.value })}
+                        placeholder="Role: type or pick"
+                        className="font-semibold"
+                        options={asRoleChoices(roleOptions({ type: draft.type, contacts, category: key }))}
+                        onType={(value) => editRow(index, { role: value })}
+                        onPick={(value) => editRow(index, { role: value })}
                       />
                       <PickInput
                         label={`Name for ${s.role || "this position"}`}
@@ -620,37 +671,21 @@ function CrewStep({
         <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/40">
           {fourthRope ? "Add anyone else" : "Add crew"}
         </p>
-        {quickAdd.length > 0 && (
-          <div className="space-y-1.5">
-            <span className="text-[12px] text-white/45">Wrestling talent and affiliates from Crew</span>
-            <div className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">
-              {quickAdd.map((contact) => (
-                <button
-                  key={contact.id}
-                  type="button"
-                  onClick={() => addContact(contact, isNotFourthRope)}
-                  className="flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-[10px] co-press border border-white/10 px-3 text-[13px] font-semibold text-white active:bg-white/[0.06]"
-                >
-                  <Plus size={14} />
-                  {contact.name}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
         {findOptions.length > 0 && (
           <PickInput
             label="Find a person"
             name="find-person"
             value=""
             clearOnPick
-            placeholder="Type a name: your team or Crew contacts"
+            placeholder={
+              fourthRope ? "Pick wrestling talent, affiliates or your team" : "Type a name: your team or Crew contacts"
+            }
             options={findOptions}
             onType={() => undefined}
             onPick={(picked) => {
               if (picked.startsWith("c:")) {
-                const contact = unusedContacts.find((c) => c.id === picked.slice(2));
-                if (contact) addContact(contact);
+                const contact = pickContacts.find((c) => c.id === picked.slice(2));
+                if (contact) addContact(contact, fourthRope ? isNotFourthRope : undefined);
                 return;
               }
               const m = pickable.find((x) => x.userId === picked.slice(2));
@@ -685,13 +720,14 @@ function CrewStep({
             }}
             onKeyDown={(e) => e.key === "Enter" && add()}
           />
-          <input
-            className="co-input"
+          <PickInput
+            label="Role"
             name="crew-role"
-            placeholder="Role (e.g. Production Manager)"
             value={role}
-            onChange={(e) => setRole(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && add()}
+            placeholder="Role: type or pick"
+            options={addRoleChoices}
+            onType={setRole}
+            onPick={setRole}
           />
           <select name="crew-tier" className="co-input" value={tier} onChange={(e) => setTier(e.target.value as CrewTier)}>
             <option value="admin">Admin/Ops</option>
@@ -731,56 +767,126 @@ function CrewStep({
   );
 }
 
-function PaperworkStep({
+function TasksStep({
   draft,
   setDraft,
-  covertOsBaseUrl,
+  readiness,
+  checklist,
+  autofill,
+  onAutofill,
+  skipped,
+  setSkipped,
 }: {
   draft: NewEventDraft;
   setDraft: React.Dispatch<React.SetStateAction<NewEventDraft>>;
-  covertOsBaseUrl?: string | undefined;
+  readiness: ReadinessItem[];
+  checklist: ReadinessItem[];
+  autofill: boolean;
+  onAutofill: (on: boolean) => void;
+  skipped: Set<string>;
+  setSkipped: React.Dispatch<React.SetStateAction<Set<string>>>;
 }) {
   const addTask = () => setDraft((d) => ({ ...d, schedule: [...d.schedule, { time: "", task: "" }] }));
   const editTask = (index: number, patch: Partial<{ time: string; task: string }>) =>
     setDraft((d) => ({ ...d, schedule: d.schedule.map((t, i) => (i === index ? { ...t, ...patch } : t)) }));
+  const title = readinessTitle(draft.type);
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-3 rounded-2xl border border-dashed border-[#F5A524]/30 bg-[#111] p-5">
-        <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#F5A524]/12 text-[#F5A524]">
-          <FileText size={19} />
-        </span>
-        <div className="min-w-0 space-y-1">
-          <p className="text-[14px] font-bold text-white">Day sheets, schedules and other files</p>
-          <p className="text-[12px] text-white/45">
-            Files live in the event's private file room in Covert OS. Once the event is created, add them from its
-            Files page.
-          </p>
-          {covertOsBaseUrl && (
-            <a
-              href={`${covertOsBaseUrl}/events`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#F5A524]"
+      <div className={`${panel} space-y-3`}>
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[15px] font-bold text-white">Tasks</p>
+          <HelpButton title="Tasks">
+            <p>
+              <strong className="text-white">Autofill</strong> adds the {title} checklist. Remove any task you don't need.
+            </p>
+            <p>
+              <strong className="text-white">Enter manually</strong> to skip the checklist and add only your own tasks.
+            </p>
+            <p>Tasks are created unassigned in Covert OS, and more can always be added there later.</p>
+          </HelpButton>
+        </div>
+        <div role="tablist" aria-label="Tasks" className="grid grid-cols-2 gap-1 rounded-full bg-white/[0.05] p-1">
+          {[
+            { key: true, label: "Autofill", count: readiness.length },
+            { key: false, label: "Enter manually", count: null },
+          ].map((tab) => (
+            <button
+              key={tab.label}
+              type="button"
+              role="tab"
+              aria-selected={autofill === tab.key}
+              onClick={() => onAutofill(tab.key)}
+              className={`min-h-10 rounded-full text-[13px] font-semibold transition-colors ${
+                autofill === tab.key ? "bg-[#F5A524] text-black" : "text-white/60 hover:text-white"
+              }`}
             >
-              Open Covert OS <ExternalLink size={13} />
-            </a>
-          )}
+              {tab.label}
+              {tab.count !== null ? ` · ${tab.count}` : ""}
+            </button>
+          ))}
         </div>
       </div>
 
-      {draft.schedule.length === 0 ? (
-        <Button variant="outline" className="w-full" onClick={addTask}>
-          Add a timeline task
-        </Button>
-      ) : (
-        <div className={`${panel} space-y-2`}>
-          <div className="flex items-center gap-2">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/40">Timeline</p>
-            <button type="button" onClick={addTask} className="ml-auto text-[12px] font-semibold text-[#F5A524]">
-              Add task
-            </button>
+      {autofill && (
+        <section className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
+          <div className="flex items-center gap-2 border-b border-white/[0.07] px-4 py-2.5">
+            <p className="min-w-0 flex-1 truncate text-[12px] font-bold uppercase tracking-wide text-white/45">
+              {title} · {checklist.length}
+            </p>
+            {skipped.size > 0 && (
+              <button
+                type="button"
+                onClick={() => setSkipped(new Set())}
+                className="shrink-0 text-[12px] font-semibold text-[#F5A524]"
+              >
+                Restore all
+              </button>
+            )}
           </div>
-          {draft.schedule.map((t, i) => (
+          {readiness.length === 0 ? (
+            <p className="p-4 text-[12px] text-white/45">The checklist is added when the event is created.</p>
+          ) : checklist.length === 0 ? (
+            <p className="p-4 text-[12px] text-white/45">Every checklist task is removed.</p>
+          ) : (
+            <div className="divide-y divide-white/[0.05]">
+              {checklist.map((t) => (
+                <div key={t.templateKey} className="flex items-center gap-2 px-4 py-2.5">
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-[11px] text-white/40">{t.phase}</span>
+                    <span className="block text-[13px] text-white">{t.task}</span>
+                  </span>
+                  <RemoveButton
+                    label={`Remove task: ${t.task}`}
+                    onClick={() => setSkipped((prev) => new Set(prev).add(t.templateKey))}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      <div className={`${panel} space-y-2`}>
+        <div className="flex items-center gap-2">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/40">
+            {autofill ? "Your own tasks (optional)" : "Your tasks"}
+          </p>
+          <button
+            type="button"
+            onClick={addTask}
+            className="ml-auto flex items-center gap-1 text-[12px] font-semibold text-[#F5A524]"
+          >
+            <Plus size={14} /> Add task
+          </button>
+        </div>
+        {draft.schedule.length === 0 ? (
+          <p className="text-[12px] text-white/45">
+            {autofill
+              ? "Add anything the checklist doesn't cover."
+              : "No tasks yet. Add some now, or skip this and add them in Covert OS later."}
+          </p>
+        ) : (
+          draft.schedule.map((t, i) => (
             <div key={`task-${i}`} className="grid grid-cols-[7rem_minmax(0,1fr)_auto] items-center gap-2">
               <input
                 type="time"
@@ -799,13 +905,40 @@ function PaperworkStep({
                 onChange={(e) => editTask(i, { task: e.target.value })}
               />
               <RemoveButton
-                label="Remove row"
+                label="Remove task"
                 onClick={() => setDraft((d) => ({ ...d, schedule: d.schedule.filter((_, x) => x !== i) }))}
               />
             </div>
-          ))}
-        </div>
-      )}
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+function PaperworkStep({ covertOsBaseUrl }: { covertOsBaseUrl?: string | undefined }) {
+  return (
+    <div className="flex items-start gap-3 rounded-2xl border border-dashed border-[#F5A524]/30 bg-[#111] p-5">
+      <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-[#F5A524]/12 text-[#F5A524]">
+        <FileText size={19} />
+      </span>
+      <div className="min-w-0 space-y-1">
+        <p className="text-[14px] font-bold text-white">Day sheets, schedules and other files</p>
+        <p className="text-[12px] text-white/45">
+          Files live in the event's private file room in Covert OS. Once the event is created, add them from its Files
+          page.
+        </p>
+        {covertOsBaseUrl && (
+          <a
+            href={`${covertOsBaseUrl}/events`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#F5A524]"
+          >
+            Open Covert OS <ExternalLink size={13} />
+          </a>
+        )}
+      </div>
     </div>
   );
 }
@@ -858,7 +991,10 @@ function RemoveButton({ label, onClick }: { label: string; onClick: () => void }
   );
 }
 
-/** Type to filter, or pick from the list below (Covert OS's Combobox / SuggestInput). */
+/**
+ * Type to filter, or open the full list with the arrow and pick (Covert OS's Combobox /
+ * SuggestInput). Until something is typed the whole list shows, not just matches for the current text.
+ */
 function PickInput({
   label,
   name,
@@ -868,6 +1004,7 @@ function PickInput({
   onType,
   onPick,
   clearOnPick = false,
+  className = "",
 }: {
   label: string;
   name: string;
@@ -877,49 +1014,84 @@ function PickInput({
   onType: (value: string) => void;
   onPick: (value: string) => void;
   clearOnPick?: boolean;
+  className?: string;
 }) {
   const [text, setText] = useState(value);
   const [open, setOpen] = useState(false);
+  const [typed, setTyped] = useState(false);
+  const field = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
   useEffect(() => setText(value), [value]);
-  const query = text.trim().toLowerCase();
+  // Opened from the arrow without the keyboard (touch screens): a tap anywhere else closes it.
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (document.activeElement === input.current) return;
+      if (field.current && !field.current.contains(event.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    return () => document.removeEventListener("pointerdown", onPointerDown);
+  }, [open]);
+  const query = typed ? text.trim().toLowerCase() : "";
   const shown = options
     .filter((o) => !query || o.label.toLowerCase().includes(query) || (o.hint ?? "").toLowerCase().includes(query))
-    .filter((o) => o.label.toLowerCase() !== query)
-    .slice(0, 6);
+    .filter((o) => !query || o.label.toLowerCase() !== query);
+  const close = () => {
+    setOpen(false);
+    setTyped(false);
+  };
   return (
-    <div className="relative">
+    <div ref={field} className="relative">
       <input
-        className="co-input"
+        ref={input}
+        className={`co-input pr-10 ${className}`}
         name={name}
+        role="combobox"
         aria-label={label}
+        aria-expanded={open}
         autoComplete="off"
         placeholder={placeholder}
         value={text}
         onFocus={() => setOpen(true)}
-        onBlur={() => window.setTimeout(() => setOpen(false), 120)}
+        onBlur={() => window.setTimeout(close, 120)}
         onChange={(e) => {
           setText(e.target.value);
+          setTyped(true);
           setOpen(true);
           onType(e.target.value);
         }}
       />
+      {options.length > 0 && (
+        <button
+          type="button"
+          aria-label={open ? `Hide ${label} list` : `Show ${label} list`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => {
+            setTyped(false);
+            setOpen((o) => !o);
+          }}
+          className="absolute right-1 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-white/40 hover:text-white"
+        >
+          <ChevronDown size={16} className={`transition-transform ${open ? "rotate-180" : ""}`} />
+        </button>
+      )}
       {open && shown.length > 0 && (
         <ul
           role="listbox"
           aria-label={label}
-          className="absolute inset-x-0 top-full z-20 mt-1 overflow-hidden rounded-xl border border-white/10 bg-[#161616] shadow-xl"
+          className="absolute inset-x-0 top-full z-20 mt-1 max-h-60 overflow-y-auto overscroll-contain rounded-xl border border-white/10 bg-[#161616] shadow-xl"
         >
           {shown.map((o) => (
             <li key={o.value}>
               <button
                 type="button"
                 role="option"
-                aria-selected={false}
+                aria-selected={o.label === value}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   onPick(o.value);
                   setText(clearOnPick ? "" : o.label);
-                  setOpen(false);
+                  close();
                 }}
                 className="flex w-full flex-col items-start px-3 py-2 text-left hover:bg-white/[0.05]"
               >

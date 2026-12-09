@@ -22,7 +22,7 @@ export const TYPE_HINT: Record<ProjectType, string> = {
   General: "Anything else.",
 };
 
-export const WIZARD_STEPS = ["Basics", "Crew", "Paperwork", "Review"] as const;
+export const WIZARD_STEPS = ["Basics", "Crew", "Tasks", "Paperwork", "Review"] as const;
 
 export type BriefTimeField = "crewCall" | "doors" | "showStart" | "curfew";
 export const KEY_TIME_FIELDS: BriefTimeField[] = ["crewCall", "doors", "showStart", "curfew"];
@@ -143,6 +143,11 @@ export type NewEventDraft = {
   brief: Partial<Record<BriefTimeField, string>>;
   staff: CrewEntry[];
   schedule: { time: string; task: string }[];
+  /**
+   * The readiness checklist items to keep (template keys), from the Tasks step; [] skips the
+   * checklist. Left out, the database adds the whole checklist.
+   */
+  readinessKeys?: string[];
 };
 
 export const EMPTY_EVENT_DRAFT: NewEventDraft = {
@@ -282,6 +287,89 @@ export function nameVariants(name: string) {
   return [...new Set([full, ...full.split("/").map((part) => part.trim()).filter(Boolean)])];
 }
 
+// ------------------------------------------------------------------ roles (Covert OS role-presets.ts)
+
+/** Roles most events need, offered in every role box (type or pick). */
+const COMMON_ROLES = [
+  "Production Manager",
+  "Production Assistant",
+  "Stage Manager",
+  "Show Caller",
+  "Audio Engineer",
+  "Lighting Director",
+  "Camera Operator",
+  "Security",
+  "Hospitality",
+  "Talent Liaison",
+  "Runner",
+  "Photographer",
+  "Videographer",
+  "Crew",
+];
+
+/** Roles for each event type, offered before the common ones. */
+export const ROLE_PRESETS: Record<ProjectType, readonly string[]> = {
+  "4th Rope": [
+    "Backstage Producer",
+    "Wrestling Producer",
+    "Referee",
+    "Ring Crew",
+    "Ring Announcer",
+    "Commentator",
+    "Director of Security",
+    "Merchandise Manager",
+    "Transportation",
+    "On-Air Talent",
+    "4th Rope DJ",
+    "Wrestler",
+  ],
+  Concert: [
+    "Tour Manager",
+    "Front of House Engineer",
+    "Monitor Engineer",
+    "Backline Tech",
+    "Box Office",
+    "Merchandise Manager",
+    "Artist",
+    "DJ",
+  ],
+  "Pop-up": ["Retail Manager", "Merchandise Manager", "Brand Ambassador", "Cashier", "Box Office"],
+  General: [],
+};
+
+/**
+ * Role choices for a role box: roles Crew contacts already hold in this section (when a section is
+ * given), then the event type's presets, the common roles, and every other role in Crew. Each role
+ * appears once (case ignored).
+ */
+export function roleOptions({
+  type,
+  contacts = [],
+  category,
+}: {
+  type: ProjectType;
+  contacts?: Pick<WizardContact, "category" | "role" | "roles">[];
+  category?: ContactCategory;
+}): { value: string; label: string }[] {
+  const held = contacts.flatMap((c) => rolesOf(c));
+  const inSection = category ? held.filter((r) => r.category === category) : [];
+  const seen = new Set<string>();
+  const options: { value: string; label: string }[] = [];
+  for (const role of [
+    ...inSection.map((r) => r.role),
+    ...ROLE_PRESETS[type],
+    ...COMMON_ROLES,
+    ...held.map((r) => r.role),
+  ]) {
+    const label = role.trim();
+    const key = label.toLowerCase();
+    if (!label || seen.has(key)) continue;
+    seen.add(key);
+    options.push({ value: key, label });
+  }
+  return options;
+}
+
 // ------------------------------------------------------------------ timezone (Covert OS timezones.ts)
 
 const STATE_TZ: Record<string, string> = {
@@ -385,5 +473,6 @@ export function draftForCreate(draft: NewEventDraft): NewEventDraft {
       .filter((s) => s.name.trim())
       .map((s) => ({ ...s, name: s.name.trim(), role: s.role.trim() || "Crew" })),
     schedule: draft.schedule.filter((t) => t.task.trim() || t.time.trim()),
+    ...(draft.readinessKeys ? { readinessKeys: [...draft.readinessKeys] } : {}),
   };
 }

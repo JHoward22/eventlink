@@ -3,6 +3,7 @@ import {
   EMPTY_EVENT_DRAFT,
   briefTimeLabel,
   draftForCreate,
+  roleOptions,
   fourthRopeStaff,
   guessTimezone,
   type WizardContact,
@@ -69,6 +70,23 @@ describe("new event wizard rules (kept in step with Covert OS)", () => {
     expect(sent.timezone).toBe("America/Chicago");
     expect(sent.staff).toEqual([{ name: "Maya", role: "Crew" }]);
     expect(sent.schedule).toEqual([{ time: "15:00", task: "Load in" }]);
+    expect(sent).not.toHaveProperty("readinessKeys");
+    expect(draftForCreate({ ...EMPTY_EVENT_DRAFT, name: "x", readinessKeys: [] }).readinessKeys).toEqual([]);
+  });
+
+  it("offers role presets: the section's Crew roles first, each role once", () => {
+    const labels = roleOptions({
+      type: "4th Rope",
+      category: "fr_retail",
+      contacts: [
+        { category: "fr_retail", role: "Director of Retail", roles: [{ category: "fr_retail", role: "Director of Retail" }] },
+        { category: "fr_retail", role: "merchandise manager", roles: [{ category: "fr_retail", role: "merchandise manager" }] },
+      ],
+    }).map((o) => o.label);
+    expect(labels.slice(0, 2)).toEqual(["Director of Retail", "merchandise manager"]);
+    expect(labels).toContain("Referee");
+    expect(labels.filter((l) => l.toLowerCase() === "merchandise manager")).toHaveLength(1);
+    expect(roleOptions({ type: "Concert" }).map((o) => o.label)).not.toContain("Referee");
   });
 
   it("guesses timezones the way Covert OS does", () => {
