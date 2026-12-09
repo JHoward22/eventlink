@@ -29,6 +29,7 @@ import { CustomerLayout } from "./components/CustomerViews";
 import type { ScanOutcome } from "./components/DoorViews";
 import { hapticFeedback, installTapHaptics } from "./haptics";
 import { getTicketingService, type TicketingSnapshot } from "./services";
+import { EventCreatedError, type EventScreenSave } from "./services/TicketingService";
 import { requireSupabase } from "./integrations/supabase/client";
 import { isGlobalDemoMode, usesSupabaseAuthentication } from "./demo/demoMode";
 import { DEMO_VIEWER_CUSTOMER_ID } from "./demo/demoSeed";
@@ -41,8 +42,8 @@ const PromoterLayout = lazy(() =>
 const DoorStaffLayout = lazy(() =>
   import("./components/DoorViews").then((m) => ({ default: m.DoorStaffLayout })),
 );
-const TicketSetupPage = lazy(() =>
-  import("./components/TicketSetupPage").then((m) => ({ default: m.TicketSetupPage })),
+const EventEditor = lazy(() =>
+  import("./components/EventEditor").then((m) => ({ default: m.EventEditor })),
 );
 
 function ScreenLoader() {
@@ -458,6 +459,23 @@ export default function App() {
     applyBootstrap(await service.updateEvent(event));
   };
 
+  /** The event screen's save: creates or updates the event and its tickets. */
+  const handleSaveEventScreen = async (input: EventScreenSave) => {
+    try {
+      const { eventId, snapshot } = await service.saveEventScreen(input);
+      applyBootstrap(snapshot);
+      return eventId;
+    } catch (error) {
+      // Created but the tickets weren't saved: load the new event so the screen keeps editing it.
+      if (error instanceof EventCreatedError)
+        applyBootstrap(await service.refreshEventData().catch(() => service.bootstrap()));
+      throw error;
+    }
+  };
+
+  const handleUploadFlyer = (image: Blob, eventId: string | null) =>
+    service.uploadEventFlyer(image, eventId);
+
   const handleDeleteEvent = async (id: string) => {
     applyBootstrap(await service.deleteEvent(id));
   };
@@ -795,15 +813,20 @@ export default function App() {
         ) : role === "promoter" &&
           setupEventId &&
           events.find((event) => event.id === setupEventId) ? (
-          <TicketSetupPage
+          // "Set up tickets" (from Covert OS too) opens the event screen on its Tickets tab.
+          <EventEditor
+            key={setupEventId}
             event={events.find((event) => event.id === setupEventId)!}
-            onSave={handleUpdateEvent}
-            onBack={() => navigate("/app/events")}
-            canonicalEventUrl={
-              covertOsBaseUrl
-                ? `${covertOsBaseUrl}/events/${encodeURIComponent(setupEventId)}`
-                : undefined
-            }
+            initialTab="tickets"
+            canEditBasics={access.canManageTeam}
+            onSave={handleSaveEventScreen}
+            onUploadFlyer={handleUploadFlyer}
+            onCreated={() => undefined}
+            onClose={() => navigate("/app/events")}
+            onDone={(_eventId, saved) => {
+              showToast(saved.status === "Live" ? "Changes saved and live." : "Changes saved.");
+              navigate("/app/events");
+            }}
           />
         ) : (
           role === "promoter" && (
@@ -819,9 +842,8 @@ export default function App() {
               onCreateEvent={handleCreateEvent}
               onUpdateEvent={handleUpdateEvent}
               onDeleteEvent={handleDeleteEvent}
-              onOpenTicketSetup={(eventId) =>
-                navigate(`/app/events/${encodeURIComponent(eventId)}/setup`)
-              }
+              onSaveEventScreen={handleSaveEventScreen}
+              onUploadFlyer={handleUploadFlyer}
               customers={customers}
               onAddCustomer={handleAddCustomer}
               onUpdateCustomer={handleUpdateCustomer}

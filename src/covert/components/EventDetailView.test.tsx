@@ -116,7 +116,7 @@ describe("ticket screen", () => {
 
   it("lists each ticket with its description and perks, with the code box on top", () => {
     renderTickets();
-    const code = screen.getByLabelText("Promo or presale code");
+    const code = screen.getByLabelText("Password, promo or presale code");
     const ga = screen.getByText("GA");
     expect(code.compareDocumentPosition(ga) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("General admission, standing room.")).toBeInTheDocument();
@@ -145,13 +145,46 @@ describe("ticket screen", () => {
 
   it("a presale code unlocks hidden tickets and travels to checkout", async () => {
     const props = renderTickets({ onUnlockEvent: vi.fn().mockResolvedValue(undefined) });
-    fireEvent.change(screen.getByLabelText("Promo or presale code"), { target: { value: "vip24" } });
+    fireEvent.change(screen.getByLabelText("Password, promo or presale code"), { target: { value: "vip24" } });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    expect(await screen.findByText("Presale tickets unlocked.")).toBeInTheDocument();
+    expect(await screen.findByText("Tickets unlocked.")).toBeInTheDocument();
     expect(props.onUnlockEvent).toHaveBeenCalledWith("EV-1", "VIP24");
     fireEvent.click(screen.getByRole("button", { name: "Increase VIP" }));
     fireEvent.click(screen.getByRole("button", { name: /Continue to checkout/ }));
     expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ id: "vip" }), 1, { accessCode: "VIP24" });
+  });
+});
+
+describe("password-protected tickets", () => {
+  const locked = {
+    ...(event as object),
+    tiers: [{ id: "vip", name: "VIP", price: 80, quantity: 10, sold: 0, visibility: "code", accessCode: "VIP24" }],
+  } as never;
+
+  it("hides code-only tickets on the event page and offers the password", () => {
+    const onChooseTickets = vi.fn();
+    render(<EventDetailView event={locked} onBack={vi.fn()} onChooseTickets={onChooseTickets} showToast={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Have a password? Enter it" }));
+    expect(onChooseTickets).toHaveBeenCalled();
+  });
+
+  it("shows them once the password unlocks them", async () => {
+    const props = {
+      event: locked,
+      dataMode: "mock",
+      userProfile: null,
+      showToast: vi.fn(),
+      onBack: vi.fn(),
+      onContinue: vi.fn(),
+      onUnlockEvent: vi.fn().mockResolvedValue(undefined),
+      onRequestVipTable: vi.fn(),
+    };
+    render(<TicketSelectView {...(props as never)} />);
+    expect(screen.queryByRole("button", { name: "Increase VIP" })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Password, promo or presale code"), { target: { value: "vip24" } });
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(await screen.findByText("Tickets unlocked.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Increase VIP" })).toBeInTheDocument();
   });
 });
 

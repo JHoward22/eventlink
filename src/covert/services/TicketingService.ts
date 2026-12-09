@@ -39,7 +39,6 @@ import type {
   ResendResult,
   TicketRecord,
   PayoutRecord,
-  PlatformFeeSettings,
 } from "../types";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
 import type {
@@ -119,6 +118,26 @@ export interface ScanOutcome {
   subtitle: string;
   ticket?: TicketRecord;
   provisional?: boolean;
+}
+
+/** What the event screen saves: the whole event, and whether it's new or its Covert OS details changed. */
+export interface EventScreenSave {
+  event: Event;
+  isNew: boolean;
+  basicsChanged: boolean;
+  /** New events: add the type's readiness checklist to the Covert OS event's tasks. */
+  readinessAutofill: boolean;
+}
+
+/** The event was created but its tickets weren't saved: the screen keeps editing that event. */
+export class EventCreatedError extends Error {
+  constructor(
+    readonly eventId: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = "EventCreatedError";
+  }
 }
 
 export interface TicketingService {
@@ -251,6 +270,10 @@ export interface TicketingService {
   getEventWizardOptions(): Promise<EventWizardOptions>;
   /** Creates the canonical Covert OS event (same document and channel as Covert OS's wizard). */
   createCanonicalEvent(draft: NewEventDraft): Promise<{ eventId: string; snapshot: TicketingSnapshot }>;
+  /** The event screen's Save: creates or updates the event and saves its ticket setup. */
+  saveEventScreen(input: EventScreenSave): Promise<{ eventId: string; snapshot: TicketingSnapshot }>;
+  /** Stores a flyer image and returns the address the event's artwork points at. */
+  uploadEventFlyer(image: Blob, eventId: string | null): Promise<string>;
   addCrew(member: { name: string; role: string; phone: string }): Promise<TicketingSnapshot>;
   removeCrew(id: string): Promise<TicketingSnapshot>;
   markNotificationsRead(): Promise<TicketingSnapshot>;

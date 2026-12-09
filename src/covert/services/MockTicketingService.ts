@@ -9,7 +9,7 @@ import {
   type ScanInput,
   type VipInquiryInput,
 } from "../domain/contracts";
-import { normalizeSetup } from "../ticketSetup";
+import { normalizeSetup, setupProblems } from "../ticketSetup";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
 import type {
   AudienceDefinition,
@@ -46,6 +46,7 @@ import { clearMockSnapshot, readMockSnapshot, writeMockSnapshot } from "./mockSt
 import { serviceFeeFor } from "../fees";
 import type {
   CheckoutResult,
+  EventScreenSave,
   FinanceRange,
   MockFinanceState,
   ScanOutcome,
@@ -314,6 +315,29 @@ export class MockTicketingService implements TicketingService {
       saved.ticketingVersion = (event.ticketingVersion ?? 0) + 1;
       draft.events[index] = saved;
       draft.auditEvents.unshift(audit("event.updated", event.name));
+    });
+  }
+
+  async saveEventScreen(input: EventScreenSave) {
+    // Same checks as production, so the demo refuses what production would.
+    const problems = setupProblems(normalizeSetup(input.event));
+    if (problems.length) throw new Error(problems.join(" "));
+    if (input.isNew) {
+      const eventId = uid("evt");
+      const snapshot = await this.createEvent({ ...input.event, id: eventId, ticketingVersion: 0 });
+      // New ticket types get real ids, like any later save.
+      return { eventId, snapshot: await this.updateEvent(snapshot.events.find((e) => e.id === eventId)!) };
+    }
+    return { eventId: input.event.id, snapshot: await this.updateEvent(input.event) };
+  }
+
+  /** Demo flyers stay in this browser, shrunk (see shrinkImage), as a data address. */
+  async uploadEventFlyer(image: Blob) {
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("The flyer couldn't be read."));
+      reader.readAsDataURL(image);
     });
   }
 

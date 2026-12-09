@@ -1905,7 +1905,7 @@ export function CustomerProfileView({
         {/* Right Workspace Column */}
         <div className="lg:col-span-8 space-y-4">
           {/* Record Workspace Tabs */}
-          <div className="grid grid-cols-3 gap-1 p-1 bg-[#13151B] border border-white/[0.07] rounded-xl md:max-w-[440px]">
+          <div className="posh-tab-bar" role="tablist" aria-label="Customer record">
             {[
               { id: "timeline", label: `Activity (${timelineItems.length})` },
               { id: "orders", label: `Orders (${customer.history.length})` },
@@ -1914,12 +1914,10 @@ export function CustomerProfileView({
               <button
                 key={t.id}
                 type="button"
+                role="tab"
+                aria-selected={profileTab === t.id}
                 onClick={() => setProfileTab(t.id as "timeline" | "orders" | "profile")}
-                className={`min-h-[36px] rounded-lg text-[11px] font-semibold whitespace-nowrap transition-colors ${
-                  profileTab === t.id
-                    ? "bg-[#232734] text-[#F0F1F5] border border-white/[0.1]"
-                    : "text-[#8C92A0] hover:text-[#F0F1F5]"
-                }`}
+                className={profileTab === t.id ? "is-active" : ""}
               >
                 {t.label}
               </button>

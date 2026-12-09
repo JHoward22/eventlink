@@ -24,6 +24,7 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { Event, PublicEventDetails, SavedCardsStatus, TicketRecord, TicketTier } from "../types";
 import { resolveEventImage } from "../eventAssets";
+import { fanTiers } from "../fanTiers";
 import {
   Button,
   Card,
@@ -338,7 +339,8 @@ export function CustomerLayout({
   }
 
   const filteredEvents = events.filter((e) => {
-    if (e.status === "Draft" || e.isTemplate) return false;
+    // Show on Explore off: only its own link opens it.
+    if (e.status === "Draft" || e.isTemplate || e.listed === false) return false;
     const matchesSearch =
       e.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       e.venue.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -673,9 +675,10 @@ export function CustomerLayout({
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
               {filteredEvents.map((event, i) => {
                 const ended = Boolean(event.isPast || event.status === "Ended");
-                const paidPrices = event.tiers.map((t) => t.price).filter((price) => price > 0);
+                const tiers = fanTiers(event);
+                const paidPrices = tiers.map((t) => t.price).filter((price) => price > 0);
                 const lowestPrice = paidPrices.length ? Math.min(...paidPrices) : 0;
-                const soldOut = event.tiers.length > 0 && event.tiers.every((t) => t.sold >= t.quantity);
+                const soldOut = tiers.length > 0 && tiers.every((t) => t.sold >= t.quantity);
                 return (
                   <motion.div
                     key={event.id}
@@ -718,7 +721,7 @@ export function CustomerLayout({
                         <span className={`text-[13px] font-extrabold tabular-nums whitespace-nowrap ${soldOut || ended ? "text-white/35" : "text-white"}`}>
                           {ended
                             ? "Ended"
-                            : event.tiers.length === 0
+                            : tiers.length === 0
                               ? ""
                               : soldOut
                                 ? "Sold Out"
@@ -1298,14 +1301,14 @@ export function EventDetailView({
   }, [event.id]);
 
   const ended = Boolean(event.isPast || event.status === "Ended");
-  const onSale = event.tiers.filter((tier) => Math.max(0, tier.quantity - tier.sold) > 0);
-  const allFree =
-    event.tiers.length > 0 && event.tiers.every((tier) => tier.kind === "rsvp" || tier.price === 0);
+  const tiers = fanTiers(event);
+  const onSale = tiers.filter((tier) => Math.max(0, tier.quantity - tier.sold) > 0);
+  const allFree = tiers.length > 0 && tiers.every((tier) => tier.kind === "rsvp" || tier.price === 0);
   const fromPrice = onSale.length
     ? Math.min(...onSale.filter((t) => t.price > 0).map((t) => t.price))
     : 0;
-  const soldOut = !ended && event.tiers.length > 0 && onSale.length === 0;
-  const hasTickets = !ended && event.tiers.length > 0;
+  const soldOut = !ended && tiers.length > 0 && onSale.length === 0;
+  const hasTickets = !ended && tiers.length > 0;
 
   return (
     <MobileScreen
@@ -1314,7 +1317,13 @@ export function EventDetailView({
         ended ? (
           <p className="py-3 text-center text-[13px] text-white/45">This event has ended.</p>
         ) : !hasTickets ? (
-          <p className="py-3 text-center text-[13px] text-white/45">Tickets aren't on sale yet.</p>
+          // A password-protected event shows no tickets until the password is entered.
+          <div className="space-y-2">
+            <p className="text-center text-[13px] text-white/45">Tickets aren't on sale yet.</p>
+            <Button variant="secondary" size="lg" className="w-full" onClick={onChooseTickets}>
+              Have a password? Enter it
+            </Button>
+          </div>
         ) : (
           <Button
             disabled={soldOut}
@@ -1443,7 +1452,8 @@ export function TicketSelectView({
     const next = Math.max(0, Math.min(Math.min(8, remaining), current + delta));
     setQuantities(delta > 0 ? { [id]: next } : { ...quantities, [id]: next });
   };
-  const selectedTier = event.tiers.find((t) => (quantities[t.id] || 0) > 0);
+  const tiers = fanTiers(event, Boolean(codes.accessCode));
+  const selectedTier = tiers.find((t) => (quantities[t.id] || 0) > 0);
   const totalSelected = selectedTier ? quantities[selectedTier.id] || 0 : 0;
   const selectedFree = Boolean(selectedTier && (selectedTier.kind === "rsvp" || selectedTier.price === 0));
 
@@ -1456,7 +1466,7 @@ export function TicketSelectView({
       // A presale code unlocks hidden tickets; anything else is a discount code checked at checkout.
       await onUnlockEvent(event.id, clean);
       setCodes({ accessCode: clean });
-      setCodeStatus({ type: "ok", text: "Presale tickets unlocked." });
+      setCodeStatus({ type: "ok", text: "Tickets unlocked." });
     } catch {
       const demoPromo = event.promoCodes?.find((p) => p.code.toUpperCase() === clean);
       if (dataMode === "mock" && !demoPromo) {
@@ -1494,7 +1504,7 @@ export function TicketSelectView({
         <section className="space-y-2" aria-label="Code">
           <div className="flex gap-2">
             <input
-              aria-label="Promo or presale code"
+              aria-label="Password, promo or presale code"
               className="co-input !min-h-11 !py-2 !text-sm flex-1"
               value={code}
               onChange={(e) => {
@@ -1504,7 +1514,7 @@ export function TicketSelectView({
               onKeyDown={(e) => {
                 if (e.key === "Enter") void applyCode();
               }}
-              placeholder="Promo or presale code"
+              placeholder="Password, promo or presale code"
             />
             <Button variant="secondary" disabled={codeBusy || code.trim().length < 3} onClick={() => void applyCode()}>
               {codeBusy ? "Checking…" : "Apply"}
@@ -1519,12 +1529,14 @@ export function TicketSelectView({
 
         <section className="space-y-2.5" aria-label="Ticket types">
           <h3 className="co-section-label">Choose tickets</h3>
-          {event.tiers.length === 0 && (
+          {tiers.length === 0 && (
             <p className="rounded-2xl border border-white/[0.07] p-4 text-[13px] text-white/50">
-              Tickets aren't on sale yet.
+              {codes.accessCode
+                ? "No tickets are on sale right now."
+                : "Tickets aren't on sale yet. Have a password? Enter it above to see tickets."}
             </p>
           )}
-          {event.tiers.map((tier) => {
+          {tiers.map((tier) => {
             const remaining = Math.max(0, tier.quantity - tier.sold);
             const isSoldOut = remaining === 0;
             const qty = quantities[tier.id] || 0;
@@ -1586,7 +1598,7 @@ export function TicketSelectView({
               </div>
             );
           })}
-          {event.tiers.length > 1 && (
+          {tiers.length > 1 && (
             <p className="text-[12px] text-white/35">One ticket type per order.</p>
           )}
         </section>

@@ -4,7 +4,14 @@ export type UserRole = "promoter" | "customer" | "door";
 export type DataMode = "mock" | "supabase";
 export type PaymentProviderState = "not_configured" | "demo" | "test" | "live";
 
-export type EventCategory = "4th Rope Wrestling" | "Westside Gunn" | "Afterparty" | "Pop-Up";
+export type EventCategory =
+  | "4th Rope Wrestling"
+  | "Concert"
+  | "Pop-Up"
+  | "General"
+  // Older demo values.
+  | "Westside Gunn"
+  | "Afterparty";
 
 export type TicketProductKind =
   "admission" | "rsvp" | "table" | "deposit" | "comp" | "walk_up" | "addon" | "bundle";
@@ -144,6 +151,14 @@ export interface Event {
   salesStartAt?: string;
   salesEndAt?: string;
   ticketingPolicy?: EventPolicy;
+  /** The Covert OS event type (4th Rope, Concert, Pop-up, General). */
+  eventType?: "4th Rope" | "Concert" | "Pop-up" | "General";
+  /** Show on Explore: false leaves it out of the fan store's lists (its own link still works). */
+  listed?: boolean;
+  /** The event screen's choices kept with the event: capacity limit and the password code. */
+  screenSettings?: { capacityLimit?: number; passwordCode?: string };
+  /** The team the event belongs to (staff loads). */
+  organizationId?: string;
 }
 
 export interface TicketRecord {

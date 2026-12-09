@@ -218,7 +218,7 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     expect(loads.refresh.calls).toBeGreaterThan(before);
   });
 
-  it("a ticket setup link for an event that isn't loaded yet fetches it and opens setup", async () => {
+  it("a ticket setup link for an event that isn't loaded yet fetches it and opens its Tickets tab", async () => {
     window.history.replaceState(null, "", "/app/events/EV-NEW/setup");
     loads.refresh.next = {
       events: [
@@ -239,7 +239,8 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     render(<App />);
     await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
     await act(async () => loads.pending[0]!.resolve(snapshot("manager")));
-    expect(await screen.findByText("Ticket setup")).toBeInTheDocument();
+    expect(await screen.findByText("Edit Event")).toBeInTheDocument();
     expect(screen.getByText("Brand New Show")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Tickets" })).toHaveAttribute("aria-selected", "true");
   });
 });

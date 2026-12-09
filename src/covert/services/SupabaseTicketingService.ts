@@ -46,12 +46,14 @@ import type {
   OrderSource,
   ResendResult,
 } from "../types";
-import type {
-  CheckoutResult,
-  FinanceRange,
-  ScanOutcome,
-  TicketingService,
-  TicketingSnapshot,
+import {
+  EventCreatedError,
+  type CheckoutResult,
+  type EventScreenSave,
+  type FinanceRange,
+  type ScanOutcome,
+  type TicketingService,
+  type TicketingSnapshot,
 } from "./TicketingService";
 import {
   automationRowSchema,
@@ -78,7 +80,13 @@ import {
 } from "./supabaseSchemas";
 import { isPastEventDate } from "../eventLifecycle";
 import { friendlySaveError, normalizeSetup, setupProblems, slugify } from "../ticketSetup";
-import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
+import {
+  EMPTY_EVENT_DRAFT,
+  draftForCreate,
+  resolveTimezone,
+  type EventWizardOptions,
+  type NewEventDraft,
+} from "../eventWizard";
 import { trackingRefFor } from "../trackingRef";
 import {
   acceptOffline,
@@ -106,6 +114,8 @@ const LINKS_SCHEMA_VERSION = 13;
 /** Owner/Admins add team members from Team & access. */
 const NEW_MEMBER_SCHEMA_VERSION = 14;
 const EVENT_DETAILS_SCHEMA_VERSION = 15;
+/** The event screen: Show on Explore, saved settings, event details and flyers (migration 0103). */
+const EVENT_SCREEN_SCHEMA_VERSION = 19;
 
 const integrationsSchema = z.object({
   integrations: z
@@ -325,13 +335,22 @@ const emptySnapshot = (): TicketingSnapshot => ({
   },
 });
 
-const eventCategory = (value: string | null): Event["category"] => {
+/** The Covert OS event type ("Fourth Rope" is the old spelling). */
+const eventTypeOf = (value: string | null): NonNullable<Event["eventType"]> => {
   const normalized = (value || "").toLowerCase();
-  if (normalized.includes("westside")) return "Westside Gunn";
-  if (normalized.includes("after")) return "Afterparty";
-  if (normalized.includes("pop")) return "Pop-Up";
-  return "4th Rope Wrestling";
+  if (normalized.includes("concert") || normalized.includes("westside")) return "Concert";
+  if (normalized.includes("pop")) return "Pop-up";
+  if (normalized.includes("general") || normalized.includes("after")) return "General";
+  return "4th Rope";
 };
+
+const CATEGORY_FOR_TYPE: Record<NonNullable<Event["eventType"]>, Event["category"]> = {
+  "4th Rope": "4th Rope Wrestling",
+  Concert: "Concert",
+  "Pop-up": "Pop-Up",
+  General: "General",
+};
+const eventCategory = (value: string | null): Event["category"] => CATEGORY_FOR_TYPE[eventTypeOf(value)];
 
 const toPayoutRecord = (row: {
   id: string;
@@ -506,6 +525,30 @@ export class SupabaseTicketingService implements TicketingService {
           sales_end_at: null,
         }));
       rows = [...live, ...archive];
+      // An event hidden from Explore isn't in the lists, but its own link (/events/<link>) opens it.
+      const linked = /^\/events\/([^/?#]+)/.exec(window.location.pathname)?.[1];
+      const key = linked ? decodeURIComponent(linked) : "";
+      const listed = (row: unknown) => {
+        const r = row as Record<string, unknown>;
+        return r.event_id === key || r.public_slug === key;
+      };
+      if (key && !rows.some(listed)) {
+        const [one, past] = await Promise.all([
+          rpc("ticketing_public_catalog", { p_slug: key }),
+          rpc("ticketing_public_archive", { p_slug: key }),
+        ]);
+        const extra = (one.data || []).length
+          ? one.data || []
+          : (past.data || []).map((row) => ({
+              ...(row as Record<string, unknown>),
+              public_description: (row as Record<string, unknown>).description ?? "",
+              publication_status: "ended",
+              products: [],
+              sales_start_at: null,
+              sales_end_at: null,
+            }));
+        rows = [...rows, ...extra];
+      }
     }
 
     const catalog = z.array(eventCatalogRowSchema).parse(rows);
@@ -517,6 +560,21 @@ export class SupabaseTicketingService implements TicketingService {
     const policies = new Map<string, Record<string, string>>();
     const promoCodes = new Map<string, Event["promoCodes"]>();
     const reservedUnits = new Map<string, NonNullable<Event["tiers"][number]["reservedUnits"]>>();
+
+    const flags = new Map<string, { listed: boolean; settings: Record<string, unknown> }>();
+    if (sessionData.session && staffSurface && ids.length && this.schemaVersion >= EVENT_SCREEN_SCHEMA_VERSION) {
+      const response = await client.from("ticketing_events").select("event_id,listed,settings").in("event_id", ids);
+      if (response.error) throw await edgeError(response.error);
+      z.array(
+        z.object({
+          event_id: z.string(),
+          listed: z.boolean().catch(true),
+          settings: z.record(z.string(), z.unknown()).nullable().catch(null),
+        }),
+      )
+        .parse(response.data || [])
+        .forEach((row) => flags.set(row.event_id, { listed: row.listed, settings: row.settings || {} }));
+    }
 
     if (sessionData.session && staffSurface && ids.length) {
       const [
@@ -714,10 +772,20 @@ export class SupabaseTicketingService implements TicketingService {
                 }))
               : [],
           }));
+      const flag = flags.get(row.event_id);
+      const capacityLimit = Number(flag?.settings.capacityLimit);
+      const passwordCode = flag?.settings.passwordCode;
       return {
         id: row.event_id,
         name: row.name || "Untitled event",
         category: eventCategory(row.event_type),
+        eventType: eventTypeOf(row.event_type),
+        organizationId: row.organization_id,
+        listed: flag ? flag.listed : true,
+        screenSettings: {
+          ...(Number.isInteger(capacityLimit) && capacityLimit > 0 ? { capacityLimit } : {}),
+          ...(typeof passwordCode === "string" && passwordCode ? { passwordCode } : {}),
+        },
         date: row.event_date || "",
         time: row.show_time || row.doors_time || "",
         doorsTime: row.doors_time || undefined,
@@ -1481,6 +1549,9 @@ export class SupabaseTicketingService implements TicketingService {
         description: event.description || "",
         salesStartAt: event.salesStartAt,
         salesEndAt: event.salesEndAt,
+        // Read by databases from migration 0103 on; older ones ignore them.
+        listed: event.listed !== false,
+        settings: event.screenSettings || {},
       },
       p_policy: event.ticketingPolicy,
       p_products: event.tiers.map((tier) => ({
@@ -1522,6 +1593,69 @@ export class SupabaseTicketingService implements TicketingService {
     }
     this.snapshot = { ...this.snapshot, events: await this.queryEvents() };
     return this.snapshot;
+  }
+
+  async saveEventScreen({ event, isNew, basicsChanged, readinessAutofill }: EventScreenSave) {
+    this.requireSchema(EVENT_SCREEN_SCHEMA_VERSION, "Event screen");
+    // Checked first, so nothing is created when the tickets couldn't be saved anyway.
+    const problems = setupProblems(normalizeSetup(event));
+    if (problems.length) throw new Error(problems.join(" "));
+    const basics = {
+      name: event.name,
+      type: event.eventType || "General",
+      date: event.date,
+      venue: event.venue,
+      city: event.city,
+      timezone: resolveTimezone(event.city),
+      doors: event.doorsTime || "",
+    };
+    let eventId = event.id;
+    if (isNew) {
+      const created = await this.createCanonicalEvent(
+        draftForCreate({
+          ...EMPTY_EVENT_DRAFT,
+          ...basics,
+          type: basics.type,
+          brief: basics.doors ? { doors: basics.doors } : {},
+          ...(readinessAutofill ? {} : { readinessKeys: [] }),
+        }),
+      );
+      eventId = created.eventId;
+    } else if (basicsChanged) {
+      await this.rpc("ticketing_update_event_basics", { p_event: eventId, p_basics: basics }, z.unknown());
+      this.snapshot = { ...this.snapshot, events: await this.queryEvents() };
+    }
+    // A date, time or venue change bumps the ticketing version: save on top of the current one.
+    const current = this.snapshot.events.find((candidate) => candidate.id === eventId);
+    try {
+      await this.updateEvent({ ...event, id: eventId, ticketingVersion: current?.ticketingVersion ?? 0 });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "The tickets weren't saved.";
+      if (isNew) throw new EventCreatedError(eventId, `The event was created, but its tickets weren't saved: ${message}`);
+      throw error;
+    }
+    return { eventId, snapshot: this.snapshot };
+  }
+
+  async uploadEventFlyer(image: Blob, eventId: string | null) {
+    this.requireSchema(EVENT_SCREEN_SCHEMA_VERSION, "Flyer upload");
+    const organizationId =
+      this.snapshot.events.find((candidate) => candidate.id === eventId)?.organizationId ||
+      this.snapshot.events.find((candidate) => candidate.organizationId)?.organizationId ||
+      (await this.rpc("ticketing_finance_org", {}, z.string().nullable()).catch(() => null));
+    if (!organizationId) throw new Error("Couldn't tell which team this flyer belongs to. Try again.");
+    const extension = image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
+    const path = `${organizationId}/${eventId || "new"}/${crypto.randomUUID()}.${extension}`;
+    const storage = requireSupabase().storage.from("event-flyers");
+    const { error } = await storage.upload(path, image, {
+      contentType: image.type || "image/jpeg",
+      cacheControl: "31536000",
+      upsert: false,
+    });
+    if (error) throw new Error(/row-level security|not authorized|unauthorized/i.test(error.message)
+      ? "You don't have permission to add flyers for this team."
+      : `The flyer couldn't be uploaded: ${error.message}`);
+    return storage.getPublicUrl(path).data.publicUrl;
   }
 
   async recordPageVisit(eventId: string): Promise<void> {

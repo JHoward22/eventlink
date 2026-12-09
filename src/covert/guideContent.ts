@@ -69,7 +69,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         audience: "full",
         points: [
           "Covert Tickets sells and scans tickets for the events your team runs in Covert OS. Both apps share one account and one database.",
-          "Managers create events here (Events › New, or + › New event) or in Covert OS. Both use the same wizard and make the same event: it shows up in both apps, with its crew, checklist and production channel in Covert OS and its ticket setup here.",
+          "Managers create events here (Events › New, or + › New event) or in Covert OS. Either way it's one event in both apps: its crew, checklist and production channel live in Covert OS and its tickets here.",
           "One address for everyone: it opens the fan store. Sign in from Profile and the app takes you to your screens: managers and full-access staff to operations, door scanner staff to the scanner. Fans only ever see the fan store and their own tickets.",
           "Fans see events only once they're published here, plus past events.",
         ],
@@ -80,7 +80,7 @@ export const GUIDE_TOPICS: GuideTopic[] = [
         points: [
           "The bottom bar has Home, Events, the + button for quick actions, Campaigns and Settings. On a computer the same places are in the sidebar.",
           "Home shows your next event, quick links, the sales overview and recent activity.",
-          "The + button opens quick actions: New event (managers), Event setup, the door scanner, reports, finances (if you have access) and a fan preview of the store.",
+          "The + button opens quick actions: New event (managers), the door scanner, reports, finances (if you have access) and a fan preview of the store.",
           "Look for a ? or “How … works” button on a screen: it opens a short explanation of that screen.",
         ],
       },
@@ -99,34 +99,20 @@ export const GUIDE_TOPICS: GuideTopic[] = [
     audience: "full",
     sections: [
       {
-        heading: "Create an event",
+        heading: "Create or edit an event",
         steps: [
-          "Open Events and tap New (or + › New event). Managers only.",
-          "Basics: the event type, name, codename (optional), client, city and venue, date and key times. A venue you type can be saved to Venues.",
-          "Crew: Autofill puts the 4th Rope personnel from Crew in their roles (the default for 4th Rope shows), or choose Enter manually. Pick team logins or Crew contacts, or type a name.",
-          "Paperwork: add timeline tasks. Files go in the event's Files page in Covert OS after it's created.",
-          "Review: leave Set up tickets next on and tap Create workspace. Ticket setup opens for the new event.",
+          "Open Events and tap New (or + › New event) to create one, or open an event and tap Edit. Managers only. Set up tickets from Covert OS opens the same screen on its Tickets tab.",
+          "Details: the event type, name, date, doors time, venue and city; upload a flyer (or pick built-in artwork); the event summary. Visibility: Show on Explore, Password protected (with the password) and the public link. New events can add the readiness checklist to Covert OS.",
+          "Tickets: add each ticket type with its price, number and description; perks and More options (limits, release window, who can buy) are on each type. Switch on RSVP only, Limit event capacity or VIP tables & suite deposits and set them up right there. Then the sales window, promo and access codes, and the buyer policies.",
+          "Review: check everything (each part has an Edit link), choose Draft or Live, and tap Create event or Save changes. That's the only save: Details and Tickets just have Back and Next.",
         ],
         points: [
-          "It's the same wizard as Covert OS and creates the same event: the readiness checklist for its type, the crew, the key times in the brief and a production channel.",
-        ],
-      },
-      {
-        heading: "Set up tickets for an event",
-        steps: [
-          "Open Events and tap the event (or use + › Event setup for the next one, or Set up tickets from the event in Covert OS). New events from Covert OS appear within a few seconds.",
-          "The setup opens as a summary. Tap Edit to change it.",
-          "Add a ticket for each kind: pick a name from the list (General Admission, VIP, Early Bird…) or type your own, then the price and the number of tickets. Add a description if buyers need details.",
-          "For a free event or guest list, tap Add an RSVP. RSVPs are always free and buyers pay no fees. Set the number of spots.",
-          "Add perks to a ticket the same way (pick or type), with details if needed. More options has the type, who can buy it, limits and a release window.",
-          "To remove a ticket, perk, table or code, tap its bin and save. Tickets that already have sales can't be removed; lower the number of tickets to what's sold instead.",
-          "Fill in the buyer policies; a preset fills them all in.",
-          "Tap Save draft to keep it hidden, or Publish to put it on sale.",
-        ],
-        points: [
-          "Once it's published, tap Edit, make your changes and Save changes. Unpublish hides the ticket page again.",
-          "If something is missing, the message above the buttons lists exactly what to fix.",
-          "Share the ticket link from the published message or the event's Settings tab.",
+          "If something is missing, Review lists exactly what to fix with a link to the tab.",
+          "Show on Explore off keeps the event out of the store's lists; anyone with its link can still open it.",
+          "Password protected: fans see the event page but enter the password to see and buy tickets.",
+          "Limit event capacity: all ticket types count toward one total, and each type's number is the most of that type. It can't be switched on or off once tickets are sold.",
+          "Tickets can't be transferred; the buyer policies always say so.",
+          "Changing the date, doors time or venue of a live event pauses its sales until you save it as Live again.",
         ],
       },
       {

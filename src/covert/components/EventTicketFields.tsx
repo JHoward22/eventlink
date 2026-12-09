@@ -1,18 +1,7 @@
-// @ts-nocheck -- ported prototype code; strict types pending
-import { useEffect, useMemo, useState } from "react";
-import {
-  Check,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Copy,
-  Pencil,
-  Plus,
-  Trash2,
-  TriangleAlert,
-  X,
-} from "lucide-react";
-import type { Event, EventPolicy, PromoCode, TicketTier } from "../types";
+// @ts-nocheck -- moved from the former Ticket setup page; strict types pending
+import { useState } from "react";
+import { Check, ChevronDown, ChevronUp, Plus, Trash2 } from "lucide-react";
+import type { EventPolicy, PromoCode, TicketTier } from "../types";
 import {
   PERK_KIND_LABEL,
   PERK_PRESETS,
@@ -20,507 +9,16 @@ import {
   TIER_KIND_LABEL,
   TIER_NAME_PRESETS,
   fromLocalInput,
-  setupProblems,
-  slugify,
   toLocalInput,
 } from "../ticketSetup";
-import { MobileScreen, MobileHeader, hapticFeedback } from "./MobileShell";
-import { formatDateTime } from "../dates";
-
-const EMPTY_POLICY: EventPolicy = {
-  cancellation: "",
-  reschedule: "",
-  refund: "",
-  transfer: "",
-  reentry: "",
-  age: "",
-  accessibility: "",
-  feeTaxDisplay: "",
-  delivery: "",
-};
-
-const PRESETS: Record<"4th Rope" | "Concert", EventPolicy> = {
-  "4th Rope": {
-    cancellation: "Refund the ticket price if the event is cancelled and not rescheduled.",
-    reschedule: "Tickets remain valid for the rescheduled date.",
-    refund: "All sales are final except for a cancelled event.",
-    transfer: "Tickets may be transferred before doors open.",
-    reentry: "No re-entry after the pass is scanned.",
-    age: "All ages unless the event listing says otherwise.",
-    accessibility: "Contact the venue for accessible inventory and assistance.",
-    feeTaxDisplay: "The complete price, fees, and taxes are shown before confirmation.",
-    delivery: "Digital passes are delivered by transactional email.",
-  },
-  Concert: {
-    cancellation: "Refund the ticket price if the event is cancelled and not rescheduled.",
-    reschedule: "Tickets remain valid for the rescheduled date.",
-    refund: "All sales are final except for a cancelled event.",
-    transfer: "Tickets may be transferred before the event.",
-    reentry: "Re-entry is not permitted unless venue staff approve it.",
-    age: "Age restrictions appear on the public event listing.",
-    accessibility: "Accessible inventory and venue assistance are available on request.",
-    feeTaxDisplay: "The complete price, fees, and taxes are shown before confirmation.",
-    delivery: "Digital passes are delivered by transactional email.",
-  },
-};
-
-const money = (value: number) =>
-  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value || 0);
-const when = (iso?: string) => formatDateTime(iso);
-
-type Draft = {
-  slug: string;
-  description: string;
-  image: string;
-  salesStartAt: string;
-  salesEndAt: string;
-  tiers: TicketTier[];
-  promoCodes: PromoCode[];
-  policy: EventPolicy;
-};
-
-const draftFrom = (event: Event): Draft => ({
-  slug: event.publicSlug || slugify(event.name),
-  description: event.description || "",
-  image: event.image || "",
-  salesStartAt: event.salesStartAt || "",
-  salesEndAt: event.salesEndAt || "",
-  tiers: structuredClone(event.tiers || []),
-  promoCodes: structuredClone(event.promoCodes || []),
-  policy: { ...EMPTY_POLICY, ...(event.ticketingPolicy || {}) },
-});
-
-type Notice = { tone: "success" | "error"; title: string; lines?: string[]; link?: string };
+import { POLICY_PRESETS, TRANSFER_POLICY, newTier } from "../eventScreen";
 
 /**
- * Ticket setup for one event, the same way Covert OS edits a brief: it opens as a read-only
- * summary with an Edit button. Edit opens the fields; Save (draft) or Publish saves them and
- * returns to the summary with a message. Publishing again needs Edit and a change.
+ * The ticket parts of the event screen's Tickets tab: ticket types (name, price, number,
+ * description, perks, more options), promo and access codes, and buyer policies.
  */
-export function TicketSetupPage({
-  event,
-  onSave,
-  onBack,
-}: {
-  event: Event;
-  onSave: (event: Event) => Promise<void>;
-  onBack: () => void;
-  canonicalEventUrl?: string;
-}) {
-  const published = event.status === "Live";
-  // A first setup (nothing configured yet) opens straight into editing.
-  const [editing, setEditing] = useState(() => !(event.tiers || []).length);
-  const [draft, setDraft] = useState<Draft>(() => draftFrom(event));
-  const [saving, setSaving] = useState<"draft" | "publish" | "unpublish" | null>(null);
-  const [notice, setNotice] = useState<Notice | null>(null);
-  const [expandedTiers, setExpandedTiers] = useState<Set<string>>(new Set());
-  const policyKeys = useMemo(() => Object.keys(EMPTY_POLICY) as (keyof EventPolicy)[], []);
-  const fanLink = `${window.location.origin}/events/${encodeURIComponent(event.publicSlug || event.id)}`;
 
-  // Outside editing, always show what's really saved (after a save, a refresh or another device).
-  useEffect(() => {
-    if (!editing) setDraft(draftFrom(event));
-  }, [editing, event]);
-
-  const dirty = JSON.stringify(draft) !== JSON.stringify(draftFrom(event));
-  const set = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
-  const setTier = (index: number, patch: Partial<TicketTier>) =>
-    set({ tiers: draft.tiers.map((tier, i) => (i === index ? { ...tier, ...patch } : tier)) });
-
-  const build = (status: Event["status"]): Event => ({
-    ...event,
-    publicSlug: slugify(draft.slug),
-    description: draft.description,
-    image: draft.image.trim(),
-    salesStartAt: draft.salesStartAt || undefined,
-    salesEndAt: draft.salesEndAt || undefined,
-    tiers: draft.tiers,
-    promoCodes: draft.promoCodes,
-    ticketingPolicy: draft.policy,
-    status,
-  });
-
-  const run = async (mode: "draft" | "publish" | "unpublish") => {
-    const status = mode === "publish" ? "Live" : mode === "unpublish" ? "Draft" : event.status;
-    const next = mode === "unpublish" ? { ...event, status: "Draft" as const } : build(status);
-    const problems = setupProblems(next);
-    if (problems.length) {
-      hapticFeedback("error");
-      setNotice({ tone: "error", title: "Fix these to save", lines: problems });
-      return;
-    }
-    setSaving(mode);
-    setNotice(null);
-    try {
-      await onSave(next);
-      hapticFeedback("success");
-      setEditing(false);
-      setNotice(
-        mode === "publish"
-          ? { tone: "success", title: "Published. Tickets are on sale.", link: fanLink }
-          : mode === "unpublish"
-            ? { tone: "success", title: "Unpublished. The ticket page is hidden from fans." }
-            : status === "Live"
-              ? { tone: "success", title: "Changes saved and live.", link: fanLink }
-              : {
-                  tone: "success",
-                  title: "Draft saved.",
-                  lines: ["Fans can't see it until you publish."],
-                },
-      );
-    } catch (reason) {
-      hapticFeedback("error");
-      setNotice({
-        tone: "error",
-        title: "Not saved",
-        lines: [reason instanceof Error ? reason.message : "The ticket setup couldn't be saved."],
-      });
-    } finally {
-      setSaving(null);
-    }
-  };
-
-  const startEditing = () => {
-    setDraft(draftFrom(event));
-    setNotice(null);
-    setEditing(true);
-  };
-  const cancelEditing = () => {
-    setDraft(draftFrom(event));
-    setNotice(null);
-    setEditing(false);
-  };
-
-  const toggleTier = (id: string) =>
-    setExpandedTiers((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-
-  const sectionHeader = (label: string) => (
-    <div className="flex items-center gap-3 mt-7 mb-3 first:mt-0">
-      <span className="text-[13px] font-bold text-[#F5A524]">{label}</span>
-      <div className="flex-1 h-px bg-[#F5A524]/20" />
-    </div>
-  );
-
-  const busy = saving !== null;
-  const bottomBar = (
-    <div className="space-y-2.5">
-      {notice && <NoticeBox notice={notice} onClose={() => setNotice(null)} />}
-      {editing ? (
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={cancelEditing}
-            className="min-h-[48px] rounded-xl co-press border border-white/10 px-4 text-[14px] font-semibold text-white/70 disabled:opacity-50"
-          >
-            <span className="flex items-center gap-1.5">
-              <X size={16} /> Cancel
-            </span>
-          </button>
-          <button
-            type="button"
-            disabled={busy || !dirty}
-            onClick={() => void run("draft")}
-            className="min-h-[48px] flex-1 rounded-xl co-press border border-white/15 text-[14px] font-bold text-white disabled:opacity-40"
-          >
-            {saving === "draft" ? "Saving…" : published ? "Save changes" : "Save draft"}
-          </button>
-          {!published && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run("publish")}
-              className="min-h-[48px] flex-1 rounded-xl co-press bg-[#F5A524] text-[14px] font-bold text-black disabled:opacity-50"
-            >
-              {saving === "publish" ? "Publishing…" : "Publish"}
-            </button>
-          )}
-        </div>
-      ) : (
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={startEditing}
-            className="min-h-[48px] flex-1 rounded-xl co-press bg-[#F5A524] text-[14px] font-bold text-black disabled:opacity-50"
-          >
-            <span className="flex items-center justify-center gap-1.5">
-              <Pencil size={16} /> Edit
-            </span>
-          </button>
-          {published ? (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => void run("unpublish")}
-              className="min-h-[48px] flex-1 rounded-xl co-press border border-white/15 text-[14px] font-bold text-white disabled:opacity-50"
-            >
-              {saving === "unpublish" ? "Unpublishing…" : "Unpublish"}
-            </button>
-          ) : (
-            (event.tiers || []).length > 0 && (
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void run("publish")}
-                className="min-h-[48px] flex-1 rounded-xl co-press border border-[#F5A524]/50 text-[14px] font-bold text-[#F5A524] disabled:opacity-50"
-              >
-                {saving === "publish" ? "Publishing…" : "Publish"}
-              </button>
-            )
-          )}
-        </div>
-      )}
-    </div>
-  );
-
-  return (
-    <MobileScreen
-      header={<MobileHeader title="Ticket setup" subtitle={event.name} onBack={onBack} />}
-      bottomBar={bottomBar}
-      contentWidth="narrow"
-    >
-      <div className="pb-2">
-        <div className="mb-5 flex flex-wrap items-center gap-2">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] font-bold ${
-              published ? "bg-[#34D399]/12 text-[#34D399]" : "bg-white/[0.07] text-white/60"
-            }`}
-          >
-            <span
-              className={`size-1.5 rounded-full ${published ? "bg-[#34D399]" : "bg-white/40"}`}
-            />
-            {published
-              ? "Published · on sale"
-              : event.pausedForReview
-                ? "Paused · review needed"
-                : "Draft · not on sale"}
-          </span>
-          {editing && (
-            <span className="rounded-full bg-[#F5A524]/12 px-3 py-1 text-[12px] font-bold text-[#F5A524]">
-              Editing
-            </span>
-          )}
-        </div>
-
-        {event.pausedForReview && !published && (
-          <div className="mb-5 rounded-2xl border border-[#F5A524]/30 bg-[#F5A524]/10 p-3.5 text-[13px] text-white">
-            <p className="font-bold text-[#F5A524]">Sales paused: the event changed in Covert OS</p>
-            <p className="mt-1 text-white/75">
-              The date, time or venue was changed in Covert OS, so ticket sales were paused. Check the
-              details fans will see, then publish again to reopen sales.
-            </p>
-          </div>
-        )}
-        {editing ? (
-          <EditForm
-            draft={draft}
-            set={set}
-            setTier={setTier}
-            expandedTiers={expandedTiers}
-            toggleTier={toggleTier}
-            policyKeys={policyKeys}
-            sectionHeader={sectionHeader}
-          />
-        ) : (
-          <Summary event={event} draft={draft} fanLink={fanLink} sectionHeader={sectionHeader} />
-        )}
-      </div>
-    </MobileScreen>
-  );
-}
-
-function NoticeBox({ notice, onClose }: { notice: Notice; onClose: () => void }) {
-  const ok = notice.tone === "success";
-  const [copied, setCopied] = useState(false);
-  return (
-    <div
-      role={ok ? "status" : "alert"}
-      className={`rounded-2xl border px-3.5 py-3 text-[13px] ${
-        ok
-          ? "border-[#34D399]/30 bg-[#34D399]/10 text-white"
-          : "border-red-500/30 bg-red-500/10 text-red-100"
-      }`}
-    >
-      <div className="flex items-start gap-2.5">
-        {ok ? (
-          <CheckCircle2 size={18} className="mt-px shrink-0 text-[#34D399]" />
-        ) : (
-          <TriangleAlert size={18} className="mt-px shrink-0 text-red-300" />
-        )}
-        <div className="min-w-0 flex-1 space-y-1">
-          <p className="font-bold">{notice.title}</p>
-          {notice.lines && notice.lines.length > 1 ? (
-            <ul className="list-disc space-y-0.5 pl-4 text-[12px] opacity-90">
-              {notice.lines.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          ) : (
-            notice.lines?.[0] && <p className="text-[12px] opacity-90">{notice.lines[0]}</p>
-          )}
-          {notice.link && (
-            <button
-              type="button"
-              onClick={() => {
-                void navigator.clipboard?.writeText(notice.link!);
-                setCopied(true);
-              }}
-              className="mt-1 inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#F5A524]"
-            >
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-              {copied ? "Link copied" : "Copy the ticket link"}
-            </button>
-          )}
-        </div>
-        <button
-          type="button"
-          aria-label="Dismiss"
-          onClick={onClose}
-          className="shrink-0 opacity-60"
-        >
-          <X size={16} />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** The saved setup, read-only (what fans get). */
-function Summary({ event, draft, fanLink, sectionHeader }) {
-  const row = (label, value, key = String(label)) => (
-    <div
-      key={key}
-      className="flex items-start justify-between gap-4 border-t border-white/[0.05] py-2.5 first:border-t-0"
-    >
-      <span className="shrink-0 text-[13px] text-white/45">{label}</span>
-      <span className="min-w-0 text-right text-[13px] font-semibold text-white break-words">
-        {value}
-      </span>
-    </div>
-  );
-  return (
-    <>
-      {sectionHeader("Event details")}
-      <div className="rounded-2xl border border-white/[0.07] bg-[#111] px-4 py-1.5">
-        {row(
-          "Ticket page",
-          <span className="font-mono text-[12px]">/events/{draft.slug || event.id}</span>,
-        )}
-        {row(
-          "Sales",
-          draft.salesStartAt || draft.salesEndAt
-            ? `${draft.salesStartAt ? `Open ${when(draft.salesStartAt)}` : "Open now"} · ${
-                draft.salesEndAt ? `close ${when(draft.salesEndAt)}` : "no close date"
-              }`
-            : "Open as soon as it's published",
-        )}
-        {row("Artwork", draft.image ? "Added" : "None")}
-      </div>
-      {draft.description && (
-        <p className="mt-3 whitespace-pre-line text-[13px] leading-relaxed text-white/70">
-          {draft.description}
-        </p>
-      )}
-
-      {sectionHeader("Tickets")}
-      {draft.tiers.length === 0 ? (
-        <p className="rounded-2xl border border-dashed border-white/15 px-4 py-6 text-center text-[13px] text-white/45">
-          No tickets yet. Tap Edit to add them.
-        </p>
-      ) : (
-        <div className="space-y-2.5">
-          {draft.tiers.map((tier) => (
-            <div key={tier.id} className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <p className="text-[15px] font-bold text-white">{tier.name}</p>
-                  <p className="mt-0.5 text-[12px] text-white/45">
-                    {TIER_KIND_LABEL[tier.kind || "admission"]} ·{" "}
-                    {tier.quantity
-                      ? `${tier.quantity} ${tier.kind === "rsvp" ? "spots" : "tickets"}`
-                      : "No limit"}{" "}
-                    · {tier.sold} {tier.kind === "rsvp" ? "going" : "sold"}
-                    {tier.visibility && tier.visibility !== "public"
-                      ? ` · ${tier.visibility === "code" ? "access code" : tier.visibility}`
-                      : ""}
-                  </p>
-                </div>
-                <p className="shrink-0 text-right text-[15px] font-bold text-[#F5A524] tabular-nums">
-                  {tier.kind === "rsvp" ? "Free RSVP" : tier.price ? money(tier.price) : "Free"}
-                  {tier.kind === "rsvp" && (
-                    <span className="block text-[11px] font-semibold text-white/40">No fees</span>
-                  )}
-                </p>
-              </div>
-              {tier.description && (
-                <p className="mt-2 whitespace-pre-line text-[13px] text-white/65">
-                  {tier.description}
-                </p>
-              )}
-              {(tier.entitlements || []).length > 0 && (
-                <ul className="mt-2.5 space-y-1 border-t border-white/[0.05] pt-2.5">
-                  {tier.entitlements.map((perk, i) => (
-                    <li key={`${perk.code}-${i}`} className="text-[12px] text-white/70">
-                      <span className="font-semibold text-white">
-                        {perk.quantity > 1 ? `${perk.quantity}× ` : ""}
-                        {perk.name}
-                      </span>
-                      {perk.description ? ` · ${perk.description}` : ""}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          ))}
-        </div>
-      )}
-
-      {draft.promoCodes.length > 0 && (
-        <>
-          {sectionHeader("Promo & access codes")}
-          <div className="rounded-2xl border border-white/[0.07] bg-[#111] px-4 py-1.5">
-            {draft.promoCodes.map((code) =>
-              row(
-                <span className="font-mono">{code.code}</span>,
-                code.codeKind === "access"
-                  ? "Access code"
-                  : `${code.discountType === "percent" ? `${code.value}%` : money(code.value)} off${
-                      code.active === false ? " · paused" : ""
-                    }`,
-                code.id,
-              ),
-            )}
-          </div>
-        </>
-      )}
-
-      {sectionHeader("Buyer policies")}
-      <div className="rounded-2xl border border-white/[0.07] bg-[#111] px-4 py-1.5">
-        {(Object.keys(POLICY_LABEL) as (keyof EventPolicy)[]).map((key) =>
-          row(
-            POLICY_LABEL[key],
-            draft.policy[key] || <span className="text-red-300">Missing</span>,
-          ),
-        )}
-      </div>
-      {event.status === "Live" && (
-        <p className="mt-4 break-all text-[12px] text-white/40">Fans buy at {fanLink}</p>
-      )}
-    </>
-  );
-}
-
-/**
- * Free text with suggestions: type anything, or open the list and pick one. The list opens in
- * place (no floating layer), so it works inside cards and with the phone keyboard up.
- */
-function PresetInput({
+export function PresetInput({
   value,
   onChange,
   presets,
@@ -609,81 +107,49 @@ function PresetInput({
   );
 }
 
-const Field = ({ label, children, className = "" }) => (
+export const Field = ({ label, children, className = "" }) => (
   <label className={`block ${className}`}>
     <span className="mb-1.5 block text-[12px] font-semibold text-white/50">{label}</span>
     {children}
   </label>
 );
 
-function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, sectionHeader }) {
-  const { tiers, promoCodes, policy } = draft;
-  const setTiers = (next: TicketTier[]) => set({ tiers: next });
-  const setPromoCodes = (next: PromoCode[]) => set({ promoCodes: next });
+
+/**
+ * Ticket types. rsvpOnly: every type is a free RSVP. capacityOn: every type shares the event
+ * capacity, so each number is that type's maximum. passwordOn: who can buy is set by the password.
+ */
+export function TicketTypesSection({
+  tiers,
+  setTiers,
+  rsvpOnly,
+  capacityOn,
+  passwordOn,
+}: {
+  tiers: TicketTier[];
+  setTiers: (next: TicketTier[]) => void;
+  rsvpOnly: boolean;
+  capacityOn: boolean;
+  passwordOn: boolean;
+}) {
+  const [expandedTiers, setExpandedTiers] = useState<Set<string>>(new Set());
+  const toggleTier = (id: string) =>
+    setExpandedTiers((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const setTier = (index: number, patch: Partial<TicketTier>) =>
+    setTiers(tiers.map((tier, i) => (i === index ? { ...tier, ...patch } : tier)));
   const setPerk = (tierIndex: number, perkIndex: number, patch) =>
     setTier(tierIndex, {
       entitlements: (tiers[tierIndex].entitlements || []).map((perk, j) =>
         j === perkIndex ? { ...perk, ...patch } : perk,
       ),
     });
-
   return (
     <>
-      {/* ── Event details ── */}
-      {sectionHeader("Event details")}
-      <div className="space-y-3.5">
-        <Field label="Public link name (the end of the ticket page address)">
-          <input
-            name="public-slug"
-            className="co-input font-mono text-[13px]"
-            value={draft.slug}
-            onChange={(e) => set({ slug: e.target.value })}
-            placeholder="my-event-slug"
-          />
-        </Field>
-        <Field label="Artwork URL">
-          <input
-            name="artwork-url"
-            className="co-input text-[13px]"
-            value={draft.image}
-            onChange={(e) => set({ image: e.target.value })}
-            placeholder="https://…"
-          />
-        </Field>
-        {/* Stacked on phones (the date pickers are wide), side by side from tablets up. */}
-        <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 sm:gap-4">
-          <Field label="Sales open">
-            <input
-              name="sales-open"
-              className="co-input text-[13px]"
-              type="datetime-local"
-              value={toLocalInput(draft.salesStartAt)}
-              onChange={(e) => set({ salesStartAt: fromLocalInput(e.target.value) || "" })}
-            />
-          </Field>
-          <Field label="Sales close">
-            <input
-              name="sales-close"
-              className="co-input text-[13px]"
-              type="datetime-local"
-              value={toLocalInput(draft.salesEndAt)}
-              onChange={(e) => set({ salesEndAt: fromLocalInput(e.target.value) || "" })}
-            />
-          </Field>
-        </div>
-        <Field label="Public description">
-          <textarea
-            name="public-description"
-            className="co-input min-h-[88px] resize-y text-[13px]"
-            value={draft.description}
-            onChange={(e) => set({ description: e.target.value })}
-            placeholder="Describe the event for fans…"
-          />
-        </Field>
-      </div>
-
-      {/* ── Tickets ── */}
-      {sectionHeader("Tickets")}
       <div className="space-y-3">
         {tiers.map((tier, index) => {
           const expanded = expandedTiers.has(tier.id);
@@ -730,7 +196,7 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                 </button>
               </div>
               <div className="grid grid-cols-2 gap-3">
-                {tier.kind === "rsvp" ? (
+                {rsvpOnly || tier.kind === "rsvp" ? (
                   <div>
                     <span className="mb-1.5 block text-[12px] font-semibold text-white/50">
                       Price
@@ -757,7 +223,15 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                     />
                   </Field>
                 )}
-                <Field label={tier.kind === "rsvp" ? "Number of spots" : "Number of tickets"}>
+                <Field
+                  label={
+                    capacityOn
+                      ? "Most of this type"
+                      : rsvpOnly || tier.kind === "rsvp"
+                        ? "Number of spots"
+                        : "Number of tickets"
+                  }
+                >
                   <input
                     name="ticket-quantity"
                     className="co-input text-[14px]"
@@ -769,10 +243,14 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                     onChange={(e) => {
                       const quantity =
                         e.target.value === "" ? 0 : Math.floor(Number(e.target.value));
+                      // Tickets sharing inventory share one number (not with an event capacity limit,
+                      // where each type's number is its own maximum).
                       setTiers(
                         tiers.map((item, i) =>
                           i === index ||
-                          (tier.inventoryPoolId && item.inventoryPoolId === tier.inventoryPoolId)
+                          (!capacityOn &&
+                            tier.inventoryPoolId &&
+                            item.inventoryPoolId === tier.inventoryPoolId)
                             ? { ...item, quantity }
                             : item,
                         ),
@@ -782,8 +260,9 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                 </Field>
               </div>
               <p className="text-[11px] text-white/35">
-                {tier.sold} sold
-                {tier.quantity > 0 ? ` · ${Math.max(0, tier.quantity - tier.sold)} left` : ""}
+                {capacityOn
+                  ? "Shares the event capacity"
+                  : `${tier.sold} sold${tier.quantity > 0 ? ` · ${Math.max(0, tier.quantity - tier.sold)} left` : ""}`}
               </p>
               <Field label="Description (optional)">
                 <textarea
@@ -904,13 +383,15 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                 onClick={() => toggleTier(tier.id)}
                 className="flex w-full items-center justify-between rounded-xl px-1 py-1.5 text-[12px] font-semibold text-white/55"
               >
-                More options (type, visibility, limits, release window)
+                More options (limits, release window{rsvpOnly ? "" : ", type"}
+                {passwordOn ? "" : ", who can buy"})
                 {expanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
               </button>
 
               {expanded && (
                 <div className="space-y-3.5 border-t border-white/[0.07] pt-3">
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {!rsvpOnly && (
                     <Field label="Type">
                       <select
                         name="ticket-type"
@@ -923,13 +404,18 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                           })
                         }
                       >
-                        {Object.entries(TIER_KIND_LABEL).map(([kind, text]) => (
-                          <option key={kind} value={kind}>
-                            {text}
-                          </option>
-                        ))}
+                        {/* Tables live in the VIP tables & suite deposits section. */}
+                        {Object.entries(TIER_KIND_LABEL)
+                          .filter(([kind]) => kind !== "table")
+                          .map(([kind, text]) => (
+                            <option key={kind} value={kind}>
+                              {text}
+                            </option>
+                          ))}
                       </select>
                     </Field>
+                    )}
+                    {!passwordOn && (
                     <Field label="Who can buy it">
                       <select
                         name="ticket-visibility"
@@ -943,6 +429,7 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                         <option value="hidden">Hidden</option>
                       </select>
                     </Field>
+                    )}
                     <Field label="Zone (optional)">
                       <input
                         name="ticket-zone"
@@ -974,6 +461,7 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                         onChange={(e) => setTier(index, { admissionCount: Number(e.target.value) })}
                       />
                     </Field>
+                    {!capacityOn && (
                     <Field label="Inventory">
                       <select
                         name="ticket-pool"
@@ -998,6 +486,7 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                           ))}
                       </select>
                     </Field>
+                    )}
                   </div>
 
                   <div>
@@ -1035,6 +524,7 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                           onChange={(e) => setTier(index, { releaseName: e.target.value })}
                         />
                       </Field>
+                      {!capacityOn && (
                       <Field label="Release cap">
                         <input
                           name="release-cap"
@@ -1051,6 +541,7 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
                           }
                         />
                       </Field>
+                      )}
                     </div>
                   </div>
 
@@ -1153,32 +644,12 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
           );
         })}
         {/* A ticket (priced) or an RSVP (always free, no fees). */}
-        <div className="grid grid-cols-2 gap-2.5">
-          {(["admission", "rsvp"] as const).map((kind) => (
+        <div className={`grid gap-2.5 ${rsvpOnly ? "grid-cols-1" : "grid-cols-2"}`}>
+          {(rsvpOnly ? (["rsvp"] as const) : (["admission", "rsvp"] as const)).map((kind) => (
             <button
               key={kind}
               type="button"
-              onClick={() => {
-                const name = kind === "rsvp" ? "RSVP" : tiers.length ? "" : "General Admission";
-                setTiers([
-                  ...tiers,
-                  {
-                    id: `new-${crypto.randomUUID()}`,
-                    name,
-                    price: 0,
-                    quantity: 0,
-                    sold: 0,
-                    purchaseLimit: kind === "rsvp" ? 2 : 8,
-                    admissionCount: 1,
-                    kind,
-                    visibility: "public",
-                    releaseSequence: tiers.length + 1,
-                    releaseName: name,
-                    description: "",
-                    entitlements: [],
-                  },
-                ]);
-              }}
+              onClick={() => setTiers([...tiers, newTier(kind, tiers.length)])}
               className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-white/15 text-[13px] font-semibold text-white/50 transition-colors hover:border-[#F5A524]/40 hover:text-white/80"
             >
               <Plus size={15} />
@@ -1187,9 +658,19 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
           ))}
         </div>
       </div>
+    </>
+  );
+}
 
-      {/* ── Promo & access codes ── */}
-      {sectionHeader("Promo & access codes")}
+export function CodesSection({
+  promoCodes,
+  setPromoCodes,
+}: {
+  promoCodes: PromoCode[];
+  setPromoCodes: (next: PromoCode[]) => void;
+}) {
+  return (
+    <>
       <div className="space-y-3">
         {promoCodes.map((code, index) => {
           const setCode = (patch) =>
@@ -1330,36 +811,48 @@ function EditForm({ draft, set, setTier, expandedTiers, toggleTier, policyKeys, 
           Add a code
         </button>
       </div>
+    </>
+  );
+}
 
-      {/* ── Buyer policies ── */}
-      {sectionHeader("Buyer policies")}
-      <div className="space-y-4">
-        <div className="flex flex-wrap gap-2">
-          <p className="w-full text-[12px] text-white/45">
-            Every policy is required. A preset fills them all in:
-          </p>
-          {(Object.keys(PRESETS) as (keyof typeof PRESETS)[]).map((name) => (
-            <button
-              key={name}
-              type="button"
-              onClick={() => set({ policy: PRESETS[name] })}
-              className="min-h-[38px] rounded-full border border-white/[0.12] px-4 text-[12px] font-semibold text-white/70 transition-colors hover:border-[#F5A524]/40 hover:text-white"
-            >
-              {name} preset
-            </button>
-          ))}
-        </div>
-        {policyKeys.map((key) => (
-          <Field key={key} label={POLICY_LABEL[key]}>
-            <textarea
-              name={`policy-${key}`}
-              className="co-input min-h-[72px] resize-y text-[13px]"
-              value={policy[key]}
-              onChange={(e) => set({ policy: { ...policy, [key]: e.target.value } })}
-            />
-          </Field>
+const POLICY_KEYS = (Object.keys(POLICY_LABEL) as (keyof EventPolicy)[]).filter((key) => key !== "transfer");
+
+/** Buyer policies: every one is required; a preset fills them in. Transfers are never allowed. */
+export function PoliciesSection({
+  policy,
+  setPolicy,
+}: {
+  policy: EventPolicy;
+  setPolicy: (next: EventPolicy) => void;
+}) {
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <p className="w-full text-[12px] text-white/45">Every policy is required. A preset fills them all in:</p>
+        {(Object.keys(POLICY_PRESETS) as (keyof typeof POLICY_PRESETS)[]).map((name) => (
+          <button
+            key={name}
+            type="button"
+            onClick={() => setPolicy(POLICY_PRESETS[name])}
+            className="min-h-[38px] rounded-[10px] co-press border border-white/[0.12] px-4 text-[12px] font-semibold text-white/70 transition-colors hover:border-[#F5A524]/40 hover:text-white"
+          >
+            {name} preset
+          </button>
         ))}
       </div>
-    </>
+      {POLICY_KEYS.map((key) => (
+        <Field key={key} label={POLICY_LABEL[key]}>
+          <textarea
+            name={`policy-${key}`}
+            className="co-input min-h-[72px] resize-y text-[13px]"
+            value={policy[key]}
+            onChange={(e) => setPolicy({ ...policy, [key]: e.target.value })}
+          />
+        </Field>
+      ))}
+      <p className="rounded-xl bg-white/[0.04] px-3.5 py-3 text-[12px] text-white/55">
+        <span className="font-semibold text-white/75">{POLICY_LABEL.transfer}:</span> {TRANSFER_POLICY}
+      </p>
+    </div>
   );
 }

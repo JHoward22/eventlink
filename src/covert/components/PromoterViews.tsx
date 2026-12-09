@@ -83,7 +83,8 @@ import { EventDetailView } from "./CustomerViews";
 import { OrdersView, ReportsView, SettingsView } from "./EnterpriseViews";
 import { FinancesView } from "./FinancesView";
 import { TeamAccessView } from "./TeamAccessView";
-import { NewEventWizard } from "./NewEventWizard";
+import { EventEditor } from "./EventEditor";
+import type { EventScreenSave } from "../services/TicketingService";
 import { IntegrationsView } from "./IntegrationsView";
 import { EventTeamPanel } from "./EventTeamPanel";
 import { PlatformAdminView } from "./PlatformAdminView";
@@ -110,7 +111,8 @@ export function PromoterLayout({
   onResolveCancellation,
   onCreateEvent,
   onUpdateEvent,
-  onOpenTicketSetup,
+  onSaveEventScreen,
+  onUploadFlyer,
   customers,
   onAddCustomer,
   onUpdateCustomer,
@@ -155,7 +157,9 @@ export function PromoterLayout({
   onCreateEvent: (e: Event) => Promise<void>;
   onUpdateEvent: (e: Event) => Promise<void>;
   onDeleteEvent: (id: string) => Promise<void>;
-  onOpenTicketSetup: (eventId: string) => void;
+  /** The event screen's save (new and edited events); resolves to the event id. */
+  onSaveEventScreen: (input: EventScreenSave) => Promise<string>;
+  onUploadFlyer: (image: Blob, eventId: string | null) => Promise<string>;
   customers: Customer[];
   onAddCustomer: (c: Customer) => void;
   onUpdateCustomer: (c: Customer) => void;
@@ -269,11 +273,10 @@ export function PromoterLayout({
     liveEvents[0];
   const viewingEvent = events.find((e) => e.id === viewingEventId) || null;
   const viewingCustomer = customers.find((c) => c.id === viewingCustomerId) || null;
-  const productionMode = providerState.dataMode === "supabase";
   // Orders › Message buyers opens Campaigns › New with those buyers.
   const [campaignPreset, setCampaignPreset] = useState<{ fanIds: string[]; label: string; key: number } | null>(null);
   // Managers create the canonical event here with the same wizard as Covert OS.
-  const canCreateEvents = !productionMode || access.canManageTeam;
+  const canCreateEvents = access.canManageTeam;
   const openNewEvent = () => {
     setEditingEvent(null);
     setSubPage("create-event");
@@ -318,22 +321,9 @@ export function PromoterLayout({
       ? [
           {
             label: "New event",
-            hint: productionMode ? "Same wizard as Covert OS" : "Create a demo event",
+            hint: "Details, tickets and settings on one screen",
             icon: Plus,
             run: openNewEvent,
-          },
-        ]
-      : []),
-    ...(productionMode
-      ? [
-          {
-            label: "Event setup",
-            hint: "Configure the next event's products",
-            icon: Calendar,
-            run: () => {
-              if (nextEvent) onOpenTicketSetup(nextEvent.id);
-              else setActiveTab("events");
-            },
           },
         ]
       : []),
@@ -559,25 +549,6 @@ export function PromoterLayout({
           })}
         </nav>
 
-        {!productionMode && (
-          <div className="space-y-1 pt-4 border-t border-white/[0.07]">
-            <p className="px-3 pb-1 text-[11px] font-semibold text-[#676C7A] uppercase tracking-wider">
-              Quick Tools
-            </p>
-            <button
-              type="button"
-              onClick={() => setSubPage("team-management")}
-              className={`w-full min-h-[38px] px-3 rounded-xl flex items-center gap-2.5 text-[13px] font-medium transition-colors ${
-                subPage === "team-management"
-                  ? "bg-[#1B1E27] text-[#F0F1F5]"
-                  : "text-[#8C92A0] hover:text-[#F0F1F5] hover:bg-white/[0.03]"
-              }`}
-            >
-              <MessageSquare size={16} />
-              Crew & Staff Chat
-            </button>
-          </div>
-        )}
       </div>
 
       <div className="space-y-2.5 pt-5 border-t border-white/[0.08]">
@@ -613,39 +584,33 @@ export function PromoterLayout({
 
   const renderContent = () => {
     if (subPage === "create-event") {
-      // New events use the Covert OS wizard (demo mode too); the old editor only edits demo events.
-      if (!editingEvent) {
-        return (
-          <NewEventWizard
-            covertOsBaseUrl={covertOsBaseUrl}
-            onCancel={() => setSubPage(null)}
-            onCreated={(eventId, setUpTickets, name) => {
-              setSubPage(null);
-              if (setUpTickets) onOpenTicketSetup(eventId);
-              else setActiveTab("events");
-              showToast(`${name || "Event"} created.${productionMode ? " It's in Covert OS too." : ""}`);
-            }}
-          />
-        );
-      }
+      // One screen for new and edited events, in demo and production alike.
       return (
-        <CreateEventFlow
-          events={events}
-          initialData={editingEvent || undefined}
-          onCancel={() => {
+        <EventEditor
+          key={editingEvent?.id ?? "new"}
+          event={editingEvent ? events.find((e) => e.id === editingEvent.id) ?? editingEvent : undefined}
+          canEditBasics={access.canManageTeam}
+          onSave={onSaveEventScreen}
+          onUploadFlyer={onUploadFlyer}
+          onCreated={(eventId) => {
+            const created = events.find((e) => e.id === eventId);
+            if (created) setEditingEvent(created);
+          }}
+          onClose={() => {
             setSubPage(null);
             setEditingEvent(null);
           }}
-          onPublish={async (savedEvent) => {
-            if (editingEvent) {
-              await onUpdateEvent(savedEvent);
-              showToast("Event updated.");
-            } else {
-              await onCreateEvent(savedEvent);
-              showToast(savedEvent.status === "Live" ? "Event published live!" : "Draft saved.");
-            }
+          onDone={(_eventId, saved, created) => {
             setSubPage(null);
             setEditingEvent(null);
+            if (created) setActiveTab("events");
+            showToast(
+              created
+                ? `${saved.name} created${saved.status === "Live" ? " and on sale" : " as a draft"}.`
+                : saved.status === "Live"
+                  ? "Changes saved and live."
+                  : "Changes saved.",
+            );
           }}
         />
       );
@@ -670,18 +635,14 @@ export function PromoterLayout({
           crew={crew}
           onUpdateEvent={onUpdateEvent}
           onEditEvent={() => {
-            if (productionMode) onOpenTicketSetup(viewingEvent.id);
-            else {
-              setEditingEvent(viewingEvent);
-              setSubPage("create-event");
-            }
+            setEditingEvent(viewingEvent);
+            setSubPage("create-event");
           }}
           onBack={() => {
             setSubPage(null);
             setViewingEventId(null);
           }}
           showToast={showToast}
-          productionMode={productionMode}
           cancellationRequests={cancellationRequests.filter((r) => r.eventId === viewingEvent.id)}
           onResolveCancellation={onResolveCancellation}
           onRefundOrder={access.finance ? onRefundOrder : undefined}
@@ -705,18 +666,6 @@ export function PromoterLayout({
             setSubPage(null);
             setViewingCustomerId(null);
           }}
-        />
-      );
-    }
-
-    if (subPage === "team-management") {
-      return (
-        <TeamManagementView
-          crew={crew}
-          onAddCrew={onAddCrew}
-          onRemoveCrew={onRemoveCrew}
-          showToast={showToast}
-          onBack={() => setSubPage(null)}
         />
       );
     }
@@ -1111,7 +1060,7 @@ export function PromoterLayout({
                     ? { label: "New Event", icon: Plus, action: openNewEvent }
                     : { label: "Events & tickets", icon: Calendar, action: () => setActiveTab("events") },
                   { label: "Door Scanner", icon: Scan, action: onEnterDoorMode },
-                  { label: productionMode ? "Orders" : "Campaigns", icon: productionMode ? ShoppingBag : Megaphone, action: () => setActiveTab(productionMode ? "orders" : "alerts") },
+                  { label: "Campaigns", icon: Megaphone, action: () => setActiveTab("alerts") },
                   { label: "Reports", icon: BarChart3, action: () => setActiveTab("reports") },
                 ].map(({ label, icon: Icon, action }, i) => (
                   <button
@@ -1150,7 +1099,7 @@ export function PromoterLayout({
                 <div
                   className="reveal posh-metric-tile" style={{ "--reveal-i": 1 } as React.CSSProperties}>
                   <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">
-                    {productionMode ? "Gross" : "Demo gross"}
+                    Gross
                   </p>
                   <p className="mt-2 text-[18px] font-bold text-[#F5A524] tabular-nums leading-none">
                     {compactMoney.format(totalGross)}
@@ -1165,15 +1114,15 @@ export function PromoterLayout({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setActiveTab(productionMode ? "orders" : "customers")}
+                  onClick={() => setActiveTab("customers")}
                   className="reveal posh-metric-tile text-left hover:bg-white/[0.07] transition-colors rounded-2xl"
                   style={{ "--reveal-i": 3 } as React.CSSProperties}
                 >
                   <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">
-                    {productionMode ? "Orders" : "Contacts"}
+                    Contacts
                   </p>
                   <p className="mt-2 text-[18px] font-bold text-white tabular-nums leading-none">
-                    {productionMode ? orders.length : customers.length}
+                    {customers.length}
                   </p>
                 </button>
               </div>
@@ -1342,787 +1291,6 @@ export function PromoterLayout({
 
 // --- Create Event Flow (No AI, Clean Template & Manual Flow) ---
 
-function CreateEventFlow({
-  onCancel,
-  onPublish,
-  initialData,
-  events,
-}: {
-  onCancel: () => void;
-  onPublish: (e: Event) => Promise<void>;
-  initialData?: Event;
-  events: Event[];
-}) {
-  const [step, setStep] = useState(initialData ? 1 : 0);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [isSaving, setIsSaving] = useState(false);
-  const [formData, setFormData] = useState({
-    name: initialData?.name || "",
-    category: (initialData?.category || "4th Rope Wrestling") as EventCategory,
-    venue: initialData?.venue || "",
-    city: initialData?.city || "Buffalo, NY",
-    date: initialData?.date || "2026-12-28",
-    time: initialData?.time || "20:00",
-    description: initialData?.description || "",
-    image: initialData?.image || "fourthRopeArena",
-    status: (initialData?.status || "Live") as "Draft" | "Live" | "Ended",
-    tableDeposit: initialData?.tableDeposit || 0,
-    tableNotes: initialData?.tableNotes || "",
-    isRSVPOnly: initialData?.isRSVPOnly || false,
-    requiredFields: initialData?.requiredFields || (["email", "phone"] as ("email" | "phone")[]),
-    showOnExplore: true,
-    passwordProtected: false,
-    requireApproval: false,
-    allowTransfers: true,
-    limitCapacity: false,
-    tiers: initialData?.tiers || [
-      {
-        id: "t1",
-        name: "General Admission",
-        price: 45,
-        quantity: 500,
-        sold: 0,
-      },
-      { id: "t2", name: "Floor Ringside", price: 110, quantity: 200, sold: 0 },
-    ],
-  });
-
-  const templates = events.filter((e) => e.isTemplate || e.status === "Ended" || e.isPast);
-
-  const addTier = () => {
-    const newId = `t-${Date.now()}`;
-    setFormData({
-      ...formData,
-      tiers: [
-        ...formData.tiers,
-        { id: newId, name: "VIP Tier", price: 150, quantity: 50, sold: 0 },
-      ],
-    });
-  };
-
-  const removeTier = (id: string) => {
-    if (formData.tiers.length <= 1) return;
-    setFormData({
-      ...formData,
-      tiers: formData.tiers.filter((t) => t.id !== id),
-    });
-  };
-
-  const categoryDefaults: Record<EventCategory, string> = {
-    "4th Rope Wrestling": "fourthRopeArena",
-    "Westside Gunn": "westsideConcert",
-    Afterparty: "vipLounge",
-    "Pop-Up": "championshipRing",
-  };
-
-  const artworkOptions = [
-    { key: "fourthRopeArena", label: "4th Rope Arena" },
-    { key: "westsideConcert", label: "Westside Live" },
-    { key: "vipLounge", label: "VIP Lounge" },
-    { key: "championshipRing", label: "Championship Ring" },
-  ];
-
-  if (step === 0) {
-    return (
-      <MobileScreen
-        contentWidth="narrow"
-        header={<MobileHeader title="New Event" onBack={onCancel} />}
-        bottomBar={
-          <Button variant="primary" className="w-full min-h-[52px] text-[16px] font-bold" onClick={() => setStep(1)}>
-            <Plus size={18} />
-            Start from Blank
-          </Button>
-        }
-      >
-        <div className="space-y-5">
-          <div className="space-y-1.5">
-            <h2 className="text-[22px] font-extrabold text-white tracking-[-0.02em]">FOURTH ROPE</h2>
-            <p className="text-[13px] text-white/50">
-              Start from scratch or clone an existing show setup.
-            </p>
-          </div>
-
-          {templates.length > 0 && (
-            <section className="space-y-3">
-              <div className="flex items-center gap-3">
-                <span className="text-[13px] font-bold text-[#F5A524]">Clone a Past Show</span>
-                <div className="flex-1 h-px bg-[#F5A524]/20" />
-              </div>
-              <div className="space-y-2.5">
-                {templates.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    onClick={() => {
-                      setFormData({
-                        ...formData,
-                        name: t.isTemplate ? t.name : `${t.name} (Next)`,
-                        category: t.category,
-                        venue: t.venue,
-                        city: t.city,
-                        image: t.image,
-                        description: t.description || "",
-                        tiers: t.tiers.map((tier) => ({
-                          ...tier,
-                          id: `t-${Math.random().toString(36).slice(2, 7)}`,
-                          sold: 0,
-                        })),
-                        isRSVPOnly: !!t.isRSVPOnly,
-                      });
-                      setStep(1);
-                    }}
-                    className="w-full flex items-center gap-3.5 p-3.5 rounded-2xl border border-white/[0.07] bg-[#111] hover:border-white/15 transition-colors text-left"
-                  >
-                    <EventImage
-                      src={resolveEventImage(t.image)}
-                      alt={t.name}
-                      className="w-12 h-12 rounded-xl object-cover shrink-0"
-                    />
-                    <div className="flex-1 min-w-0">
-                      <p className="font-bold text-[14px] text-white truncate">{t.name}</p>
-                      <p className="text-[12px] text-white/40 truncate">
-                        {t.category} · {t.tiers.length} tier{t.tiers.length !== 1 ? "s" : ""}
-                      </p>
-                    </div>
-                    <ChevronRight size={16} className="text-white/30 shrink-0" />
-                  </button>
-                ))}
-              </div>
-            </section>
-          )}
-        </div>
-      </MobileScreen>
-    );
-  }
-
-  const submitEvent = async () => {
-    if (!formData.name.trim() || !formData.venue.trim()) {
-      setValidationError("Enter both an Event Name and Venue before saving.");
-      return;
-    }
-    const invalidTier = formData.tiers.find((t) => !t.name.trim() || t.price < 0 || t.quantity < 1);
-    if (invalidTier) {
-      setValidationError("All tiers need a name, price >= $0, and quantity >= 1.");
-      return;
-    }
-    setValidationError(null);
-    setIsSaving(true);
-    try {
-      await onPublish({
-        id: initialData?.id || `evt-${Date.now()}`,
-        name: formData.name.trim(),
-        category: formData.category,
-        venue: formData.venue.trim(),
-        city: formData.city.trim() || "Buffalo, NY",
-        date: formData.date,
-        time: formData.time,
-        image: formData.image,
-        status: formData.status,
-        ticketsSold: initialData?.ticketsSold || 0,
-        revenue: initialData?.revenue || 0,
-        checkedIn: initialData?.checkedIn || 0,
-        description: formData.description,
-        tableDeposit: formData.tableDeposit,
-        tableNotes: formData.tableNotes,
-        isRSVPOnly: formData.isRSVPOnly,
-        requiredFields: formData.requiredFields,
-        tiers: formData.tiers,
-        promoCodes: initialData?.promoCodes || [],
-      });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  const editStepTabs = initialData ? (
-    <div className="grid grid-cols-3 gap-1 p-1 bg-[#13151B] border border-white/[0.07] rounded-xl md:max-w-[420px]">
-      {[
-        { id: 1, label: "Basics & Status" },
-        { id: 2, label: "Tickets & VIP" },
-        { id: 3, label: "Review" },
-      ].map((item) => (
-        <button
-          key={item.id}
-          type="button"
-          onClick={() => {
-            setValidationError(null);
-            setStep(item.id);
-          }}
-          className={`min-h-[36px] rounded-lg text-[12px] font-semibold transition-colors whitespace-nowrap ${
-            step === item.id
-              ? "bg-[#232734] text-[#F0F1F5] border border-white/[0.1]"
-              : "text-[#8C92A0] hover:text-[#F0F1F5]"
-          }`}
-        >
-          {item.label}
-        </button>
-      ))}
-    </div>
-  ) : null;
-
-  if (step === 1) {
-    const toggleRow = (
-      label: string,
-      desc: string,
-      key: "showOnExplore" | "passwordProtected" | "requireApproval" | "allowTransfers" | "limitCapacity" | "isRSVPOnly",
-      isLast = false,
-    ) => (
-      <div key={key} className={`flex items-center justify-between gap-3 px-4 py-4 ${!isLast ? "border-b border-white/[0.05]" : ""}`}>
-        <div>
-          <p className="text-[14px] font-semibold text-white">{label}</p>
-          <p className="text-[12px] text-white/40">{desc}</p>
-        </div>
-        <button
-          type="button"
-          onClick={() => setFormData({ ...formData, [key]: !formData[key] })}
-          className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${formData[key] ? "bg-[#F5A524]" : "bg-[#2B3040]"}`}
-        >
-          <div className={`w-5 h-5 bg-white rounded-full transition-transform ${formData[key] ? "translate-x-5" : "translate-x-0"}`} />
-        </button>
-      </div>
-    );
-
-    return (
-      <MobileScreen
-        contentWidth="narrow"
-        header={
-          <MobileHeader
-            title={initialData ? "Edit Event" : "Event Details"}
-            subtitle={initialData ? initialData.name : "Step 1 of 3"}
-            onBack={() => (initialData ? onCancel() : setStep(0))}
-          />
-        }
-        bottomBar={
-          <div className="flex gap-2.5 w-full">
-            <Button
-              variant="secondary"
-              className="flex-1"
-              onClick={() => (initialData ? onCancel() : setStep(0))}
-            >
-              Back
-            </Button>
-            <Button
-              variant={initialData ? "gold" : "primary"}
-              className="flex-1"
-              disabled={isSaving}
-              onClick={async () => {
-                if (!formData.name.trim() || !formData.venue.trim()) {
-                  setValidationError("Enter both an Event Name and Venue before continuing.");
-                  return;
-                }
-                setValidationError(null);
-                if (initialData) {
-                  await submitEvent();
-                } else {
-                  setStep(2);
-                }
-              }}
-            >
-              {isSaving ? "Saving..." : initialData ? "Save Changes" : "Continue"}
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-5">
-          {editStepTabs}
-          {validationError && (
-            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-[12px] text-red-300">
-              {validationError}
-            </div>
-          )}
-
-          {/* Roster / Brand */}
-          <div className="space-y-1.5">
-            <label className="text-[13px] font-semibold text-white/60">Roster / Brand</label>
-            <div className="grid grid-cols-2 gap-2">
-              {(["4th Rope Wrestling", "Westside Gunn", "Afterparty", "Pop-Up"] as EventCategory[]).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setFormData({ ...formData, category: cat, image: initialData?.image || categoryDefaults[cat] })}
-                  className={`min-h-[42px] px-3 rounded-xl text-[12px] font-semibold border transition-colors ${
-                    formData.category === cat
-                      ? "bg-[#232734] text-white border-[#F5A524]/40"
-                      : "bg-[#111] text-white/50 border-white/[0.08]"
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Event Name */}
-          <div className="space-y-1.5">
-            <label className="text-[13px] font-semibold text-white/60">Event Name</label>
-            <input
-              value={formData.name}
-              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              placeholder="e.g. 4th Rope: Heels Have Eyes IV"
-              className="co-input"
-            />
-          </div>
-
-          {/* Date + Time */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5">
-              <label className="text-[13px] font-semibold text-white/60">Date</label>
-              <input type="date" value={formData.date} onChange={(e) => setFormData({ ...formData, date: e.target.value })} className="co-input" />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[13px] font-semibold text-white/60">Doors Time</label>
-              <input type="time" value={formData.time} onChange={(e) => setFormData({ ...formData, time: e.target.value })} className="co-input" />
-            </div>
-          </div>
-
-          {/* Venue + City */}
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <label className="text-[13px] font-semibold text-white/60">Venue</label>
-              <input value={formData.venue} onChange={(e) => setFormData({ ...formData, venue: e.target.value })} placeholder="Buffalo RiverWorks" className="co-input" />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-[13px] font-semibold text-white/60">City</label>
-              <input value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} placeholder="Buffalo, NY" className="co-input" />
-            </div>
-          </div>
-
-          {/* Cover Artwork */}
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <label className="text-[13px] font-semibold text-white/60">Cover Artwork</label>
-              <label className="text-[13px] font-semibold text-[#F5A524] flex items-center gap-1 cursor-pointer">
-                <Upload size={13} />
-                Upload Flyer
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (!file) return;
-                    const reader = new FileReader();
-                    reader.onload = () => {
-                      const img = new Image();
-                      img.onload = () => {
-                        const maxW = 900;
-                        const scale = Math.min(1, maxW / img.width);
-                        const canvas = document.createElement("canvas");
-                        canvas.width = Math.round(img.width * scale);
-                        canvas.height = Math.round(img.height * scale);
-                        const ctx = canvas.getContext("2d");
-                        if (ctx) {
-                          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                          const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
-                          setFormData((prev) => ({ ...prev, image: dataUrl }));
-                        }
-                      };
-                      img.src = String(reader.result);
-                    };
-                    reader.readAsDataURL(file);
-                  }}
-                />
-              </label>
-            </div>
-            {formData.image.startsWith("data:") && (
-              <div className="relative rounded-2xl overflow-hidden border border-[#F5A524]">
-                <EventImage src={formData.image} alt="Custom flyer" className="w-full h-36 object-cover" />
-                <span className="absolute bottom-2 left-2.5 px-2 py-0.5 rounded-lg bg-black/70 text-[10px] font-bold text-[#F5A524]">Custom Flyer</span>
-              </div>
-            )}
-            <div className="grid grid-cols-4 gap-2">
-              {artworkOptions.map((art) => (
-                <button
-                  key={art.key}
-                  type="button"
-                  onClick={() => setFormData({ ...formData, image: art.key })}
-                  className={`rounded-xl overflow-hidden border-2 transition-all ${formData.image === art.key ? "border-[#F5A524]" : "border-transparent opacity-60"}`}
-                >
-                  <EventImage src={resolveEventImage(art.key)} alt={art.label} className="w-full h-14 object-cover" />
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Event Status */}
-          <div className="space-y-1.5">
-            <label className="text-[13px] font-semibold text-white/60">Status</label>
-            <div className={`grid ${initialData ? "grid-cols-3" : "grid-cols-2"} gap-2`}>
-              {((initialData ? ["Live", "Draft", "Ended"] : ["Live", "Draft"]) as ("Live" | "Draft" | "Ended")[]).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setFormData({ ...formData, status: st })}
-                  className={`min-h-[42px] px-2 rounded-xl text-[12px] font-semibold border transition-colors ${
-                    formData.status === st
-                      ? st === "Live"
-                        ? "bg-[#34D399]/15 text-[#34D399] border-[#34D399]/40"
-                        : "bg-[#232734] text-white border-[#F5A524]/40"
-                      : "bg-[#111] text-white/50 border-white/[0.08]"
-                  }`}
-                >
-                  {st}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Additional Details section */}
-          <div>
-            <div className="flex items-center gap-3 mb-4">
-              <span className="text-[13px] font-bold text-[#F5A524]">Additional Details</span>
-              <div className="flex-1 h-px bg-[#F5A524]/20" />
-            </div>
-            <div className="space-y-3">
-              <div className="space-y-1.5">
-                <label className="text-[13px] font-semibold text-white/60">
-                  Event Summary <span className="text-white/30 font-normal">(optional)</span>
-                </label>
-                <textarea
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                  rows={4}
-                  placeholder="Match card, lineup, VIP perks..."
-                  className="co-input resize-none"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Visibility toggles */}
-          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-            {toggleRow("Show on Explore", "Visible in public event discovery", "showOnExplore")}
-            {toggleRow("Password Protected", "Require a password to view event", "passwordProtected")}
-            {toggleRow("RSVP Only", "Collect RSVPs instead of selling tickets", "isRSVPOnly", true)}
-          </div>
-
-          {/* RSVP Settings section */}
-          <div>
-            <div className="flex items-center gap-3 mb-4">
-              <span className="text-[13px] font-bold text-[#F5A524]">RSVP Settings</span>
-              <div className="flex-1 h-px bg-[#F5A524]/20" />
-            </div>
-            <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-              {toggleRow("Require Approval", "Approve each RSVP manually", "requireApproval")}
-              {toggleRow("Allow Ticket Transfers", "Let attendees transfer their pass", "allowTransfers")}
-              {toggleRow("Limit Event Capacity", "Set a maximum total attendee count", "limitCapacity", true)}
-            </div>
-          </div>
-        </div>
-      </MobileScreen>
-    );
-  }
-
-  if (step === 2) {
-    return (
-      <MobileScreen
-        contentWidth="narrow"
-        header={
-          <MobileHeader
-            title={initialData ? "Edit Event" : "Tickets & Capture"}
-            subtitle={initialData ? initialData.name : "Step 2 of 3"}
-            onBack={() => setStep(1)}
-          />
-        }
-        bottomBar={
-          <div className="flex flex-col sm:flex-row sm:justify-end gap-2.5 w-full">
-            {initialData && (
-              <Button
-                variant="gold"
-                disabled={isSaving}
-                className="w-full sm:w-auto sm:min-w-[180px]"
-                onClick={submitEvent}
-              >
-                {isSaving ? "Saving..." : "Save Changes"}
-              </Button>
-            )}
-            <Button
-              variant={initialData ? "secondary" : "primary"}
-              className="w-full sm:w-auto sm:min-w-[200px]"
-              onClick={() => {
-                const invalidTier = formData.tiers.find(
-                  (t) => !t.name.trim() || t.price < 0 || t.quantity < 1,
-                );
-                if (invalidTier) {
-                  setValidationError("All tiers need a name, price >= $0, and quantity >= 1.");
-                  return;
-                }
-                setValidationError(null);
-                setStep(3);
-              }}
-            >
-              {initialData ? "Review Changes" : "Review & Publish"}
-            </Button>
-          </div>
-        }
-      >
-        <div className="space-y-5">
-          {editStepTabs}
-          {validationError && (
-            <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-[12px] text-red-300">
-              {validationError}
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <Card className="flex items-center justify-between gap-3">
-              <div>
-                <p className="font-bold text-[15px]">Free RSVP Event</p>
-                <p className="text-[12px] text-[#8C92A0]">No ticket charge, captures guest info</p>
-              </div>
-              <button
-                type="button"
-                aria-label="Toggle RSVP only"
-                onClick={() => setFormData({ ...formData, isRSVPOnly: !formData.isRSVPOnly })}
-                className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${
-                  formData.isRSVPOnly ? "bg-[#34D399]" : "bg-[#2B3040]"
-                }`}
-              >
-                <div
-                  className={`w-5 h-5 bg-[#F0F1F5] rounded-full transition-transform ${
-                    formData.isRSVPOnly ? "translate-x-5" : "translate-x-0"
-                  }`}
-                />
-              </button>
-            </Card>
-
-            <Card className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="font-bold text-[15px]">VIP Table / Suite Deposits</p>
-                  <p className="text-[12px] text-[#8C92A0]">Accept deposits for ringside suites</p>
-                </div>
-                <button
-                  type="button"
-                  aria-label="Toggle VIP tables"
-                  onClick={() =>
-                    setFormData({
-                      ...formData,
-                      tableDeposit: formData.tableDeposit > 0 ? 0 : 500,
-                    })
-                  }
-                  className={`w-12 h-7 rounded-full p-1 transition-colors shrink-0 ${
-                    formData.tableDeposit > 0 ? "bg-[#34D399]" : "bg-[#2B3040]"
-                  }`}
-                >
-                  <div
-                    className={`w-5 h-5 bg-[#F0F1F5] rounded-full transition-transform ${
-                      formData.tableDeposit > 0 ? "translate-x-5" : "translate-x-0"
-                    }`}
-                  />
-                </button>
-              </div>
-              {formData.tableDeposit > 0 && (
-                <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
-                  <input
-                    type="number"
-                    value={formData.tableDeposit}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        tableDeposit: Number(e.target.value),
-                      })
-                    }
-                    placeholder="Deposit ($)"
-                    className="co-input py-2.5 tabular-nums"
-                  />
-                  <input
-                    value={formData.tableNotes}
-                    onChange={(e) => setFormData({ ...formData, tableNotes: e.target.value })}
-                    placeholder="Suite details (e.g. 6 passes + meet & greet)"
-                    className="co-input py-2.5"
-                  />
-                </div>
-              )}
-            </Card>
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-[#8C92A0]">Ticket Tiers</span>
-              <button
-                type="button"
-                onClick={addTier}
-                className="text-[12px] font-semibold text-[#F5A524]"
-              >
-                + Add Tier
-              </button>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {formData.tiers.map((tier, idx) => (
-                <Card key={tier.id} className="space-y-3 relative">
-                  {formData.tiers.length > 1 && (
-                    <button
-                      type="button"
-                      aria-label="Remove tier"
-                      onClick={() => removeTier(tier.id)}
-                      className="absolute top-3 right-3 text-zinc-500 hover:text-red-400 p-1"
-                    >
-                      <XCircle size={18} />
-                    </button>
-                  )}
-                  <div className="space-y-1">
-                    <label className="text-[11px] text-[#8C92A0]">Tier Name</label>
-                    <input
-                      value={tier.name}
-                      onChange={(e) => {
-                        const next = [...formData.tiers];
-                        next[idx] = { ...next[idx], name: e.target.value };
-                        setFormData({ ...formData, tiers: next });
-                      }}
-                      className="co-input py-2.5"
-                    />
-                  </div>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <label className="text-[11px] text-[#8C92A0]">Price ($)</label>
-                      <input
-                        type="number"
-                        min={0}
-                        value={tier.price}
-                        onChange={(e) => {
-                          const next = [...formData.tiers];
-                          next[idx] = {
-                            ...next[idx],
-                            price: Math.max(0, Number(e.target.value)),
-                          };
-                          setFormData({ ...formData, tiers: next });
-                        }}
-                        className="co-input py-2.5 tabular-nums"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-[11px] text-[#8C92A0]">Quantity</label>
-                      <input
-                        type="number"
-                        min={1}
-                        value={tier.quantity}
-                        onChange={(e) => {
-                          const next = [...formData.tiers];
-                          next[idx] = {
-                            ...next[idx],
-                            quantity: Math.max(1, Number(e.target.value)),
-                          };
-                          setFormData({ ...formData, tiers: next });
-                        }}
-                        className="co-input py-2.5 tabular-nums"
-                      />
-                    </div>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          </div>
-        </div>
-      </MobileScreen>
-    );
-  }
-
-  return (
-    <MobileScreen
-      contentWidth="narrow"
-      header={
-        <MobileHeader
-          title={initialData ? "Edit Event" : "Review Event"}
-          subtitle={initialData ? initialData.name : "Step 3 of 3"}
-          onBack={() => setStep(2)}
-        />
-      }
-      bottomBar={
-        <Button
-          variant="gold"
-          disabled={isSaving}
-          className="w-full md:w-auto md:min-w-[240px] md:ml-auto"
-          onClick={submitEvent}
-        >
-          {isSaving
-            ? "Saving..."
-            : initialData
-              ? "Save Changes"
-              : formData.status === "Live"
-                ? "Publish Live Show"
-                : "Save Draft"}
-        </Button>
-      }
-    >
-      <div className="space-y-4">
-        {editStepTabs}
-        {validationError && (
-          <div className="p-3 rounded-xl bg-red-500/15 border border-red-500/30 text-[12px] text-red-300">
-            {validationError}
-          </div>
-        )}
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-          <Card className="md:col-span-7 p-0 overflow-hidden">
-            <div className="relative h-44 md:h-52">
-              <EventImage
-                src={resolveEventImage(formData.image)}
-                alt={formData.name || "Preview"}
-                className="w-full h-full object-cover"
-              />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#13151B] via-black/30 to-transparent" />
-              <div className="absolute bottom-3 left-4 right-4">
-                <p className="text-[11px] font-semibold text-[#F5A524]">{formData.category}</p>
-                <h3 className="font-display-title text-2xl font-extrabold text-[#F0F1F5]">
-                  {formData.name}
-                </h3>
-              </div>
-            </div>
-            <div className="p-4 space-y-2 text-[13px]">
-              <div className="flex justify-between">
-                <span className="text-[#8C92A0]">Venue</span>
-                <span className="font-semibold">
-                  {formData.venue} · {formData.city}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#8C92A0]">Date & Doors</span>
-                <span className="font-semibold tabular-nums">
-                  {formatEventWhen(formData)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-[#8C92A0]">Ticket Tiers</span>
-                <span className="font-semibold tabular-nums">{formData.tiers.length}</span>
-              </div>
-            </div>
-          </Card>
-
-          <Card className="md:col-span-5 space-y-2.5">
-            <span className="text-[12px] font-semibold text-[#8C92A0] block">Event Status</span>
-            <div className="grid grid-cols-1 gap-2">
-              {(
-                (initialData ? ["Live", "Draft", "Ended"] : ["Live", "Draft"]) as (
-                  "Live" | "Draft" | "Ended"
-                )[]
-              ).map((st) => (
-                <button
-                  key={st}
-                  type="button"
-                  onClick={() => setFormData({ ...formData, status: st })}
-                  className={`min-h-[44px] rounded-xl text-[13px] font-semibold border transition-colors ${
-                    formData.status === st
-                      ? st === "Live"
-                        ? "bg-[#34D399]/15 text-[#34D399] border-[#34D399]/40"
-                        : "bg-[#232734] text-[#F0F1F5] border-[#F5A524]/40"
-                      : "bg-[#0B0C10] text-[#8C92A0] border-white/[0.08]"
-                  }`}
-                >
-                  {st === "Live"
-                    ? "Live (On Sale)"
-                    : st === "Draft"
-                      ? "Draft (Hidden)"
-                      : "Ended (Past)"}
-                </button>
-              ))}
-            </div>
-          </Card>
-        </div>
-      </div>
-    </MobileScreen>
-  );
-}
-
 // --- Event Management — 8-tab Posh-identical layout ---
 
 function EventManagementView({
@@ -2170,7 +1338,6 @@ function EventManagementView({
   onEditEvent: () => void;
   onBack: () => void;
   showToast: (m: string) => void;
-  productionMode?: boolean;
   cancellationRequests: CancellationRequest[];
   onResolveCancellation: (requestId: string, approve: boolean, note?: string) => Promise<void>;
   onRefundOrder?: (input: RefundOrderInput) => Promise<{ status: string }>;
@@ -3081,128 +2248,5 @@ function EventManagementView({
         )}
       </AnimatePresence>
     </>
-  );
-}
-
-// --- Payouts, Team & GoHighLevel Integration Views ---
-
-function TeamManagementView({
-  crew,
-  onAddCrew,
-  onRemoveCrew,
-  onBack,
-  showToast,
-}: {
-  crew: CrewMember[];
-  onAddCrew: (member: { name: string; role: string; phone: string }) => Promise<void>;
-  onRemoveCrew: (id: string) => Promise<void>;
-  onBack: () => void;
-  showToast: (m: string) => void;
-}) {
-  const [inviteName, setInviteName] = useState("");
-  const [inviteRole, setInviteRole] = useState("Door Scanner");
-  const [invitePhone, setInvitePhone] = useState("");
-  const [showInvite, setShowInvite] = useState(false);
-
-  return (
-    <MobileScreen
-      header={<MobileHeader title="Crew & Staff" onBack={onBack} />}
-    >
-      <div className="space-y-5">
-        <div className="flex items-center justify-between">
-          <span className="text-[12px] font-semibold text-[#8C92A0]">
-            {crew.length} Active Staff Members
-          </span>
-          {!showInvite && (
-            <Button
-              variant="outline"
-              className="min-h-[38px] px-4 text-xs"
-              onClick={() => setShowInvite(true)}
-            >
-              + Add Door / VIP Staff
-            </Button>
-          )}
-        </div>
-
-        {showInvite && (
-          <Card className="space-y-3 md:max-w-xl">
-            <input
-              value={inviteName}
-              onChange={(e) => setInviteName(e.target.value)}
-              placeholder="Staff member full name"
-              className="co-input py-2.5"
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value)}
-                placeholder="Role"
-                className="co-input py-2.5"
-              />
-              <input
-                value={invitePhone}
-                onChange={(e) => setInvitePhone(e.target.value)}
-                placeholder="Phone"
-                className="co-input py-2.5"
-              />
-            </div>
-            <div className="flex gap-2">
-              <Button variant="secondary" className="flex-1" onClick={() => setShowInvite(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                className="flex-1"
-                onClick={async () => {
-                  if (!inviteName.trim()) return;
-                  await onAddCrew({
-                    name: inviteName.trim(),
-                    role: inviteRole.trim() || "Door Scanner",
-                    phone: invitePhone.trim() || "(716) 555-0199",
-                  });
-                  setInviteName("");
-                  setInvitePhone("");
-                  setShowInvite(false);
-                  showToast("Staff member added.");
-                }}
-              >
-                Add Staff
-              </Button>
-            </div>
-          </Card>
-        )}
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-          {crew.map((member) => (
-            <Card key={member.id} className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-10 h-10 rounded-xl bg-[#1B1E27] flex items-center justify-center text-zinc-300 shrink-0">
-                  <User size={18} />
-                </div>
-                <div className="min-w-0">
-                  <p className="font-bold text-[15px] truncate">{member.name}</p>
-                  <p className="text-[12px] text-[#8C92A0] truncate">
-                    {member.role} · {member.phone}
-                  </p>
-                </div>
-              </div>
-              {member.role !== "Owner" && (
-                <button
-                  type="button"
-                  aria-label={`Remove ${member.name}`}
-                  onClick={async () => {
-                    await onRemoveCrew(member.id);
-                    showToast(`${member.name} removed from crew.`);
-                  }}
-                  className="min-w-[40px] min-h-[40px] rounded-lg bg-[#1B1E27] flex items-center justify-center text-red-400"
-                >
-                  <Trash2 size={16} />
-                </button>
-              )}
-            </Card>
-          ))}
-        </div>
-      </div>
-    </MobileScreen>
   );
 }
