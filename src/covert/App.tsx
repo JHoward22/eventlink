@@ -85,7 +85,8 @@ export default function App() {
         setupEventId: null,
       };
     // The main address is the fan store; signing in there sends staff and door crew to their screens.
-    if (globalDemo && (path === "/" || path === ""))
+    const staffPreview = new URLSearchParams(window.location.search).get("preview") === "staff";
+    if (globalDemo && !staffPreview && (path === "/" || path === ""))
       return {
         role: "promoter" as UserRole,
         tab: "home",

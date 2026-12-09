@@ -12,6 +12,7 @@ const loads = vi.hoisted(() => ({
   pending: [] as Array<{ resolve: (value: unknown) => void; reject: (error: unknown) => void }>,
   refresh: { calls: 0, next: null as unknown },
 }));
+const demo = vi.hoisted(() => ({ enabled: false }));
 
 vi.mock("./integrations/supabase/client", () => {
   const client = {
@@ -30,8 +31,8 @@ vi.mock("./integrations/supabase/client", () => {
 // These tests cover the normal production access-routing contract. Global demo authentication has
 // its own focused tests and deliberately changes the root route while the temporary switch is on.
 vi.mock("./demo/demoMode", () => ({
-  isGlobalDemoMode: () => false,
-  usesSupabaseAuthentication: (mode: string) => mode === "supabase",
+  isGlobalDemoMode: () => demo.enabled,
+  usesSupabaseAuthentication: (mode: string) => demo.enabled || mode === "supabase",
 }));
 
 vi.mock("./services", () => {
@@ -75,6 +76,7 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     loads.refresh.calls = 0;
     loads.refresh.next = null;
     auth.listeners.length = 0;
+    demo.enabled = false;
     // Staff screens live under /app; the main address is the fan store.
     window.history.replaceState(null, "", "/app");
   });
@@ -124,6 +126,17 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     await waitFor(() => expect(loads.pending.length).toBe(2), { timeout: 5000 });
     await resolveAll(snapshot("manager"));
     await waitFor(() => expect(window.location.pathname).toBe("/app"));
+  });
+
+  it("global demo keeps the staff fan-store preview on the customer experience", async () => {
+    demo.enabled = true;
+    window.history.replaceState(null, "", "/?preview=staff");
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
+    await act(async () => loads.pending[0]!.resolve(snapshot("owner")));
+    expect((await screen.findAllByRole("button", { name: /Profile/ })).length).toBeGreaterThan(0);
+    expect(new URLSearchParams(window.location.search).get("preview")).toBe("staff");
+    expect(screen.getByRole("button", { name: "Operations" })).toBeInTheDocument();
   });
 
   it("door crew signing in on the main address only get the scanner", async () => {
