@@ -37,7 +37,7 @@ import { requireSupabase } from "../integrations/supabase/client";
 import { getTicketingService } from "../services";
 import type { FeeConfig } from "../services/TicketingService";
 import { serviceFeeFor } from "../fees";
-import { formatEventWhen } from "../dates";
+import { formatEventDate, formatEventTime, formatEventWhen } from "../dates";
 
 export function CustomerLayout({
   events,
@@ -700,9 +700,13 @@ export function CustomerLayout({
                         <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/30 to-transparent" />
                         <div className="absolute bottom-14 left-5 right-5 z-10 md:left-6 md:right-6">
                           <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#F4B942]">
-                            {event.category} · {formatEventWhen(event)}
+                            {event.category}
                           </p>
-                          <h3 className="mt-1.5 font-display-title text-[30px] font-extrabold text-white leading-[0.93] tracking-[-0.03em] md:text-[36px]">
+                          <div className="mt-1 space-y-0.5 text-[11px] font-bold leading-tight text-white/75">
+                            <p>{formatEventDate(event.date) || "Date to be announced"}</p>
+                            <p>{formatEventTime(event) || "Time to be announced"}</p>
+                          </div>
+                          <h3 className="mt-2 font-display-title text-[30px] font-extrabold text-white leading-[0.93] tracking-[-0.03em] md:text-[36px]">
                             {event.name}
                           </h3>
                         </div>
@@ -1118,7 +1122,7 @@ function FanProfileView({
         })}
       </nav>
 
-      {!demo && (
+      {!demoData && (
         <Button variant="ghost" className="w-full" onClick={() => void signOut()}>
           <LogOut size={15} />
           Sign out

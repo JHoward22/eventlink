@@ -134,9 +134,12 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     render(<App />);
     await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
     await act(async () => loads.pending[0]!.resolve(snapshot("owner")));
-    expect((await screen.findAllByRole("button", { name: /Profile/ })).length).toBeGreaterThan(0);
+    const profileButtons = await screen.findAllByRole("button", { name: /Profile/ });
+    expect(profileButtons.length).toBeGreaterThan(0);
     expect(new URLSearchParams(window.location.search).get("preview")).toBe("staff");
     expect(screen.getByRole("button", { name: "Operations" })).toBeInTheDocument();
+    await act(async () => profileButtons[0]!.click());
+    expect(await screen.findByRole("heading", { name: "Demo Guest" })).toBeInTheDocument();
   });
 
   it("door crew signing in on the main address only get the scanner", async () => {

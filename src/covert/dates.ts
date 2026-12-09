@@ -25,6 +25,20 @@ export function formatTime12(time: string | null | undefined): string {
   return `${h % 12 || 12}:${m[2]} ${h >= 12 ? "PM" : "AM"}`;
 }
 
+/** An event's display time without its date, for layouts that need separate lines. */
+export function formatEventTime(event: {
+  time?: string | null;
+  showTime?: string | null;
+  doorsTime?: string | null;
+}): string {
+  const showTime = event.showTime || event.time;
+  return showTime
+    ? formatTime12(showTime)
+    : event.doorsTime
+      ? `Doors ${formatTime12(event.doorsTime)}`
+      : "";
+}
+
 /** An event's date and time: "December 12, 2026 · 8:00 PM" (doors time when there's no show time). */
 export function formatEventWhen(event: {
   date?: string | null;
@@ -33,8 +47,7 @@ export function formatEventWhen(event: {
   doorsTime?: string | null;
 }): string {
   const day = formatEventDate(event.date);
-  const showTime = event.showTime || event.time;
-  const time = showTime ? formatTime12(showTime) : event.doorsTime ? `Doors ${formatTime12(event.doorsTime)}` : "";
+  const time = formatEventTime(event);
   if (!day) return time || "Date to be announced";
   return time ? `${day} · ${time}` : day;
 }

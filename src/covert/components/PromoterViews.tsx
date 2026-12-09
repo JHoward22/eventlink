@@ -2394,21 +2394,21 @@ function EventManagementView({
             <div className="space-y-5">
               <div className="grid grid-cols-2 gap-3">
                 <div className="posh-metric-tile">
-                  <p className="text-[11px] text-white/40 font-medium">Gross Revenue</p>
+                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">Gross Revenue</p>
                   <p className="text-[22px] font-bold tabular-nums text-[#F5A524] mt-1">{compactMoney.format(event.revenue)}</p>
                 </div>
                 <div className="posh-metric-tile">
-                  <p className="text-[11px] text-white/40 font-medium">Tickets Sold</p>
-                  <p className="text-[22px] font-bold tabular-nums text-white mt-1">
+                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">Tickets Sold</p>
+                  <p className="whitespace-nowrap text-[22px] font-bold tabular-nums text-white mt-1">
                     {event.ticketsSold} <span className="text-[12px] text-white/35 font-normal">({capPct}%)</span>
                   </p>
                 </div>
                 <div className="posh-metric-tile">
-                  <p className="text-[11px] text-white/40 font-medium">Checked In</p>
+                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">Checked In</p>
                   <p className="text-[22px] font-bold tabular-nums text-white mt-1">{event.checkedIn}</p>
                 </div>
                 <div className="posh-metric-tile">
-                  <p className="text-[11px] text-white/40 font-medium">Conversion</p>
+                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">Conversion</p>
                   <p className="text-[22px] font-bold tabular-nums text-white mt-1">{convLabel}</p>
                 </div>
               </div>

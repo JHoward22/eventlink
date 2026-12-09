@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { formatDateTime, formatDay, formatEventDate, formatEventWhen, formatTime12 } from "./dates";
+import {
+  formatDateTime,
+  formatDay,
+  formatEventDate,
+  formatEventTime,
+  formatEventWhen,
+  formatTime12,
+} from "./dates";
 
 describe("dates", () => {
   it("writes the month out with the day and year", () => {
@@ -22,6 +29,12 @@ describe("dates", () => {
     expect(formatEventWhen({ date: "2026-12-12", doorsTime: "19:00" })).toBe("December 12, 2026 · Doors 7:00 PM");
     expect(formatEventWhen({ date: "2026-12-12" })).toBe("December 12, 2026");
     expect(formatEventWhen({})).toBe("Date to be announced");
+  });
+
+  it("formats an event time separately for compact cards", () => {
+    expect(formatEventTime({ showTime: "20:00", time: "19:00" })).toBe("8:00 PM");
+    expect(formatEventTime({ doorsTime: "18:30" })).toBe("Doors 6:30 PM");
+    expect(formatEventTime({})).toBe("");
   });
 
   it("formats moments on this device's clock", () => {
