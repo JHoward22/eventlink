@@ -2,9 +2,7 @@ import React, { useEffect, useState } from "react";
 import {
   CalendarCheck,
   Check,
-  Copy,
   DoorOpen,
-  RefreshCw,
   Search,
   ShieldCheck,
   UserPlus,
@@ -67,13 +65,6 @@ function choiceFor(member: TeamMember, choosing: boolean): StaffAccessChoice {
   if (member.level === "event_door") return "events";
   if (member.level === "full" || member.level === "door") return member.level;
   return choosing ? "events" : "none";
-}
-
-/** A temporary password that's easy to read out: no look-alike characters. */
-function makePassword() {
-  const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-  const bytes = crypto.getRandomValues(new Uint8Array(12));
-  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
 }
 
 /**
@@ -177,9 +168,7 @@ export function TeamAccessView({
   const tabs: { id: Tab; label: string }[] = [
     { id: "staff", label: `Staff · ${staff.length}` },
     { id: "managers", label: `Managers · ${managers.length}` },
-    ...(pending.length
-      ? [{ id: "pending" as Tab, label: `Not signed in yet · ${pending.length}` }]
-      : []),
+    ...(pending.length ? [{ id: "pending" as Tab, label: `Invited · ${pending.length}` }] : []),
   ];
   const filters: { id: Filter; label: string }[] = [
     { id: "all", label: `All · ${count("all")}` },
@@ -202,7 +191,7 @@ export function TeamAccessView({
               onClick={() => setAdding(true)}
               className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black"
             >
-              <UserPlus size={15} /> Add team member
+              <UserPlus size={15} /> Invite team member
             </button>
           )}
           <HelpButton title="Team & access" label="How access works">
@@ -263,9 +252,7 @@ export function TeamAccessView({
             onCancel={() => setAdding(false)}
             onAdded={(next, name) => {
               setTeam(next);
-              setNotice(
-                `${name} was added. They can sign in with their email and temporary password.`,
-              );
+              setNotice(`Invitation sent to ${name}. Their access starts once they accept.`);
             }}
           />
         )}
@@ -402,20 +389,18 @@ export function TeamAccessView({
                         </p>
                       </div>
                       <span className="shrink-0 text-[11px] font-semibold text-[#F5A524]">
-                        Not signed in
+                        Invited
                       </span>
                     </div>
                   ))}
                 </div>
-                <HelpButton title="Not signed in yet" label="What happens next?">
+                <HelpButton title="Invited" label="What happens next?">
                   <p>
-                    These people were added but haven’t signed in yet. Their access starts the first
-                    time they sign in with their temporary password (to Covert Tickets or Covert
-                    OS), and they’re asked to choose their own password.
+                    These people were emailed an invitation. New people set up their own login from
+                    the link; people who already use EventLink see the invitation when they sign in.
+                    Nobody joins until they accept.
                   </p>
-                  <p>
-                    Once they’ve signed in they move to Staff, where you can change their access.
-                  </p>
+                  <p>Once they accept they move to Staff, where you can change their access.</p>
                 </HelpButton>
               </div>
             )}
@@ -550,7 +535,7 @@ function EventChecklist({
   );
 }
 
-/** Owner/Admin: a new staff member with a temporary password and their Covert Tickets access. */
+/** Owner/Admin: invites someone by email with the EventLink access they'll get once they accept. */
 function AddMemberForm({
   events,
   onCancel,
@@ -563,13 +548,11 @@ function AddMemberForm({
   const service = getTicketingService();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [password, setPassword] = useState(makePassword);
   const [level, setLevel] = useState<StaffAccessChoice>("door");
   const [eventIds, setEventIds] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ name: string; email: string; password: string } | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [done, setDone] = useState<{ name: string; email: string } | null>(null);
 
   const submit = async () => {
     setBusy(true);
@@ -578,50 +561,35 @@ function AddMemberForm({
       const next = await service.addTeamMember({
         displayName: name.trim(),
         email: email.trim(),
-        password,
         level,
         eventIds: level === "events" ? [...eventIds] : [],
       });
-      setDone({ name: name.trim(), email: email.trim(), password });
+      setDone({ name: name.trim(), email: email.trim() });
       onAdded(next, name.trim());
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "They couldn't be added. Try again.");
+      setError(
+        cause instanceof Error ? cause.message : "The invitation couldn't be sent. Try again.",
+      );
     } finally {
       setBusy(false);
     }
   };
 
   if (done) {
-    const details = `Covert Tickets sign-in\nEmail: ${done.email}\nTemporary password: ${done.password}\n${window.location.origin}/app`;
     return (
       <div className="space-y-3 rounded-2xl border border-emerald-400/20 bg-emerald-400/[0.06] p-4">
-        <p className="text-[14px] font-bold text-white">{done.name} is on the team</p>
+        <p className="text-[14px] font-bold text-white">Invitation sent to {done.email}</p>
         <p className="text-[12px] text-white/60">
-          Give them these details. No email is sent. They'll be asked to choose their own password,
-          and their access starts when they first sign in (to Covert Tickets or Covert OS).
+          {done.name} gets an email to join your team. Their access starts once they accept, and the
+          invitation is open for 7 days.
         </p>
-        <pre className="whitespace-pre-wrap rounded-xl bg-black/40 p-3 font-mono text-[12px] text-white/85">
-          {details}
-        </pre>
-        <div className="flex gap-2">
-          <button
-            type="button"
-            onClick={() => {
-              void navigator.clipboard?.writeText(details);
-              setCopied(true);
-            }}
-            className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black"
-          >
-            <Copy size={14} /> {copied ? "Copied" : "Copy sign-in details"}
-          </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            className="min-h-10 rounded-[10px] co-press border border-white/10 px-4 text-[13px] font-semibold text-white/80"
-          >
-            Done
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={onCancel}
+          className="min-h-10 rounded-[10px] co-press border border-white/10 px-4 text-[13px] font-semibold text-white/80"
+        >
+          Done
+        </button>
       </div>
     );
   }
@@ -629,12 +597,11 @@ function AddMemberForm({
   const ready =
     name.trim() &&
     /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) &&
-    password.length >= 8 &&
     (level !== "events" || eventIds.size > 0);
   return (
     <div className="space-y-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4">
       <div className="flex items-center justify-between gap-2">
-        <p className="text-[14px] font-bold text-white">Add team member</p>
+        <p className="text-[14px] font-bold text-white">Invite a team member</p>
         <button
           type="button"
           aria-label="Close"
@@ -667,28 +634,8 @@ function AddMemberForm({
           />
         </label>
       </div>
-      <label className="block space-y-1">
-        <span className="text-[12px] font-medium text-white/50">Temporary password</span>
-        <span className="flex gap-2">
-          <input
-            className="co-input font-mono"
-            name="member-password"
-            value={password}
-            maxLength={72}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <button
-            type="button"
-            aria-label="Make a new password"
-            onClick={() => setPassword(makePassword())}
-            className="grid size-11 shrink-0 place-items-center rounded-xl border border-white/10 text-white/60"
-          >
-            <RefreshCw size={15} />
-          </button>
-        </span>
-      </label>
       <div className="space-y-1.5">
-        <span className="text-[12px] font-medium text-white/50">Covert Tickets access</span>
+        <span className="text-[12px] font-medium text-white/50">EventLink access</span>
         <div
           className="no-scrollbar -mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5"
           role="radiogroup"
@@ -739,7 +686,7 @@ function AddMemberForm({
         onClick={() => void submit()}
         className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black disabled:opacity-40"
       >
-        <UserPlus size={15} /> {busy ? "Adding…" : "Add to team"}
+        <UserPlus size={15} /> {busy ? "Sending…" : "Send invitation"}
       </button>
     </div>
   );

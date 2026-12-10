@@ -40,6 +40,7 @@ import type {
   OrderSource,
   ResendResult,
   TeamMember,
+  TeamInvitation,
   TicketRecord,
 } from "../types";
 import { clearMockSnapshot, readMockSnapshot, writeMockSnapshot } from "./mockStore";
@@ -1738,8 +1739,6 @@ export class MockTicketingService implements TicketingService {
     if (!input.displayName.trim()) throw new Error("Enter their name.");
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()))
       throw new Error("Enter a valid email address.");
-    if (input.password.length < 8)
-      throw new Error("The temporary password needs 8 to 72 characters.");
     if (input.level === "events" && !input.eventIds.length)
       throw new Error("Pick at least one event for door access.");
     const snapshot = await this.mutate((draft) => {
@@ -1766,6 +1765,19 @@ export class MockTicketingService implements TicketingService {
       }
     });
     return structuredClone(snapshot.mockTeam || []);
+  }
+
+  // The demo signs in as the team owner, so nobody has invited it anywhere.
+  async listMyInvitations(): Promise<TeamInvitation[]> {
+    return [];
+  }
+
+  async acceptInvitation(_organizationId: string): Promise<void> {
+    throw new Error("That invitation is no longer open.");
+  }
+
+  async declineInvitation(_organizationId: string): Promise<void> {
+    throw new Error("That invitation is no longer open.");
   }
 
   async getEventWizardOptions() {

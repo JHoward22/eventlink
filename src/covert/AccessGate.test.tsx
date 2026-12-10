@@ -13,6 +13,7 @@ const loads = vi.hoisted(() => ({
   refresh: { calls: 0, next: null as unknown },
 }));
 const demo = vi.hoisted(() => ({ enabled: false }));
+const invites = vi.hoisted(() => ({ list: [] as unknown[], accepted: [] as string[] }));
 
 vi.mock("./integrations/supabase/client", () => {
   const client = {
@@ -43,6 +44,12 @@ vi.mock("./services", () => {
         loads.pending.push({ resolve, reject });
       }),
     subscribeEventSignals: () => () => undefined,
+    listMyInvitations: () => Promise.resolve(invites.list),
+    acceptInvitation: (organizationId: string) => {
+      invites.accepted.push(organizationId);
+      return Promise.resolve();
+    },
+    declineInvitation: () => Promise.resolve(),
     refreshEventData: () => {
       loads.refresh.calls += 1;
       return Promise.resolve(loads.refresh.next ?? { events: [] });
@@ -76,6 +83,8 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     loads.refresh.calls = 0;
     loads.refresh.next = null;
     auth.listeners.length = 0;
+    invites.list = [];
+    invites.accepted = [];
     demo.enabled = false;
     // Staff screens live under /app; the main address is the fan store.
     window.history.replaceState(null, "", "/app");
@@ -118,6 +127,32 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     await act(async () => loads.pending[0]!.resolve(snapshot("none")));
     await waitFor(() => expect(window.location.pathname).toBe("/"));
     expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
+  });
+
+  it("someone invited to a team chooses to join instead of being sent to the store", async () => {
+    invites.list = [
+      {
+        organizationId: "org-beta",
+        organizationName: "Beta Nights",
+        organizationSlug: "beta",
+        logoUrl: null,
+        invitedBy: "Bob",
+        invitedAt: "2026-12-10T12:00:00Z",
+        expiresAt: "2026-12-17T12:00:00Z",
+      },
+    ];
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
+    await act(async () => loads.pending[0]!.resolve(snapshot("none")));
+    const join = await screen.findByRole("button", { name: "Join Beta Nights" });
+    expect(window.location.pathname).toBe("/app");
+    await act(async () => join.click());
+    await waitFor(() => expect(invites.accepted).toEqual(["org-beta"]));
+    // Accepting reloads their access for the team they joined, without bouncing them to the store.
+    await waitFor(() => expect(loads.pending.length).toBe(2), { timeout: 5000 });
+    expect(window.location.pathname).toBe("/app");
+    await act(async () => loads.pending[1]!.resolve(snapshot("door")));
+    await waitFor(() => expect(window.location.pathname).toBe("/scan"));
   });
 
   it("the main address is the fan store; a signed-in manager is taken to operations", async () => {

@@ -15,6 +15,7 @@ import {
 import type {
   AccessInfo,
   TeamMember,
+  TeamInvitation,
   AudienceDefinition,
   AudiencePreview,
   FinanceOverview,
@@ -79,6 +80,7 @@ import {
   retrievedOrderSchema,
   schemaVersionSchema,
   staffOrderResultSchema,
+  teamInvitationsSchema,
 } from "./supabaseSchemas";
 import { isPastEventDate } from "../eventLifecycle";
 import { friendlySaveError, normalizeSetup, setupProblems, slugify } from "../ticketSetup";
@@ -404,7 +406,6 @@ async function edgeError(error: unknown): Promise<Error> {
 export class SupabaseTicketingService implements TicketingService {
   readonly mode = "supabase" as const;
   private snapshot = emptySnapshot();
-  private invitationChecked = false;
   private schemaVersion = MIN_SCHEMA_VERSION;
 
   static create(): TicketingService {
@@ -462,16 +463,7 @@ export class SupabaseTicketingService implements TicketingService {
     if (this.schemaVersion >= ACCESS_SCHEMA_VERSION) {
       // The check always answers (level "none" included), so no answer means it failed: a network
       // blip or a sign-in still settling. Retry, and never report a failure as "no access".
-      // Someone added from Team & access (or Covert OS) finishes joining on their first sign-in here.
-      if (!this.invitationChecked) {
-        this.invitationChecked = true;
-        await requireSupabase()
-          .rpc("accept_team_invitation", { p_org: getCurrentOrgId() })
-          .then(
-            () => undefined,
-            () => undefined,
-          );
-      }
+      // Invitations are never accepted here: the person accepts or declines each one themselves.
       let mine = null;
       for (const wait of [0, 600, 1500]) {
         if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
@@ -3063,6 +3055,16 @@ export class SupabaseTicketingService implements TicketingService {
     this.requireSchema(NEW_MEMBER_SCHEMA_VERSION, "Adding team members");
     await this.invoke("ticketing-team", { action: "add_member", ...input }, z.unknown());
     return this.listTeam();
+  }
+  async listMyInvitations(): Promise<TeamInvitation[]> {
+    return this.rpc("ticketing_my_invitations", {}, teamInvitationsSchema);
+  }
+  async acceptInvitation(organizationId: string): Promise<void> {
+    await this.rpc("accept_team_invitation", { p_org: organizationId }, z.unknown());
+    setCurrentOrgId(organizationId);
+  }
+  async declineInvitation(organizationId: string): Promise<void> {
+    await this.rpc("decline_team_invitation", { p_org: organizationId }, z.unknown());
   }
   async getPublicEventDetails(eventId: string): Promise<PublicEventDetails | null> {
     // Fans may load the page before (or without) the schema check; an older database simply has no details.

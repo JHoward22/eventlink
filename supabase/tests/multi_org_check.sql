@@ -161,4 +161,7 @@ select 'cron maintenance scheduled', exists (select 1 from cron.job where jobnam
 
 select n, case when ok then 'PASS' else 'FAIL' end as result, check_name, left(detail, 90) as detail from results order by n;
 select count(*) filter (where ok) || ' passed, ' || count(*) filter (where not ok) || ' failed' as summary from results;
+do $$ begin
+  if exists(select 1 from results where not ok) then raise exception 'multi-organization checks failed'; end if;
+end $$;
 rollback;

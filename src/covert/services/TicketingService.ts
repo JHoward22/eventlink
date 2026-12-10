@@ -26,6 +26,7 @@ import type {
   SecurityConfig,
   StaffAccessChoice,
   TeamMember,
+  TeamInvitation,
   ConnectEmailInput,
   ConnectSmsInput,
   IntegrationsStatus,
@@ -238,8 +239,14 @@ export interface TicketingService {
   /** Managers only: every team member and their ticketing access. */
   listTeam(): Promise<TeamMember[]>;
   setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]>;
-  /** Owner/Admin: adds a new staff member with a temporary password and their ticketing access. */
+  /** Owner/Admin: emails an invitation and prepares their ticketing access (starts once they accept). */
   addTeamMember(input: NewTeamMemberInput): Promise<TeamMember[]>;
+  /** Invitations waiting for the signed-in person. */
+  listMyInvitations(): Promise<TeamInvitation[]>;
+  /** Joins the team that sent this invitation. */
+  acceptInvitation(organizationId: string): Promise<void>;
+  /** Turns the invitation down; the access it would have given goes too. */
+  declineInvitation(organizationId: string): Promise<void>;
   /** Fans: the venue address (for the map) and organizer contact of a public event; null if unknown. */
   getPublicEventDetails(eventId: string): Promise<PublicEventDetails | null>;
   /** Managers: the public contact email fans see on event pages. */

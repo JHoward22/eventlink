@@ -121,11 +121,11 @@ describe("Team & access", () => {
     expect(screen.queryByText("Dre")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: "Managers · 1" }));
     expect(screen.getByText("Owner/Admin · full access")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Not signed in yet · 1" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Invited · 1" }));
     expect(screen.getByText("Will have: Door · every event")).toBeInTheDocument();
   });
 
-  it("lets an Owner/Admin add a team member with door access at chosen events", async () => {
+  it("lets an Owner/Admin invite a team member with door access at chosen events", async () => {
     service.listTeam.mockResolvedValue([
       {
         userId: "o",
@@ -156,35 +156,33 @@ describe("Team & access", () => {
       },
     ]);
     render(<TeamAccessView events={events} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Add team member/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Invite team member/ }));
+    // No password: the invitee sets up their own login from the email.
+    expect(document.querySelector('input[name="member-password"]')).toBeNull();
     fireEvent.change(document.querySelector('input[name="member-name"]')!, {
       target: { value: "Kai Door" },
     });
     fireEvent.change(document.querySelector('input[name="member-email"]')!, {
       target: { value: "kai@example.com" },
     });
-    fireEvent.change(document.querySelector('input[name="member-password"]')!, {
-      target: { value: "TempPass123" },
-    });
     fireEvent.click(screen.getByRole("radio", { name: /Door · chosen events/ }));
-    expect(screen.getByRole("button", { name: /Add to team/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Send invitation/ })).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: /Summer Slam/ }));
-    fireEvent.click(screen.getByRole("button", { name: /Add to team/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Send invitation/ }));
     await waitFor(() =>
       expect(service.addTeamMember).toHaveBeenCalledWith({
         displayName: "Kai Door",
         email: "kai@example.com",
-        password: "TempPass123",
         level: "events",
         eventIds: ["EV-B"],
       }),
     );
-    expect(await screen.findByText("Kai Door is on the team")).toBeInTheDocument();
-    expect(screen.getByText(/Temporary password: TempPass123/)).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Not signed in yet · 1" })).toBeInTheDocument();
+    expect(await screen.findByText("Invitation sent to kai@example.com")).toBeInTheDocument();
+    expect(screen.queryByText(/Temporary password/)).toBeNull();
+    expect(screen.getByRole("tab", { name: "Invited · 1" })).toBeInTheDocument();
   });
 
-  it("shows why someone couldn't be added", async () => {
+  it("shows why an invitation couldn't be sent", async () => {
     service.listTeam.mockResolvedValue([
       {
         userId: "o",
@@ -195,25 +193,27 @@ describe("Team & access", () => {
         doorEventIds: [],
       },
     ]);
-    service.addTeamMember.mockRejectedValue(new Error("This email already has an account."));
+    service.addTeamMember.mockRejectedValue(
+      new Error("This person already has an open invitation."),
+    );
     render(<TeamAccessView events={events} />);
-    fireEvent.click(await screen.findByRole("button", { name: /Add team member/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Invite team member/ }));
     fireEvent.change(document.querySelector('input[name="member-name"]')!, {
       target: { value: "Kai" },
     });
     fireEvent.change(document.querySelector('input[name="member-email"]')!, {
       target: { value: "kai@example.com" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Add to team/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Send invitation/ }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "This email already has an account.",
+      "This person already has an open invitation.",
     );
   });
 
   it("only Owner/Admins can add people, and the explanation is behind a help button", async () => {
     render(<TeamAccessView events={events} />);
     await screen.findByText("Dre");
-    expect(screen.queryByRole("button", { name: /Add team member/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Invite team member/ })).not.toBeInTheDocument();
     expect(screen.queryByText(/always have full access/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Help: Team & access" }));
     expect(screen.getByRole("dialog")).toHaveTextContent(/always have full access/);

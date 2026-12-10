@@ -35,6 +35,8 @@ import { isGlobalDemoMode, usesSupabaseAuthentication } from "./demo/demoMode";
 import { DEMO_VIEWER_CUSTOMER_ID } from "./demo/demoSeed";
 import { DemoBanner } from "./components/DemoBanner";
 import { StaffSignIn } from "./components/StaffAuthGate";
+import { ChoosePasswordScreen, InvitationPrompt } from "./components/InvitationPrompt";
+import type { TeamInvitation } from "./types";
 // Buyers only download the storefront; staff screens (charts, scanner, PDF export) load on demand.
 const PromoterLayout = lazy(() =>
   import("./components/PromoterViews").then((m) => ({ default: m.PromoterLayout })),
@@ -139,6 +141,9 @@ export default function App() {
   const [accessCheckFailed, setAccessCheckFailed] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const authUserId = authUser?.id ?? null;
+  /** Team invitations waiting for this person (null until checked). */
+  const [invites, setInvites] = useState<TeamInvitation[] | null>(null);
+  const [invitesLater, setInvitesLater] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
   const requiresAuth = globalDemo || (service.mode === "supabase" && role !== "customer");
 
@@ -405,8 +410,10 @@ export default function App() {
       else if (access.doorOnly) replaceRoute(safeNext.startsWith("/scan") ? safeNext : "/scan");
       return;
     }
-    // A fan (or crew without ticketing access) on a staff page goes back to the store.
-    if (access.level === "none") replaceRoute("/");
+    // A fan (or crew without ticketing access) on a staff page goes back to the store, once any
+    // team invitations have been answered or put off.
+    if (access.level === "none" && invites !== null && (invites.length === 0 || invitesLater))
+      replaceRoute("/");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     authUserId,
@@ -418,7 +425,25 @@ export default function App() {
     routeAfterSignIn,
     accessCheckFailed,
     loadError,
+    invites,
+    invitesLater,
   ]);
+
+  useEffect(() => {
+    if (service.mode !== "supabase" || globalDemo || !authUserId) {
+      setInvites([]);
+      return;
+    }
+    let current = true;
+    setInvites(null);
+    service
+      .listMyInvitations()
+      .then((list) => current && setInvites(list))
+      .catch(() => current && setInvites([]));
+    return () => {
+      current = false;
+    };
+  }, [service, globalDemo, authUserId, reloadKey]);
 
   useEffect(() => {
     const reconcile = () => {
@@ -721,6 +746,60 @@ export default function App() {
   // Signed in, but this person's own access hasn't loaded yet (they just signed in, or the app
   // loaded while signed out): keep loading rather than judging access from someone else's data.
   const accessPending = requiresAuth && authReady && Boolean(authUser) && loadedFor !== authUserId;
+
+  // Arrived from a team invitation link: they choose their own password before anything else.
+  if (
+    service.mode === "supabase" &&
+    !globalDemo &&
+    authUser?.user_metadata?.eventlink_set_password === true
+  ) {
+    return (
+      <ChoosePasswordScreen
+        email={authUser.email || ""}
+        onSave={async (password) => {
+          const result = await requireSupabase().auth.updateUser({
+            password,
+            data: { eventlink_set_password: false },
+          });
+          if (result.error) throw result.error;
+          if (result.data.user) setAuthUser(result.data.user);
+        }}
+      />
+    );
+  }
+
+  // Team invitations: the person joins (or declines) each one themselves.
+  if (
+    requiresAuth &&
+    authUser &&
+    !accessPending &&
+    invites &&
+    invites.length > 0 &&
+    !invitesLater
+  ) {
+    return (
+      <InvitationPrompt
+        invitations={invites}
+        onAccept={async (organizationId) => {
+          await service.acceptInvitation(organizationId);
+          // Their access is reloaded for the team they joined; nothing is decided (such as "no
+          // access, back to the store") from the access loaded before they joined.
+          setLoadedFor(null);
+          setInvites((list) =>
+            (list || []).filter((invite) => invite.organizationId !== organizationId),
+          );
+          setReloadKey((key) => key + 1);
+        }}
+        onDecline={async (organizationId) => {
+          await service.declineInvitation(organizationId);
+          setInvites((list) =>
+            (list || []).filter((invite) => invite.organizationId !== organizationId),
+          );
+        }}
+        onLater={() => setInvitesLater(true)}
+      />
+    );
+  }
 
   // The access check couldn't be completed: say so and offer a retry, never "no access".
   if (requiresAuth && authUser && !accessPending && accessCheckFailed) {

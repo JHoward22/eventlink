@@ -116,4 +116,41 @@ describe("MockTicketingService contract", () => {
     expect((await service.refreshEventData()).events.length).toBeGreaterThan(0);
     expect(typeof service.subscribeEventSignals([], () => undefined)).toBe("function");
   });
+
+  test("invites a team member by email (no password) as pending until they accept", async () => {
+    const service = new MockTicketingService();
+    await service.resetDemo();
+    const team = await service.addTeamMember({
+      displayName: "Kai Door",
+      email: "kai@example.com",
+      level: "door",
+      eventIds: [],
+    });
+    const kai = team.find((member) => member.name === "Kai Door");
+    expect(kai).toMatchObject({ pending: true, level: "door", orgRole: "crew" });
+    await expect(
+      service.addTeamMember({
+        displayName: "Kai Door",
+        email: "kai@example.com",
+        level: "door",
+        eventIds: [],
+      }),
+    ).rejects.toThrow(/open invitation/);
+    await expect(
+      service.addTeamMember({
+        displayName: "Nobody",
+        email: "not-an-email",
+        level: "door",
+        eventIds: [],
+      }),
+    ).rejects.toThrow(/valid email/);
+  });
+
+  test("the demo owner has no invitations to answer", async () => {
+    const service = new MockTicketingService();
+    await service.resetDemo();
+    expect(await service.listMyInvitations()).toEqual([]);
+    await expect(service.acceptInvitation("org-x")).rejects.toThrow(/no longer open/);
+    await expect(service.declineInvitation("org-x")).rejects.toThrow(/no longer open/);
+  });
 });

@@ -401,3 +401,15 @@ export const staffOrderResultSchema = z.object({
     }),
   ),
 });
+
+export const teamInvitationsSchema = z.array(
+  z.object({
+    organizationId: z.string().uuid(),
+    organizationName: z.string(),
+    organizationSlug: z.string(),
+    logoUrl: z.string().nullable(),
+    invitedBy: z.string(),
+    invitedAt: z.string(),
+    expiresAt: z.string(),
+  }),
+);

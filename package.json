@@ -14,7 +14,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "test:db": "docker exec -i supabase_db_eventlink psql -U postgres -d postgres -q < supabase/tests/multi_org_check.sql && docker exec -i supabase_db_eventlink psql -U postgres -d postgres -q < supabase/tests/tenant_isolation_check.sql"
   },
   "overrides": {
     "rolldown": "1.2.1",
