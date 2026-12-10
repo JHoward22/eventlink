@@ -49,8 +49,15 @@ export const automationRowSchema = z.object({
   event_id: z.string().nullable(),
   name: z.string(),
   trigger_kind: z.enum([
-    "order_confirmed", "event_published", "inventory_threshold", "before_doors",
-    "event_changed", "event_rescheduled", "event_cancelled", "refund_updated", "after_event",
+    "order_confirmed",
+    "event_published",
+    "inventory_threshold",
+    "before_doors",
+    "event_changed",
+    "event_rescheduled",
+    "event_cancelled",
+    "refund_updated",
+    "after_event",
   ]),
   delay_seconds: z.coerce.number(),
   channel: z.enum(["email", "sms", "both"]),
@@ -220,7 +227,11 @@ export const paidCheckoutStatusSchema = z.object({
   retrievalToken: z.string().optional(),
 });
 
-const minor = z.coerce.number().nullable().optional().transform((v) => (v ?? 0) / 100);
+const minor = z.coerce
+  .number()
+  .nullable()
+  .optional()
+  .transform((v) => (v ?? 0) / 100);
 
 export const payoutRowSchema = z.object({
   id: z.string(),
@@ -274,7 +285,12 @@ export const financeSummarySchema = z.object({
   disputed: z.coerce.number(),
   daily: z.array(z.object({ day: z.string(), grossMinor: minor, refundsMinor: minor })),
   events: z.array(
-    z.object({ eventId: z.string(), grossMinor: minor, refundsMinor: minor, orders: z.coerce.number() }),
+    z.object({
+      eventId: z.string(),
+      grossMinor: minor,
+      refundsMinor: minor,
+      orders: z.coerce.number(),
+    }),
   ),
 });
 
@@ -320,10 +336,20 @@ export const platformOverviewSchema = z.object({
     feesRefundedMinor: minor,
     netFeesMinor: minor,
     byOrganization: z.array(
-      z.object({ organizationId: z.string(), name: z.string(), feesMinor: minor, orders: z.coerce.number() }),
+      z.object({
+        organizationId: z.string(),
+        name: z.string(),
+        feesMinor: minor,
+        orders: z.coerce.number(),
+      }),
     ),
     byEvent: z.array(
-      z.object({ eventId: z.string(), name: z.string().nullable(), feesMinor: minor, orders: z.coerce.number() }),
+      z.object({
+        eventId: z.string(),
+        name: z.string().nullable(),
+        feesMinor: minor,
+        orders: z.coerce.number(),
+      }),
     ),
   }),
 });

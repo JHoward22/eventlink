@@ -125,9 +125,11 @@ const integrationsSchema = z.object({
       z.object({
         channel: z.enum(["email", "sms"]),
         provider: z.enum(["resend", "sendgrid", "twilio"]),
-        config: z.record(z.string(), z.unknown()).transform((c) =>
-          Object.fromEntries(Object.entries(c).map(([k, v]) => [k, String(v ?? "")])),
-        ),
+        config: z
+          .record(z.string(), z.unknown())
+          .transform((c) =>
+            Object.fromEntries(Object.entries(c).map(([k, v]) => [k, String(v ?? "")])),
+          ),
         status: z.enum(["connected", "error"]),
         verifiedAt: z.string().nullable().optional(),
         lastTestAt: z.string().nullable().optional(),
@@ -285,7 +287,11 @@ const wizardOptionsSchema = z.object({
       z.object({
         userId: z.string(),
         name: z.string(),
-        title: z.string().nullable().catch("").transform((v) => v || ""),
+        title: z
+          .string()
+          .nullable()
+          .catch("")
+          .transform((v) => v || ""),
         role: z.string(),
       }),
     )
@@ -296,7 +302,10 @@ const wizardOptionsSchema = z.object({
         id: z.string(),
         name: z.string(),
         category: z.string(),
-        role: z.string().nullable().transform((v) => v || ""),
+        role: z
+          .string()
+          .nullable()
+          .transform((v) => v || ""),
         roles: z.array(roleSchema).catch([]),
         linkedUserId: z.string().nullable().catch(null),
         linkedRole: z.string().nullable().catch(null),
@@ -306,7 +315,6 @@ const wizardOptionsSchema = z.object({
     .catch([]),
   venues: z.array(z.object({ id: z.string(), name: z.string(), city: z.string() })).catch([]),
 });
-
 
 const emptySnapshot = (): TicketingSnapshot => ({
   version: MIN_SCHEMA_VERSION,
@@ -352,7 +360,8 @@ const CATEGORY_FOR_TYPE: Record<NonNullable<Event["eventType"]>, Event["category
   "Pop-up": "Pop-Up",
   General: "General",
 };
-const eventCategory = (value: string | null): Event["category"] => CATEGORY_FOR_TYPE[eventTypeOf(value)];
+const eventCategory = (value: string | null): Event["category"] =>
+  CATEGORY_FOR_TYPE[eventTypeOf(value)];
 
 const toPayoutRecord = (row: {
   id: string;
@@ -424,13 +433,21 @@ export class SupabaseTicketingService implements TicketingService {
     }
   }
 
-  private async invoke<T>(fn: string, body: Record<string, unknown>, schema: z.ZodType<T>): Promise<T> {
+  private async invoke<T>(
+    fn: string,
+    body: Record<string, unknown>,
+    schema: z.ZodType<T>,
+  ): Promise<T> {
     const response = await requireSupabase().functions.invoke(fn, { body, headers: orgHeaders() });
     if (response.error) throw await edgeError(response.error);
     return schema.parse(response.data);
   }
 
-  private async rpc<T>(fn: string, args: Record<string, unknown>, schema: z.ZodType<T>): Promise<T> {
+  private async rpc<T>(
+    fn: string,
+    args: Record<string, unknown>,
+    schema: z.ZodType<T>,
+  ): Promise<T> {
     const client = requireSupabase();
     const call = client.rpc.bind(client) as unknown as (
       name: string,
@@ -450,12 +467,19 @@ export class SupabaseTicketingService implements TicketingService {
         this.invitationChecked = true;
         await requireSupabase()
           .rpc("accept_team_invitation", { p_org: getCurrentOrgId() })
-          .then(() => undefined, () => undefined);
+          .then(
+            () => undefined,
+            () => undefined,
+          );
       }
       let mine = null;
       for (const wait of [0, 600, 1500]) {
         if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
-        mine = await this.rpc("ticketing_my_access", { p_org: getCurrentOrgId() }, myAccessSchema).catch(() => null);
+        mine = await this.rpc(
+          "ticketing_my_access",
+          { p_org: getCurrentOrgId() },
+          myAccessSchema,
+        ).catch(() => null);
         if (mine) break;
       }
       if (!mine) {
@@ -477,7 +501,9 @@ export class SupabaseTicketingService implements TicketingService {
     // Databases before access levels: owners/admins manage everything, everyone else scans.
     if (this.schemaVersion < PAYMENTS_SCHEMA_VERSION) return { ...NO_ACCESS, level: "manager" };
     const [finance, platformAdmin] = await Promise.all([
-      this.rpc("ticketing_finance_org", { p_org: getCurrentOrgId() }, z.string().nullable()).catch(() => null),
+      this.rpc("ticketing_finance_org", { p_org: getCurrentOrgId() }, z.string().nullable()).catch(
+        () => null,
+      ),
       this.rpc("ticketing_is_platform_admin", {}, z.boolean()).catch(() => false),
     ]);
     return {
@@ -519,7 +545,10 @@ export class SupabaseTicketingService implements TicketingService {
             rpc("ticketing_public_catalog", { p_slug: null, p_org_slug: orgSlug }),
             rpc("ticketing_public_archive", { p_slug: null, p_org_slug: orgSlug }),
           ])
-        : [{ data: [], error: null }, { data: [], error: null }];
+        : [
+            { data: [], error: null },
+            { data: [], error: null },
+          ];
       if (liveResponse.error) throw await edgeError(liveResponse.error);
       if (archiveResponse.error) throw await edgeError(archiveResponse.error);
       const live = liveResponse.data || [];
@@ -564,7 +593,9 @@ export class SupabaseTicketingService implements TicketingService {
       if (isWalletPath(path) && sessionData.session) {
         const mine = await rpc("ticketing_fan_events", {});
         if (mine.error) throw await edgeError(mine.error);
-        const known = new Set(rows.map((row) => String((row as Record<string, unknown>).event_id || "")));
+        const known = new Set(
+          rows.map((row) => String((row as Record<string, unknown>).event_id || "")),
+        );
         const today = new Date().toISOString().slice(0, 10);
         rows = [
           ...rows,
@@ -597,8 +628,16 @@ export class SupabaseTicketingService implements TicketingService {
     const reservedUnits = new Map<string, NonNullable<Event["tiers"][number]["reservedUnits"]>>();
 
     const flags = new Map<string, { listed: boolean; settings: Record<string, unknown> }>();
-    if (sessionData.session && staffSurface && ids.length && this.schemaVersion >= EVENT_SCREEN_SCHEMA_VERSION) {
-      const response = await client.from("ticketing_events").select("event_id,listed,settings").in("event_id", ids);
+    if (
+      sessionData.session &&
+      staffSurface &&
+      ids.length &&
+      this.schemaVersion >= EVENT_SCREEN_SCHEMA_VERSION
+    ) {
+      const response = await client
+        .from("ticketing_events")
+        .select("event_id,listed,settings")
+        .in("event_id", ids);
       if (response.error) throw await edgeError(response.error);
       z.array(
         z.object({
@@ -608,7 +647,9 @@ export class SupabaseTicketingService implements TicketingService {
         }),
       )
         .parse(response.data || [])
-        .forEach((row) => flags.set(row.event_id, { listed: row.listed, settings: row.settings || {} }));
+        .forEach((row) =>
+          flags.set(row.event_id, { listed: row.listed, settings: row.settings || {} }),
+        );
     }
 
     if (sessionData.session && staffSurface && ids.length) {
@@ -882,7 +923,7 @@ export class SupabaseTicketingService implements TicketingService {
     const client = requireSupabase();
     // On fan pages everyone sees only their own orders, even staff who can read the team's.
     const ownerId = isFanSurface(window.location.pathname)
-      ? (await client.auth.getSession()).data.session?.user.id ?? null
+      ? ((await client.auth.getSession()).data.session?.user.id ?? null)
       : null;
     if (isFanSurface(window.location.pathname) && !ownerId) return { orders: [], tickets: [] };
     let query = client
@@ -969,7 +1010,9 @@ export class SupabaseTicketingService implements TicketingService {
         email: z.string().default(""),
         phone: z.string().default(""),
       });
-      const snap = purchaserSnapshotSchema.catch({ name: "Guest", email: "", phone: "" }).parse(row.purchaser_snapshot);
+      const snap = purchaserSnapshotSchema
+        .catch({ name: "Guest", email: "", phone: "" })
+        .parse(row.purchaser_snapshot);
       const name = snap.name;
       const email = snap.email;
       const phone = snap.phone;
@@ -1116,30 +1159,33 @@ export class SupabaseTicketingService implements TicketingService {
       p_offset: page * 100,
     });
     if (response.error) throw await edgeError(response.error);
-    return z.array(crmRowSchema).parse(response.data || []).map((row) => ({
-      id: row.fan_id,
-      version: row.profile_version,
-      name: row.display_name || row.email || row.phone || "Fan",
-      phone: row.phone || "",
-      email: row.email || "",
-      city: row.city,
-      lastEvent: row.last_event_date || "",
-      totalTickets: row.total_tickets,
-      tags: row.tags,
-      ltv: row.lifetime_value_minor / 100,
-      smsOptIn: row.sms_opt_in,
-      emailOptIn: row.email_opt_in,
-      history: [],
-      staffNotes: row.internal_notes,
-      lifecycleStage:
-        row.lifecycle_stage === "vip"
-          ? "VIP"
-          : row.lifecycle_stage === "repeat_fan"
-            ? "Repeat Fan"
-            : row.lifecycle_stage === "lead"
-              ? "Lead"
-              : "Ticket Buyer",
-    }));
+    return z
+      .array(crmRowSchema)
+      .parse(response.data || [])
+      .map((row) => ({
+        id: row.fan_id,
+        version: row.profile_version,
+        name: row.display_name || row.email || row.phone || "Fan",
+        phone: row.phone || "",
+        email: row.email || "",
+        city: row.city,
+        lastEvent: row.last_event_date || "",
+        totalTickets: row.total_tickets,
+        tags: row.tags,
+        ltv: row.lifetime_value_minor / 100,
+        smsOptIn: row.sms_opt_in,
+        emailOptIn: row.email_opt_in,
+        history: [],
+        staffNotes: row.internal_notes,
+        lifecycleStage:
+          row.lifecycle_stage === "vip"
+            ? "VIP"
+            : row.lifecycle_stage === "repeat_fan"
+              ? "Repeat Fan"
+              : row.lifecycle_stage === "lead"
+                ? "Lead"
+                : "Ticket Buyer",
+      }));
   }
 
   async queryCampaigns(): Promise<Campaign[]> {
@@ -1148,32 +1194,39 @@ export class SupabaseTicketingService implements TicketingService {
     if (org) campaignsQuery = campaignsQuery.eq("organization_id", org);
     const response = await campaignsQuery.order("created_at", { ascending: false }).limit(100);
     if (response.error) throw await edgeError(response.error);
-    return z.array(campaignRowSchema).parse(response.data || []).map((row) => ({
-      id: row.id,
-      name: row.name,
-      channel: row.channel,
-      segment: String(row.audience_definition["label"] || row.audience_definition["kind"] || "All consented fans"),
-      eventId: row.event_id || undefined,
-      audienceDefinition: row.audience_definition,
-      subject: row.subject || undefined,
-      message: row.message,
-      recipientCount: row.recipient_count,
-      sentAt: row.sent_at || row.scheduled_at || row.created_at,
-      deliveryRate: row.recipient_count
-        ? `${Math.round((row.delivered_count / row.recipient_count) * 100)}%`
-        : "Pending",
-      engagementRate: row.status === "sent" ? "Delivered" : row.status,
-      status: row.status,
-      scheduledFor: row.scheduled_at || undefined,
-      deliveredCount: row.delivered_count,
-      failedCount: row.failed_count,
-      emailSentCount: row.email_sent_count,
-      confirmedCount: row.confirmed_count,
-      openCount: row.open_count,
-      clickCount: row.click_count,
-      version: row.version,
-      lastError: row.last_error || undefined,
-    }));
+    return z
+      .array(campaignRowSchema)
+      .parse(response.data || [])
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        channel: row.channel,
+        segment: String(
+          row.audience_definition["label"] ||
+            row.audience_definition["kind"] ||
+            "All consented fans",
+        ),
+        eventId: row.event_id || undefined,
+        audienceDefinition: row.audience_definition,
+        subject: row.subject || undefined,
+        message: row.message,
+        recipientCount: row.recipient_count,
+        sentAt: row.sent_at || row.scheduled_at || row.created_at,
+        deliveryRate: row.recipient_count
+          ? `${Math.round((row.delivered_count / row.recipient_count) * 100)}%`
+          : "Pending",
+        engagementRate: row.status === "sent" ? "Delivered" : row.status,
+        status: row.status,
+        scheduledFor: row.scheduled_at || undefined,
+        deliveredCount: row.delivered_count,
+        failedCount: row.failed_count,
+        emailSentCount: row.email_sent_count,
+        confirmedCount: row.confirmed_count,
+        openCount: row.open_count,
+        clickCount: row.click_count,
+        version: row.version,
+        lastError: row.last_error || undefined,
+      }));
   }
 
   async queryAutomations(): Promise<AutomationRule[]> {
@@ -1193,26 +1246,29 @@ export class SupabaseTicketingService implements TicketingService {
       refund_updated: "When a refund status changes",
       after_event: "After the event",
     };
-    return z.array(automationRowSchema).parse(response.data || []).map((row) => ({
-      id: row.id,
-      name: row.name,
-      trigger: triggerLabels[row.trigger_kind],
-      triggerKind: row.trigger_kind,
-      delaySeconds: row.delay_seconds,
-      delayLabel:
-        row.delay_seconds === 0
-          ? "Instant"
-          : `${Math.abs(Math.round(row.delay_seconds / 3600))}h ${row.delay_seconds < 0 ? "before" : "after"}`,
-      channel: row.channel,
-      enabled: row.enabled,
-      sentCount: row.sent_count ?? 0,
-      template: row.template,
-      subject: row.subject || undefined,
-      eventId: row.event_id || undefined,
-      conditions: row.conditions,
-      version: row.version,
-      ...(row.system_key ? { systemKey: row.system_key } : {}),
-    }));
+    return z
+      .array(automationRowSchema)
+      .parse(response.data || [])
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        trigger: triggerLabels[row.trigger_kind],
+        triggerKind: row.trigger_kind,
+        delaySeconds: row.delay_seconds,
+        delayLabel:
+          row.delay_seconds === 0
+            ? "Instant"
+            : `${Math.abs(Math.round(row.delay_seconds / 3600))}h ${row.delay_seconds < 0 ? "before" : "after"}`,
+        channel: row.channel,
+        enabled: row.enabled,
+        sentCount: row.sent_count ?? 0,
+        template: row.template,
+        subject: row.subject || undefined,
+        eventId: row.event_id || undefined,
+        conditions: row.conditions,
+        version: row.version,
+        ...(row.system_key ? { systemKey: row.system_key } : {}),
+      }));
   }
 
   async queryRefunds(): Promise<RefundRecord[]> {
@@ -1222,24 +1278,29 @@ export class SupabaseTicketingService implements TicketingService {
       { p_event: null, p_limit: 200, p_offset: 0, p_org: getCurrentOrgId() },
     );
     if (response.error) throw await edgeError(response.error);
-    return z.array(refundRowSchema).parse(response.data || []).map((row) => ({
-      id: row.refund_id,
-      orderId: row.order_id,
-      eventId: row.event_id,
-      amount: row.amount_minor / 100,
-      reason: row.reason,
-      status: row.status,
-      providerReference: row.provider_reference || undefined,
-      purchaserName: String(row.purchaser_snapshot["name"] || row.purchaser_snapshot["email"] || "Guest"),
-      orderTotal: row.order_total_minor / 100,
-      orderRefunded: row.order_refunded_minor / 100,
-      createdAt: row.created_at,
-      updatedAt: row.updated_at,
-      ...(row.fee_refund_minor != null ? { feeRefund: row.fee_refund_minor / 100 } : {}),
-      ...(row.ticket_count != null ? { ticketCount: row.ticket_count } : {}),
-      ...(row.failure_message ? { failureMessage: row.failure_message } : {}),
-      ...(row.requested_by_name ? { requestedBy: row.requested_by_name } : {}),
-    }));
+    return z
+      .array(refundRowSchema)
+      .parse(response.data || [])
+      .map((row) => ({
+        id: row.refund_id,
+        orderId: row.order_id,
+        eventId: row.event_id,
+        amount: row.amount_minor / 100,
+        reason: row.reason,
+        status: row.status,
+        providerReference: row.provider_reference || undefined,
+        purchaserName: String(
+          row.purchaser_snapshot["name"] || row.purchaser_snapshot["email"] || "Guest",
+        ),
+        orderTotal: row.order_total_minor / 100,
+        orderRefunded: row.order_refunded_minor / 100,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        ...(row.fee_refund_minor != null ? { feeRefund: row.fee_refund_minor / 100 } : {}),
+        ...(row.ticket_count != null ? { ticketCount: row.ticket_count } : {}),
+        ...(row.failure_message ? { failureMessage: row.failure_message } : {}),
+        ...(row.requested_by_name ? { requestedBy: row.requested_by_name } : {}),
+      }));
   }
 
   async bootstrap(): Promise<TicketingSnapshot> {
@@ -1254,28 +1315,43 @@ export class SupabaseTicketingService implements TicketingService {
     const staffSurface = !isFanSurface(window.location.pathname);
     const commerceSurface =
       Boolean(sessionData.session) && !window.location.pathname.startsWith("/scan");
-    const [commerce, scannerDevices, scannerAssignments, operationalStatus, cancellationRequests,
-      customers, campaigns, automations, refunds, access] =
-      await Promise.all([
-        commerceSurface ? this.queryOrders(events) : Promise.resolve({ orders: [], tickets: [] }),
-        sessionData.session && staffSurface ? this.queryScannerDevices() : Promise.resolve([]),
-        sessionData.session && staffSurface ? this.queryScannerAssignments() : Promise.resolve([]),
-        sessionData.session && staffSurface ? this.queryOperationalStatus() : Promise.resolve([]),
-        sessionData.session && staffSurface
-          ? this.queryCancellationRequests()
-          : Promise.resolve([]),
-        sessionData.session && staffSurface ? this.queryCustomers().catch(() => []) : Promise.resolve([]),
-        sessionData.session && staffSurface ? this.queryCampaigns().catch(() => []) : Promise.resolve([]),
-        sessionData.session && staffSurface ? this.queryAutomations().catch(() => []) : Promise.resolve([]),
-        sessionData.session && staffSurface ? this.queryRefunds().catch(() => []) : Promise.resolve([]),
-        // Fan pages check too, so a signed-in manager or door crew member can be sent to their
-        // screens; a failed check there just means the fan store, never an error.
-        !sessionData.session
-          ? Promise.resolve(NO_ACCESS)
-          : staffSurface
-            ? this.queryAccess()
-            : this.queryAccess().catch(() => NO_ACCESS),
-      ]);
+    const [
+      commerce,
+      scannerDevices,
+      scannerAssignments,
+      operationalStatus,
+      cancellationRequests,
+      customers,
+      campaigns,
+      automations,
+      refunds,
+      access,
+    ] = await Promise.all([
+      commerceSurface ? this.queryOrders(events) : Promise.resolve({ orders: [], tickets: [] }),
+      sessionData.session && staffSurface ? this.queryScannerDevices() : Promise.resolve([]),
+      sessionData.session && staffSurface ? this.queryScannerAssignments() : Promise.resolve([]),
+      sessionData.session && staffSurface ? this.queryOperationalStatus() : Promise.resolve([]),
+      sessionData.session && staffSurface ? this.queryCancellationRequests() : Promise.resolve([]),
+      sessionData.session && staffSurface
+        ? this.queryCustomers().catch(() => [])
+        : Promise.resolve([]),
+      sessionData.session && staffSurface
+        ? this.queryCampaigns().catch(() => [])
+        : Promise.resolve([]),
+      sessionData.session && staffSurface
+        ? this.queryAutomations().catch(() => [])
+        : Promise.resolve([]),
+      sessionData.session && staffSurface
+        ? this.queryRefunds().catch(() => [])
+        : Promise.resolve([]),
+      // Fan pages check too, so a signed-in manager or door crew member can be sent to their
+      // screens; a failed check there just means the fan store, never an error.
+      !sessionData.session
+        ? Promise.resolve(NO_ACCESS)
+        : staffSurface
+          ? this.queryAccess()
+          : this.queryAccess().catch(() => NO_ACCESS),
+    ]);
     // Build customer event attendance history from orders: one pass to group orders by email, so
     // thousands of fans and orders don't mean millions of comparisons at startup.
     const ordersByEmail = new Map<string, typeof commerce.orders>();
@@ -1503,7 +1579,10 @@ export class SupabaseTicketingService implements TicketingService {
   }
 
   async queryOperationalStatus(): Promise<OperationalStatus[]> {
-    const response = await requireSupabase().rpc("ticketing_operational_status", { p_event: null, p_org: getCurrentOrgId() });
+    const response = await requireSupabase().rpc("ticketing_operational_status", {
+      p_event: null,
+      p_org: getCurrentOrgId(),
+    });
     if (response.error) throw await edgeError(response.error);
     return z
       .array(operationalStatusRowSchema)
@@ -1527,9 +1606,7 @@ export class SupabaseTicketingService implements TicketingService {
       .select("id,order_id,event_id,reason,status,created_at");
     const org = getCurrentOrgId();
     if (org) requestsQuery = requestsQuery.eq("organization_id", org);
-    const response = await requestsQuery
-      .order("created_at", { ascending: false })
-      .limit(100);
+    const response = await requestsQuery.order("created_at", { ascending: false }).limit(100);
     if (response.error) throw await edgeError(response.error);
     return z
       .array(
@@ -1553,7 +1630,6 @@ export class SupabaseTicketingService implements TicketingService {
       }));
   }
 
-
   async resetDemo() {
     return unavailable("Demo reset");
   }
@@ -1563,7 +1639,11 @@ export class SupabaseTicketingService implements TicketingService {
 
   async getEventWizardOptions(): Promise<EventWizardOptions> {
     this.requireSchema(EVENT_CREATE_SCHEMA_VERSION, "New event");
-    return this.rpc("ticketing_event_wizard_options", { p_org: getCurrentOrgId() }, wizardOptionsSchema) as Promise<EventWizardOptions>;
+    return this.rpc(
+      "ticketing_event_wizard_options",
+      { p_org: getCurrentOrgId() },
+      wizardOptionsSchema,
+    ) as Promise<EventWizardOptions>;
   }
 
   /** The database builds and saves the Covert OS event, then ticketing gets its draft. */
@@ -1671,16 +1751,28 @@ export class SupabaseTicketingService implements TicketingService {
       );
       eventId = created.eventId;
     } else if (basicsChanged) {
-      await this.rpc("ticketing_update_event_basics", { p_event: eventId, p_basics: basics }, z.unknown());
+      await this.rpc(
+        "ticketing_update_event_basics",
+        { p_event: eventId, p_basics: basics },
+        z.unknown(),
+      );
       this.snapshot = { ...this.snapshot, events: await this.queryEvents() };
     }
     // A date, time or venue change bumps the ticketing version: save on top of the current one.
     const current = this.snapshot.events.find((candidate) => candidate.id === eventId);
     try {
-      await this.updateEvent({ ...event, id: eventId, ticketingVersion: current?.ticketingVersion ?? 0 });
+      await this.updateEvent({
+        ...event,
+        id: eventId,
+        ticketingVersion: current?.ticketingVersion ?? 0,
+      });
     } catch (error) {
       const message = error instanceof Error ? error.message : "The tickets weren't saved.";
-      if (isNew) throw new EventCreatedError(eventId, `The event was created, but its tickets weren't saved: ${message}`);
+      if (isNew)
+        throw new EventCreatedError(
+          eventId,
+          `The event was created, but its tickets weren't saved: ${message}`,
+        );
       throw error;
     }
     return { eventId, snapshot: this.snapshot };
@@ -1693,8 +1785,10 @@ export class SupabaseTicketingService implements TicketingService {
       this.snapshot.events.find((candidate) => candidate.organizationId)?.organizationId ||
       getCurrentOrgId() ||
       (await this.rpc("ticketing_finance_org", {}, z.string().nullable()).catch(() => null));
-    if (!organizationId) throw new Error("Couldn't tell which team this flyer belongs to. Try again.");
-    const extension = image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
+    if (!organizationId)
+      throw new Error("Couldn't tell which team this flyer belongs to. Try again.");
+    const extension =
+      image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
     const path = `${organizationId}/${eventId || "new"}/${crypto.randomUUID()}.${extension}`;
     const storage = requireSupabase().storage.from("event-flyers");
     const { error } = await storage.upload(path, image, {
@@ -1702,15 +1796,20 @@ export class SupabaseTicketingService implements TicketingService {
       cacheControl: "31536000",
       upsert: false,
     });
-    if (error) throw new Error(/row-level security|not authorized|unauthorized/i.test(error.message)
-      ? "You don't have permission to add flyers for this team."
-      : `The flyer couldn't be uploaded: ${error.message}`);
+    if (error)
+      throw new Error(
+        /row-level security|not authorized|unauthorized/i.test(error.message)
+          ? "You don't have permission to add flyers for this team."
+          : `The flyer couldn't be uploaded: ${error.message}`,
+      );
     return storage.getPublicUrl(path).data.publicUrl;
   }
 
   async recordPageVisit(eventId: string): Promise<void> {
     // Arrived through a tracking link: the visit is credited to it.
-    const ref = trackingRefFor(this.snapshot.events.find((event) => event.id === eventId) || { id: eventId });
+    const ref = trackingRefFor(
+      this.snapshot.events.find((event) => event.id === eventId) || { id: eventId },
+    );
     if (ref && this.schemaVersion >= LINKS_SCHEMA_VERSION) {
       await this.rpc(
         "ticketing_record_link_visit",
@@ -1901,9 +2000,7 @@ export class SupabaseTicketingService implements TicketingService {
     this.snapshot = {
       ...this.snapshot,
       events: this.snapshot.events.map((e) =>
-        e.id === input.eventId
-          ? { ...e, ticketsSold: e.ticketsSold + input.quantity }
-          : e,
+        e.id === input.eventId ? { ...e, ticketsSold: e.ticketsSold + input.quantity } : e,
       ),
       orders: [order, ...this.snapshot.orders],
       tickets: [...tickets, ...this.snapshot.tickets],
@@ -1954,7 +2051,12 @@ export class SupabaseTicketingService implements TicketingService {
     } catch {
       // Without storage the buyer still gets their tickets by email.
     }
-    return { snapshot: this.snapshot, tickets: [], order: undefined as unknown as Order, redirectUrl: session.redirectUrl };
+    return {
+      snapshot: this.snapshot,
+      tickets: [],
+      order: undefined as unknown as Order,
+      redirectUrl: session.redirectUrl,
+    };
   }
 
   async confirmPaidCheckout(sessionId: string) {
@@ -1979,11 +2081,15 @@ export class SupabaseTicketingService implements TicketingService {
       }
       return { status: "confirmed" as const, snapshot };
     }
-    return { status: status.status === "expired" ? ("expired" as const) : ("pending" as const), snapshot: this.snapshot };
+    return {
+      status: status.status === "expired" ? ("expired" as const) : ("pending" as const),
+      snapshot: this.snapshot,
+    };
   }
 
   async getFeeConfig(eventId: string) {
-    if (this.schemaVersion < PAYMENTS_SCHEMA_VERSION) return { bps: 0, fixed: 0, paidCheckout: false };
+    if (this.schemaVersion < PAYMENTS_SCHEMA_VERSION)
+      return { bps: 0, fixed: 0, paidCheckout: false };
     const data = await this.rpc(
       "ticketing_public_fee_config",
       { p_event: eventId },
@@ -2005,13 +2111,25 @@ export class SupabaseTicketingService implements TicketingService {
     };
   }
 
-  async previewAudience(definition: AudienceDefinition, channel: "sms" | "email" | "both"): Promise<AudiencePreview> {
+  async previewAudience(
+    definition: AudienceDefinition,
+    channel: "sms" | "email" | "both",
+  ): Promise<AudiencePreview> {
     if (this.schemaVersion < MESSAGING_SCHEMA_VERSION) {
       // Older databases ignore the audience and send to every subscriber; say so honestly.
       const reachable = this.snapshot.customers.filter((c) =>
-        channel === "sms" ? c.smsOptIn : channel === "email" ? c.emailOptIn : c.smsOptIn || c.emailOptIn,
+        channel === "sms"
+          ? c.smsOptIn
+          : channel === "email"
+            ? c.emailOptIn
+            : c.smsOptIn || c.emailOptIn,
       ).length;
-      return { email: reachable, sms: reachable, unique: reachable, matched: this.snapshot.customers.length };
+      return {
+        email: reachable,
+        sms: reachable,
+        unique: reachable,
+        matched: this.snapshot.customers.length,
+      };
     }
     return this.rpc(
       "ticketing_preview_audience",
@@ -2096,7 +2214,12 @@ export class SupabaseTicketingService implements TicketingService {
     this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Finances");
     const data = await this.rpc(
       "ticketing_finance_summary",
-      { p_from: range.from || null, p_to: range.to || null, p_event: range.eventId || null, p_org: getCurrentOrgId() },
+      {
+        p_from: range.from || null,
+        p_to: range.to || null,
+        p_event: range.eventId || null,
+        p_org: getCurrentOrgId(),
+      },
       financeSummarySchema,
     );
     const names = new Map(this.snapshot.events.map((e) => [e.id, e.name]));
@@ -2132,11 +2255,18 @@ export class SupabaseTicketingService implements TicketingService {
 
   async openPayoutDashboard(): Promise<string> {
     this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Payouts");
-    const data = await this.invoke("ticketing-finance", { action: "manage" }, z.object({ url: z.string().url() }));
+    const data = await this.invoke(
+      "ticketing-finance",
+      { action: "manage" },
+      z.object({ url: z.string().url() }),
+    );
     return data.url;
   }
 
-  async requestPayout(input: { amount: number; method: "standard" | "instant" }): Promise<FinanceOverview> {
+  async requestPayout(input: {
+    amount: number;
+    method: "standard" | "instant";
+  }): Promise<FinanceOverview> {
     this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Payouts");
     return this.toFinanceOverview(
       await this.invoke(
@@ -2233,7 +2363,10 @@ export class SupabaseTicketingService implements TicketingService {
     );
   }
 
-  async setOrganizationFeeOverride(organizationId: string, bps: number | null): Promise<PlatformOverview> {
+  async setOrganizationFeeOverride(
+    organizationId: string,
+    bps: number | null,
+  ): Promise<PlatformOverview> {
     this.requireSchema(PAYMENTS_SCHEMA_VERSION, "The platform console");
     return this.toPlatformOverview(
       await this.invoke(
@@ -2244,7 +2377,10 @@ export class SupabaseTicketingService implements TicketingService {
     );
   }
 
-  async requestPlatformPayout(input: { amount: number; method: "standard" | "instant" }): Promise<PlatformOverview> {
+  async requestPlatformPayout(input: {
+    amount: number;
+    method: "standard" | "instant";
+  }): Promise<PlatformOverview> {
     this.requireSchema(PAYMENTS_SCHEMA_VERSION, "The platform console");
     return this.toPlatformOverview(
       await this.invoke(
@@ -2576,7 +2712,9 @@ export class SupabaseTicketingService implements TicketingService {
     };
   }
   async addCustomer(_customer: Customer) {
-    return unavailable("CRM lead creation; fan records are created from verified checkout identities");
+    return unavailable(
+      "CRM lead creation; fan records are created from verified checkout identities",
+    );
   }
   async updateCustomer(customer: Customer) {
     const stage =
@@ -2633,14 +2771,18 @@ export class SupabaseTicketingService implements TicketingService {
     tag?: string;
     lifecycleStage?: Customer["lifecycleStage"];
   }) {
-    const selected = this.snapshot.customers.filter((customer) => _input.customerIds.includes(customer.id));
+    const selected = this.snapshot.customers.filter((customer) =>
+      _input.customerIds.includes(customer.id),
+    );
     for (const customer of selected) {
-      const tags = _input.action === "add-tag" && _input.tag
-        ? [...new Set([...customer.tags, _input.tag])]
-        : customer.tags;
-      const lifecycleStage = _input.action === "set-stage" && _input.lifecycleStage
-        ? _input.lifecycleStage
-        : customer.lifecycleStage;
+      const tags =
+        _input.action === "add-tag" && _input.tag
+          ? [...new Set([...customer.tags, _input.tag])]
+          : customer.tags;
+      const lifecycleStage =
+        _input.action === "set-stage" && _input.lifecycleStage
+          ? _input.lifecycleStage
+          : customer.lifecycleStage;
       await this.updateCustomer({ ...customer, tags, lifecycleStage });
     }
     return this.snapshot;
@@ -2654,7 +2796,10 @@ export class SupabaseTicketingService implements TicketingService {
         name: campaign.name,
         channel: campaign.channel,
         // Older saved drafts may carry a free-text segment; anything unknown means everyone subscribed.
-        audienceDefinition: campaign.audienceDefinition || { kind: "all_subscribers", label: campaign.segment },
+        audienceDefinition: campaign.audienceDefinition || {
+          kind: "all_subscribers",
+          label: campaign.segment,
+        },
         subject: campaign.subject || "",
         message: campaign.message,
         status: "draft",
@@ -2663,7 +2808,11 @@ export class SupabaseTicketingService implements TicketingService {
     });
     if (response.error) throw await edgeError(response.error);
     const saved = z.object({ id: z.string().uuid() }).passthrough().parse(response.data);
-    if (campaign.status === "scheduled" || campaign.status === "queued" || campaign.status === "sent") {
+    if (
+      campaign.status === "scheduled" ||
+      campaign.status === "queued" ||
+      campaign.status === "sent"
+    ) {
       const schedule = await requireSupabase().rpc("ticketing_schedule_campaign", {
         p_campaign: saved.id,
         p_scheduled_at: campaign.scheduledFor
@@ -2671,7 +2820,8 @@ export class SupabaseTicketingService implements TicketingService {
           : new Date().toISOString(),
       });
       if (schedule.error) throw await edgeError(schedule.error);
-      if (!campaign.scheduledFor || new Date(campaign.scheduledFor).getTime() <= Date.now()) this.kickDelivery();
+      if (!campaign.scheduledFor || new Date(campaign.scheduledFor).getTime() <= Date.now())
+        this.kickDelivery();
     }
     this.snapshot = { ...this.snapshot, campaigns: await this.queryCampaigns() };
     return this.snapshot;
@@ -2748,7 +2898,11 @@ export class SupabaseTicketingService implements TicketingService {
   }
   async getIntegrations(): Promise<IntegrationsStatus> {
     this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Integrations");
-    return this.invoke("ticketing-integrations", { action: "status" }, integrationsSchema) as Promise<IntegrationsStatus>;
+    return this.invoke(
+      "ticketing-integrations",
+      { action: "status" },
+      integrationsSchema,
+    ) as Promise<IntegrationsStatus>;
   }
   async connectEmailIntegration(input: ConnectEmailInput): Promise<IntegrationsStatus> {
     this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Integrations");
@@ -2816,7 +2970,11 @@ export class SupabaseTicketingService implements TicketingService {
         ),
       );
       for (const row of rows) {
-        out[row.order_id] = { promoCode: row.promo_code, linkName: row.link_name, linkCode: row.link_code };
+        out[row.order_id] = {
+          promoCode: row.promo_code,
+          linkName: row.link_name,
+          linkCode: row.link_code,
+        };
       }
     }
     return out;
@@ -2830,7 +2988,11 @@ export class SupabaseTicketingService implements TicketingService {
         createdAt: z.string(),
         confirmedAt: z.string().nullable(),
         source: z
-          .object({ promoCode: z.string().nullable(), linkName: z.string().nullable(), linkCode: z.string().nullable() })
+          .object({
+            promoCode: z.string().nullable(),
+            linkName: z.string().nullable(),
+            linkCode: z.string().nullable(),
+          })
           .nullable(),
         deliveries: z.array(
           z.object({
@@ -2843,13 +3005,21 @@ export class SupabaseTicketingService implements TicketingService {
           }),
         ),
         refunds: z.array(
-          z.object({ amountMinor: z.coerce.number(), status: z.string(), reason: z.string(), createdAt: z.string() }),
+          z.object({
+            amountMinor: z.coerce.number(),
+            status: z.string(),
+            reason: z.string(),
+            createdAt: z.string(),
+          }),
         ),
       }),
     );
     return {
       ...data,
-      refunds: data.refunds.map(({ amountMinor, ...refund }) => ({ ...refund, amount: amountMinor / 100 })),
+      refunds: data.refunds.map(({ amountMinor, ...refund }) => ({
+        ...refund,
+        amount: amountMinor / 100,
+      })),
     };
   }
   async resendOrderTickets(orderIds: string[]): Promise<ResendResult> {
@@ -2865,14 +3035,25 @@ export class SupabaseTicketingService implements TicketingService {
     if (result.queued > 0) this.kickDelivery();
     return result;
   }
-  async sendTestMessage(input: { channel: "email" | "sms"; to: string; subject: string; message: string }) {
+  async sendTestMessage(input: {
+    channel: "email" | "sms";
+    to: string;
+    subject: string;
+    message: string;
+  }) {
     this.requireSchema(INTEGRATIONS_SCHEMA_VERSION, "Test messages");
-    await this.invoke("ticketing-integrations", { action: "send_test_message", ...input }, z.unknown());
+    await this.invoke(
+      "ticketing-integrations",
+      { action: "send_test_message", ...input },
+      z.unknown(),
+    );
   }
   /** Send now: ask the delivery function to run right away instead of at the next minute. */
   private kickDelivery() {
     if (this.schemaVersion < INTEGRATIONS_SCHEMA_VERSION) return;
-    void requireSupabase().functions.invoke("ticketing-outbox", { body: {}, headers: orgHeaders() }).catch(() => undefined);
+    void requireSupabase()
+      .functions.invoke("ticketing-outbox", { body: {}, headers: orgHeaders() })
+      .catch(() => undefined);
   }
   async listTeam(): Promise<TeamMember[]> {
     this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");
@@ -2885,21 +3066,37 @@ export class SupabaseTicketingService implements TicketingService {
   }
   async getPublicEventDetails(eventId: string): Promise<PublicEventDetails | null> {
     // Fans may load the page before (or without) the schema check; an older database simply has no details.
-    return this.rpc("ticketing_public_event_details", { p_event: eventId }, publicEventDetailsSchema).catch(() => null);
+    return this.rpc(
+      "ticketing_public_event_details",
+      { p_event: eventId },
+      publicEventDetailsSchema,
+    ).catch(() => null);
   }
   async getPublicContactEmail(): Promise<string | null> {
     this.requireSchema(EVENT_DETAILS_SCHEMA_VERSION, "Fan contact email");
-    return (await this.rpc("ticketing_public_contact", { p_org: getCurrentOrgId() }, publicContactSchema)).email;
+    return (
+      await this.rpc("ticketing_public_contact", { p_org: getCurrentOrgId() }, publicContactSchema)
+    ).email;
   }
   async setPublicContactEmail(email: string): Promise<string | null> {
     this.requireSchema(EVENT_DETAILS_SCHEMA_VERSION, "Fan contact email");
-    return (await this.rpc("ticketing_set_public_contact", { p_email: email, p_org: getCurrentOrgId() }, publicContactSchema)).email;
+    return (
+      await this.rpc(
+        "ticketing_set_public_contact",
+        { p_email: email, p_org: getCurrentOrgId() },
+        publicContactSchema,
+      )
+    ).email;
   }
   async listSavedCards(): Promise<SavedCardsStatus> {
     return this.invoke("ticketing-fan-payments", { action: "list" }, savedCardsSchema);
   }
   async addSavedCard(returnUrl: string): Promise<{ redirectUrl: string }> {
-    return this.invoke("ticketing-fan-payments", { action: "add", returnUrl }, z.object({ redirectUrl: z.string().url() }));
+    return this.invoke(
+      "ticketing-fan-payments",
+      { action: "add", returnUrl },
+      z.object({ redirectUrl: z.string().url() }),
+    );
   }
   async removeSavedCard(paymentMethodId: string): Promise<SavedCardsStatus> {
     await this.invoke("ticketing-fan-payments", { action: "remove", paymentMethodId }, z.unknown());
@@ -2907,7 +3104,11 @@ export class SupabaseTicketingService implements TicketingService {
   }
   async setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]> {
     this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");
-    await this.rpc("ticketing_set_staff_access", { p_user: userId, p_level: level, p_org: getCurrentOrgId() }, z.unknown());
+    await this.rpc(
+      "ticketing_set_staff_access",
+      { p_user: userId, p_level: level, p_org: getCurrentOrgId() },
+      z.unknown(),
+    );
     return this.listTeam();
   }
   async addCrew(_member: { name: string; role: string; phone: string }) {

@@ -82,18 +82,40 @@ const DEMO_ACCESS = {
 const DEMO_WIZARD_OPTIONS: EventWizardOptions = {
   readiness: {
     "4th Rope": [
-      { phase: "Advance", task: "Confirm venue, ring and barricade load-in", templateKey: "event-readiness-1" },
-      { phase: "Advance", task: "Lock the match card and talent travel", templateKey: "event-readiness-2" },
+      {
+        phase: "Advance",
+        task: "Confirm venue, ring and barricade load-in",
+        templateKey: "event-readiness-1",
+      },
+      {
+        phase: "Advance",
+        task: "Lock the match card and talent travel",
+        templateKey: "event-readiness-2",
+      },
       { phase: "Show day", task: "Run the production meeting", templateKey: "event-readiness-3" },
     ],
     Concert: [
-      { phase: "Advance", task: "Confirm the artist advance and rider", templateKey: "concert-readiness-1" },
+      {
+        phase: "Advance",
+        task: "Confirm the artist advance and rider",
+        templateKey: "concert-readiness-1",
+      },
       { phase: "Show day", task: "Sound check and doors call", templateKey: "concert-readiness-2" },
     ],
     "Pop-up": [
-      { phase: "Advance", task: "Confirm stock, fixtures and staffing", templateKey: "popup-readiness-1" },
+      {
+        phase: "Advance",
+        task: "Confirm stock, fixtures and staffing",
+        templateKey: "popup-readiness-1",
+      },
     ],
-    General: [{ phase: "Advance", task: "Confirm the venue and run of show", templateKey: "general-readiness-1" }],
+    General: [
+      {
+        phase: "Advance",
+        task: "Confirm the venue and run of show",
+        templateKey: "general-readiness-1",
+      },
+    ],
   },
   team: [
     { userId: "demo-manager", name: "Jordan Reyes", title: "Producer", role: "manager_producer" },
@@ -102,16 +124,46 @@ const DEMO_WIZARD_OPTIONS: EventWizardOptions = {
     { userId: "demo-staff-3", name: "Sam Ortiz", title: "", role: "crew" },
   ],
   contacts: [
-    { id: "demo-contact-1", name: "Prime", category: "fr_executive", role: "Director of Operations / Executive Producer",
+    {
+      id: "demo-contact-1",
+      name: "Prime",
+      category: "fr_executive",
+      role: "Director of Operations / Executive Producer",
       roles: [{ category: "fr_executive", role: "Director of Operations / Executive Producer" }],
-      linkedUserId: "demo-manager", linkedRole: "manager_producer", sortOrder: 1 },
-    { id: "demo-contact-2", name: "Kai Monroe", category: "fr_broadcast", role: "Head of Production and Broadcast",
+      linkedUserId: "demo-manager",
+      linkedRole: "manager_producer",
+      sortOrder: 1,
+    },
+    {
+      id: "demo-contact-2",
+      name: "Kai Monroe",
+      category: "fr_broadcast",
+      role: "Head of Production and Broadcast",
       roles: [{ category: "fr_broadcast", role: "Head of Production and Broadcast" }],
-      linkedUserId: null, linkedRole: null, sortOrder: 2 },
-    { id: "demo-contact-3", name: "Lena Park", category: "fr_operations", role: "Director of Security",
-      roles: [{ category: "fr_operations", role: "Director of Security" }], linkedUserId: null, linkedRole: null, sortOrder: 3 },
-    { id: "demo-contact-4", name: "The Hurricane", category: "wrestling_talent", role: "Wrestler",
-      roles: [{ category: "wrestling_talent", role: "Wrestler" }], linkedUserId: null, linkedRole: null, sortOrder: 4 },
+      linkedUserId: null,
+      linkedRole: null,
+      sortOrder: 2,
+    },
+    {
+      id: "demo-contact-3",
+      name: "Lena Park",
+      category: "fr_operations",
+      role: "Director of Security",
+      roles: [{ category: "fr_operations", role: "Director of Security" }],
+      linkedUserId: null,
+      linkedRole: null,
+      sortOrder: 3,
+    },
+    {
+      id: "demo-contact-4",
+      name: "The Hurricane",
+      category: "wrestling_talent",
+      role: "Wrestler",
+      roles: [{ category: "wrestling_talent", role: "Wrestler" }],
+      linkedUserId: null,
+      linkedRole: null,
+      sortOrder: 4,
+    },
   ],
   venues: [
     { id: "demo-venue-1", name: "The Masquerade", city: "Atlanta, GA" },
@@ -120,8 +172,20 @@ const DEMO_WIZARD_OPTIONS: EventWizardOptions = {
 };
 
 const defaultTeam = (): TeamMember[] => [
-  { userId: "demo-owner", name: "You (demo owner)", orgRole: "owner_admin", isSelf: true, level: "manager" },
-  { userId: "demo-manager", name: "Jordan Reyes", orgRole: "manager_producer", isSelf: false, level: "manager" },
+  {
+    userId: "demo-owner",
+    name: "You (demo owner)",
+    orgRole: "owner_admin",
+    isSelf: true,
+    level: "manager",
+  },
+  {
+    userId: "demo-manager",
+    name: "Jordan Reyes",
+    orgRole: "manager_producer",
+    isSelf: false,
+    level: "manager",
+  },
   { userId: "demo-staff-1", name: "Maya Brooks", orgRole: "crew", isSelf: false, level: "full" },
   { userId: "demo-staff-2", name: "Dre Coleman", orgRole: "crew", isSelf: false, level: "door" },
   { userId: "demo-staff-3", name: "Sam Ortiz", orgRole: "crew", isSelf: false, level: "none" },
@@ -294,7 +358,6 @@ export class MockTicketingService implements TicketingService {
     });
   }
 
-
   createEvent(event: Event) {
     return this.mutate((draft) => {
       const created = { ...event, id: event.id || uid("evt") };
@@ -326,7 +389,10 @@ export class MockTicketingService implements TicketingService {
       const eventId = uid("evt");
       const snapshot = await this.createEvent({ ...input.event, id: eventId, ticketingVersion: 0 });
       // New ticket types get real ids, like any later save.
-      return { eventId, snapshot: await this.updateEvent(snapshot.events.find((e) => e.id === eventId)!) };
+      return {
+        eventId,
+        snapshot: await this.updateEvent(snapshot.events.find((e) => e.id === eventId)!),
+      };
     }
     return { eventId: input.event.id, snapshot: await this.updateEvent(input.event) };
   }
@@ -410,7 +476,10 @@ export class MockTicketingService implements TicketingService {
         tier.price === 0 || event.isRSVPOnly
           ? 0
           : serviceFeeFor(
-              { ...finance.platform, bps: finance.feeOverrides["demo-org"] ?? finance.platform.bps },
+              {
+                ...finance.platform,
+                bps: finance.feeOverrides["demo-org"] ?? finance.platform.bps,
+              },
               subtotal - discount,
               input.quantity,
             );
@@ -760,7 +829,9 @@ export class MockTicketingService implements TicketingService {
       );
       const member = (draft.mockTeam ||= defaultTeam()).find((m) => m.userId === input.userId);
       if (input.active && member && ["manager", "full", "door"].includes(member.level)) {
-        throw new Error('They already scan every event. Choose "Door · chosen events" for them first.');
+        throw new Error(
+          'They already scan every event. Choose "Door · chosen events" for them first.',
+        );
       }
       if (input.active)
         draft.scannerAssignments.push({
@@ -1037,7 +1108,11 @@ export class MockTicketingService implements TicketingService {
     const email = channel === "sms" ? 0 : fans.filter((c) => c.emailOptIn).length;
     const sms = channel === "email" ? 0 : fans.filter((c) => c.smsOptIn).length;
     const unique = fans.filter((c) =>
-      channel === "sms" ? c.smsOptIn : channel === "email" ? c.emailOptIn : c.smsOptIn || c.emailOptIn,
+      channel === "sms"
+        ? c.smsOptIn
+        : channel === "email"
+          ? c.emailOptIn
+          : c.smsOptIn || c.emailOptIn,
     ).length;
     return { email, sms, unique, matched: fans.length };
   }
@@ -1058,7 +1133,8 @@ export class MockTicketingService implements TicketingService {
       const remainingFee = money(Math.max(order.serviceFee - (order.feeRefunded || 0), 0));
       const tickets = (input.ticketIds || []).map((id) => {
         const ticket = draft.tickets.find((t) => t.id === id && t.orderId === order.id);
-        if (!ticket || ticket.status !== "valid") throw new Error("Choose valid tickets from this order.");
+        if (!ticket || ticket.status !== "valid")
+          throw new Error("Choose valid tickets from this order.");
         return ticket;
       });
       const perTicket = (t: TicketRecord) => {
@@ -1163,7 +1239,11 @@ export class MockTicketingService implements TicketingService {
         currency: "USD",
       },
       payouts: structuredClone(finance.payouts),
-      fee: { bps: finance.platform.bps, fixed: finance.platform.fixed, ...(finance.platform.cap != null ? { cap: finance.platform.cap } : {}) },
+      fee: {
+        bps: finance.platform.bps,
+        fixed: finance.platform.fixed,
+        ...(finance.platform.cap != null ? { cap: finance.platform.cap } : {}),
+      },
     };
   }
 
@@ -1178,28 +1258,57 @@ export class MockTicketingService implements TicketingService {
     const to = range.to ? new Date(range.to).getTime() : Infinity;
     const scoped = snap.orders.filter((o) => {
       const at = new Date(o.createdAt).getTime();
-      return isPaidOrder(o) && at >= from && at < to && (!range.eventId || o.eventId === range.eventId);
+      return (
+        isPaidOrder(o) && at >= from && at < to && (!range.eventId || o.eventId === range.eventId)
+      );
     });
     const daily = new Map<string, { gross: number; refunds: number }>();
-    const events = new Map<string, { name: string; gross: number; refunds: number; orders: number }>();
-    let gross = 0, fees = 0, refunds = 0, card = 0, cash = 0;
+    const events = new Map<
+      string,
+      { name: string; gross: number; refunds: number; orders: number }
+    >();
+    let gross = 0,
+      fees = 0,
+      refunds = 0,
+      card = 0,
+      cash = 0;
     scoped.forEach((o) => {
       const g = o.subtotal - o.discount;
       const r = o.refundedAmount || 0;
-      gross += g; fees += o.serviceFee; refunds += r;
-      if (o.channel === "online") card += g; else cash += g;
+      gross += g;
+      fees += o.serviceFee;
+      refunds += r;
+      if (o.channel === "online") card += g;
+      else cash += g;
       const day = o.createdAt.slice(0, 10);
       const d = daily.get(day) || { gross: 0, refunds: 0 };
-      d.gross += g; d.refunds += r; daily.set(day, d);
+      d.gross += g;
+      d.refunds += r;
+      daily.set(day, d);
       const e = events.get(o.eventId) || { name: o.eventName, gross: 0, refunds: 0, orders: 0 };
-      e.gross += g; e.refunds += r; e.orders += 1; events.set(o.eventId, e);
+      e.gross += g;
+      e.refunds += r;
+      e.orders += 1;
+      events.set(o.eventId, e);
     });
     return {
-      gross: money(gross), fees: money(fees), refunds: money(refunds), net: money(gross - refunds),
-      card: money(card), cash: money(cash), orders: scoped.length,
+      gross: money(gross),
+      fees: money(fees),
+      refunds: money(refunds),
+      net: money(gross - refunds),
+      card: money(card),
+      cash: money(cash),
+      orders: scoped.length,
       disputed: scoped.filter((o) => o.paymentStatus === "disputed").length,
-      daily: [...daily.entries()].sort().map(([date, v]) => ({ date, gross: money(v.gross), refunds: money(v.refunds) })),
-      events: [...events.entries()].map(([eventId, v]) => ({ eventId, ...v, gross: money(v.gross), refunds: money(v.refunds) })),
+      daily: [...daily.entries()]
+        .sort()
+        .map(([date, v]) => ({ date, gross: money(v.gross), refunds: money(v.refunds) })),
+      events: [...events.entries()].map(([eventId, v]) => ({
+        eventId,
+        ...v,
+        gross: money(v.gross),
+        refunds: money(v.refunds),
+      })),
     };
   }
 
@@ -1223,10 +1332,14 @@ export class MockTicketingService implements TicketingService {
         currency: "USD",
         method: input.method,
         status: input.method === "instant" ? "paid" : "in_transit",
-        arrivalDate: new Date(Date.now() + (input.method === "instant" ? 0 : 2 * DAY_MS)).toISOString().slice(0, 10),
+        arrivalDate: new Date(Date.now() + (input.method === "instant" ? 0 : 2 * DAY_MS))
+          .toISOString()
+          .slice(0, 10),
         createdAt: nowIso(),
       });
-      draft.auditEvents.unshift(audit("payout.requested", `$${input.amount}`, { method: input.method, demo: true }));
+      draft.auditEvents.unshift(
+        audit("payout.requested", `$${input.amount}`, { method: input.method, demo: true }),
+      );
     });
     return this.financeFor(snapshot);
   }
@@ -1245,14 +1358,18 @@ export class MockTicketingService implements TicketingService {
     const byEvent = new Map<string, { name: string; fees: number; orders: number }>();
     scoped.forEach((o) => {
       const e = byEvent.get(o.eventId) || { name: o.eventName, fees: 0, orders: 0 };
-      e.fees += o.serviceFee; e.orders += 1; byEvent.set(o.eventId, e);
+      e.fees += o.serviceFee;
+      e.orders += 1;
+      byEvent.set(o.eventId, e);
     });
     const now = Date.now();
-    let available = 0, pending = 0;
+    let available = 0,
+      pending = 0;
     online.forEach((o) => {
       // The platform keeps every fee; organizations cover fee refunds.
       const net = o.serviceFee;
-      if (now - new Date(o.createdAt).getTime() >= SETTLE_MS) available += net; else pending += net;
+      if (now - new Date(o.createdAt).getTime() >= SETTLE_MS) available += net;
+      else pending += net;
     });
     const withdrawn = finance.platformPayouts
       .filter((p) => p.status !== "failed" && p.status !== "canceled")
@@ -1270,15 +1387,29 @@ export class MockTicketingService implements TicketingService {
         fees: money(fees),
         feesRefunded: money(refunded),
         netFees: money(fees),
-        byOrganization: [{ organizationId: "demo-org", name: "Covert Operations (demo)", fees: money(fees), orders: scoped.length }],
-        byEvent: [...byEvent.entries()].map(([eventId, v]) => ({ eventId, name: v.name, fees: money(v.fees), orders: v.orders })),
+        byOrganization: [
+          {
+            organizationId: "demo-org",
+            name: "Covert Operations (demo)",
+            fees: money(fees),
+            orders: scoped.length,
+          },
+        ],
+        byEvent: [...byEvent.entries()].map(([eventId, v]) => ({
+          eventId,
+          name: v.name,
+          fees: money(v.fees),
+          orders: v.orders,
+        })),
       },
       organizations: [
         {
           organizationId: "demo-org",
           name: "Covert Operations (demo)",
           status: "ready",
-          ...(finance.feeOverrides["demo-org"] != null ? { feeOverrideBps: finance.feeOverrides["demo-org"] } : {}),
+          ...(finance.feeOverrides["demo-org"] != null
+            ? { feeOverrideBps: finance.feeOverrides["demo-org"] }
+            : {}),
         },
       ],
       webhookFailures: 0,
@@ -1296,7 +1427,8 @@ export class MockTicketingService implements TicketingService {
       const current = draft.mockFinance.platform;
       if (settings.version !== current.version)
         throw new Error("Fee settings changed elsewhere; refresh and try again.");
-      if (settings.bps < 0 || settings.bps > 3000) throw new Error("The percentage must be between 0% and 30%.");
+      if (settings.bps < 0 || settings.bps > 3000)
+        throw new Error("The percentage must be between 0% and 30%.");
       draft.mockFinance.platform = { ...settings, version: current.version + 1 };
     });
     return this.platformFor(snapshot);
@@ -1322,7 +1454,9 @@ export class MockTicketingService implements TicketingService {
         currency: "USD",
         method: input.method,
         status: input.method === "instant" ? "paid" : "in_transit",
-        arrivalDate: new Date(Date.now() + (input.method === "instant" ? 0 : 2 * DAY_MS)).toISOString().slice(0, 10),
+        arrivalDate: new Date(Date.now() + (input.method === "instant" ? 0 : 2 * DAY_MS))
+          .toISOString()
+          .slice(0, 10),
         createdAt: nowIso(),
       });
     });
@@ -1353,7 +1487,13 @@ export class MockTicketingService implements TicketingService {
   private integrationsStatus(): IntegrationsStatus {
     return {
       integrations: structuredClone(this.demoIntegrations),
-      delivery: { scheduled: true, lastRunAt: nowIso(), lastFailed: 0, lastError: null, pendingJobs: 0 },
+      delivery: {
+        scheduled: true,
+        lastRunAt: nowIso(),
+        lastFailed: 0,
+        lastError: null,
+        pendingJobs: 0,
+      },
       platform: { email: null, sms: null, stripe: { ready: false, mode: "off" } },
       stripeAccount: null,
       checklist: null,
@@ -1366,28 +1506,48 @@ export class MockTicketingService implements TicketingService {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.fromEmail.trim())) {
       throw new Error("Enter the address emails come from, like tickets@yourdomain.com.");
     }
-    if (input.apiKey.trim().length < 8) throw new Error("Paste the API key from your email provider.");
+    if (input.apiKey.trim().length < 8)
+      throw new Error("Paste the API key from your email provider.");
     this.demoIntegrations = [
       ...this.demoIntegrations.filter((i) => i.channel !== "email"),
-      { channel: "email", provider: input.provider, config: { fromEmail: input.fromEmail.trim(), fromName: input.fromName.trim() },
-        status: "connected", verifiedAt: nowIso(), lastTestAt: null, lastError: null, connectedBy: "You" },
+      {
+        channel: "email",
+        provider: input.provider,
+        config: { fromEmail: input.fromEmail.trim(), fromName: input.fromName.trim() },
+        status: "connected",
+        verifiedAt: nowIso(),
+        lastTestAt: null,
+        lastError: null,
+        connectedBy: "You",
+      },
     ];
     return this.integrationsStatus();
   }
   async connectSmsIntegration(input: ConnectSmsInput) {
     if (!/^AC[0-9a-fA-F]{32}$/.test(input.accountSid.trim())) {
-      throw new Error("The Account SID starts with AC and has 34 characters (Twilio Console › Account info).");
+      throw new Error(
+        "The Account SID starts with AC and has 34 characters (Twilio Console › Account info).",
+      );
     }
     this.demoIntegrations = [
       ...this.demoIntegrations.filter((i) => i.channel !== "sms"),
-      { channel: "sms", provider: "twilio", config: { accountSid: `AC…${input.accountSid.trim().slice(-4)}`, from: input.from.trim() },
-        status: "connected", verifiedAt: nowIso(), lastTestAt: null, lastError: null, connectedBy: "You" },
+      {
+        channel: "sms",
+        provider: "twilio",
+        config: { accountSid: `AC…${input.accountSid.trim().slice(-4)}`, from: input.from.trim() },
+        status: "connected",
+        verifiedAt: nowIso(),
+        lastTestAt: null,
+        lastError: null,
+        connectedBy: "You",
+      },
     ];
     return this.integrationsStatus();
   }
   async testIntegration(channel: "email" | "sms") {
     const found = this.demoIntegrations.find((i) => i.channel === channel);
-    if (!found) throw new Error(`Connect ${channel === "email" ? "an email account" : "Twilio"} first.`);
+    if (!found)
+      throw new Error(`Connect ${channel === "email" ? "an email account" : "Twilio"} first.`);
     found.lastTestAt = nowIso();
     return this.integrationsStatus();
   }
@@ -1398,7 +1558,7 @@ export class MockTicketingService implements TicketingService {
     const name = link.name.trim();
     if (!name || name.length > 80) throw new Error("Give the link a name (up to 80 characters)");
     const snapshot = await this.mutate((draft) => {
-      const links = (draft.mockLinks ||= {})[eventId] ||= [];
+      const links = ((draft.mockLinks ||= {})[eventId] ||= []);
       if (link.id) {
         const found = links.find((candidate) => candidate.id === link.id);
         if (!found) throw new Error("That link is not on this event");
@@ -1409,14 +1569,28 @@ export class MockTicketingService implements TicketingService {
         if (link.archived === true) found.archivedAt = found.archivedAt || nowIso();
         if (link.archived === false) found.archivedAt = null;
       } else {
-        let base = (link.code || name).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 34);
+        let base = (link.code || name)
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+          .slice(0, 34);
         if (base.length < 3) base = `link-${Math.random().toString(36).slice(2, 8)}`;
         let code = base;
-        for (let n = 2; links.some((candidate) => candidate.code === code); n += 1) code = `${base}-${n}`;
+        for (let n = 2; links.some((candidate) => candidate.code === code); n += 1)
+          code = `${base}-${n}`;
         links.unshift({
-          id: uid("link"), code, name, utmSource: link.utmSource || "", utmMedium: link.utmMedium || "",
-          utmCampaign: link.utmCampaign || "", createdAt: nowIso(), archivedAt: null,
-          visits: 0, orders: 0, tickets: 0, sales: 0,
+          id: uid("link"),
+          code,
+          name,
+          utmSource: link.utmSource || "",
+          utmMedium: link.utmMedium || "",
+          utmCampaign: link.utmCampaign || "",
+          createdAt: nowIso(),
+          archivedAt: null,
+          visits: 0,
+          orders: 0,
+          tickets: 0,
+          sales: 0,
         });
       }
     });
@@ -1424,7 +1598,9 @@ export class MockTicketingService implements TicketingService {
   }
   async getOrderSources(orderIds: string[]): Promise<Record<string, OrderSource>> {
     const sources = (await this.current()).mockOrderSources || {};
-    return Object.fromEntries(orderIds.filter((id) => sources[id]).map((id) => [id, structuredClone(sources[id])]));
+    return Object.fromEntries(
+      orderIds.filter((id) => sources[id]).map((id) => [id, structuredClone(sources[id])]),
+    );
   }
   async getOrderDetails(orderId: string): Promise<OrderDetails> {
     const current = await this.current();
@@ -1434,8 +1610,26 @@ export class MockTicketingService implements TicketingService {
       createdAt: order.createdAt,
       confirmedAt: order.createdAt,
       source: structuredClone(current.mockOrderSources?.[orderId] || null),
-      deliveries: [{ status: "succeeded", attempts: 1, lastError: null, createdAt: order.createdAt, updatedAt: order.createdAt, resend: false }],
-      refunds: order.refundedAmount ? [{ amount: order.refundedAmount, status: "succeeded", reason: "Refund", createdAt: order.createdAt }] : [],
+      deliveries: [
+        {
+          status: "succeeded",
+          attempts: 1,
+          lastError: null,
+          createdAt: order.createdAt,
+          updatedAt: order.createdAt,
+          resend: false,
+        },
+      ],
+      refunds: order.refundedAmount
+        ? [
+            {
+              amount: order.refundedAmount,
+              status: "succeeded",
+              reason: "Refund",
+              createdAt: order.createdAt,
+            },
+          ]
+        : [],
     };
   }
   async resendOrderTickets(orderIds: string[]): Promise<ResendResult> {
@@ -1445,13 +1639,20 @@ export class MockTicketingService implements TicketingService {
     for (const id of orderIds) {
       const order = orders.find((o) => o.id === id);
       if (!order) skipped.push({ orderId: id, reason: "Not found" });
-      else if (order.status === "refunded" || order.status === "cancelled") skipped.push({ orderId: id, reason: "Not a paid or confirmed order" });
-      else if (!order.customerEmail.includes("@")) skipped.push({ orderId: id, reason: "No email address" });
+      else if (order.status === "refunded" || order.status === "cancelled")
+        skipped.push({ orderId: id, reason: "Not a paid or confirmed order" });
+      else if (!order.customerEmail.includes("@"))
+        skipped.push({ orderId: id, reason: "No email address" });
       else queued += 1;
     }
     return { queued, skipped };
   }
-  async sendTestMessage(input: { channel: "email" | "sms"; to: string; subject: string; message: string }) {
+  async sendTestMessage(input: {
+    channel: "email" | "sms";
+    to: string;
+    subject: string;
+    message: string;
+  }) {
     const to = input.to.trim();
     if (input.channel === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
       throw new Error("This is an email: enter an email address to send the test to.");
@@ -1472,22 +1673,40 @@ export class MockTicketingService implements TicketingService {
     const current = await this.current();
     const event = current.events.find((e) => e.id === eventId || e.publicSlug === eventId);
     if (!event) return null;
-    return structuredClone(current.mockPublicDetails?.[event.id] || {
-      venue: event.venue || "",
-      address: "",
-      city: event.city || "",
-      region: "",
-      country: "",
-      latitude: null,
-      longitude: null,
-      organizerName: "Covert Demo",
-      contactEmail: this.demoContactEmail,
-    });
+    return structuredClone(
+      current.mockPublicDetails?.[event.id] || {
+        venue: event.venue || "",
+        address: "",
+        city: event.city || "",
+        region: "",
+        country: "",
+        latitude: null,
+        longitude: null,
+        organizerName: "Covert Demo",
+        contactEmail: this.demoContactEmail,
+      },
+    );
   }
 
   private demoCards: SavedCardsStatus["methods"] = [
-    { id: "pm_demo_visa", brand: "visa", last4: "4242", expMonth: 8, expYear: 2028, wallet: null, expired: false },
-    { id: "pm_demo_apple", brand: "mastercard", last4: "4444", expMonth: 2, expYear: 2029, wallet: "apple_pay", expired: false },
+    {
+      id: "pm_demo_visa",
+      brand: "visa",
+      last4: "4242",
+      expMonth: 8,
+      expYear: 2028,
+      wallet: null,
+      expired: false,
+    },
+    {
+      id: "pm_demo_apple",
+      brand: "mastercard",
+      last4: "4444",
+      expMonth: 2,
+      expYear: 2029,
+      wallet: "apple_pay",
+      expired: false,
+    },
   ];
 
   async listSavedCards(): Promise<SavedCardsStatus> {
@@ -1509,24 +1728,36 @@ export class MockTicketingService implements TicketingService {
 
   async setPublicContactEmail(email: string) {
     const clean = email.trim().toLowerCase();
-    if (clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean)) throw new Error("Enter a valid email address");
+    if (clean && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(clean))
+      throw new Error("Enter a valid email address");
     this.demoContactEmail = clean || null;
     return this.demoContactEmail;
   }
 
   async addTeamMember(input: NewTeamMemberInput) {
     if (!input.displayName.trim()) throw new Error("Enter their name.");
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim())) throw new Error("Enter a valid email address.");
-    if (input.password.length < 8) throw new Error("The temporary password needs 8 to 72 characters.");
-    if (input.level === "events" && !input.eventIds.length) throw new Error("Pick at least one event for door access.");
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.email.trim()))
+      throw new Error("Enter a valid email address.");
+    if (input.password.length < 8)
+      throw new Error("The temporary password needs 8 to 72 characters.");
+    if (input.level === "events" && !input.eventIds.length)
+      throw new Error("Pick at least one event for door access.");
     const snapshot = await this.mutate((draft) => {
       const team = (draft.mockTeam ||= defaultTeam());
-      if (team.some((m) => m.name.toLowerCase() === input.displayName.trim().toLowerCase() && m.pending)) {
+      if (
+        team.some(
+          (m) => m.name.toLowerCase() === input.displayName.trim().toLowerCase() && m.pending,
+        )
+      ) {
         throw new Error("This person already has an open invitation.");
       }
       const userId = uid("demo-member");
       team.push({
-        userId, name: input.displayName.trim(), orgRole: "crew", isSelf: false, pending: true,
+        userId,
+        name: input.displayName.trim(),
+        orgRole: "crew",
+        isSelf: false,
+        pending: true,
         level: input.level === "events" ? "event_door" : input.level,
         doorEventIds: input.level === "events" ? input.eventIds : [],
       });
@@ -1547,7 +1778,12 @@ export class MockTicketingService implements TicketingService {
       state.events.unshift({
         id,
         name: draft.name.trim() || "Untitled project",
-        category: draft.type === "Pop-up" ? "Pop-Up" : draft.type === "4th Rope" ? "4th Rope Wrestling" : "Afterparty",
+        category:
+          draft.type === "Pop-up"
+            ? "Pop-Up"
+            : draft.type === "4th Rope"
+              ? "4th Rope Wrestling"
+              : "Afterparty",
         date: draft.date,
         time: draft.brief.doors || draft.brief.showStart || "",
         venue: draft.venue,

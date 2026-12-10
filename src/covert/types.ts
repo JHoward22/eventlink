@@ -114,7 +114,6 @@ export interface PromoCode {
   active?: boolean;
 }
 
-
 export interface Event {
   id: string;
   name: string;
@@ -598,7 +597,12 @@ export interface IntegrationsStatus {
   checklist: { key: string; label: string; done: boolean; detail: string }[] | null;
 }
 
-export type ConnectEmailInput = { provider: "resend" | "sendgrid"; apiKey: string; fromEmail: string; fromName: string };
+export type ConnectEmailInput = {
+  provider: "resend" | "sendgrid";
+  apiKey: string;
+  fromEmail: string;
+  fromName: string;
+};
 export type ConnectSmsInput = { accountSid: string; authToken: string; from: string };
 
 /** A tracking link for an event's ticket page (?ref=code), with what it brought in. */
@@ -640,7 +644,14 @@ export interface OrderDetails {
   createdAt: string;
   confirmedAt: string | null;
   source: OrderSource | null;
-  deliveries: { status: string; attempts: number; lastError: string | null; createdAt: string; updatedAt: string; resend: boolean }[];
+  deliveries: {
+    status: string;
+    attempts: number;
+    lastError: string | null;
+    createdAt: string;
+    updatedAt: string;
+    resend: boolean;
+  }[];
   refunds: { amount: number; status: string; reason: string; createdAt: string }[];
 }
 
@@ -656,7 +667,6 @@ export interface CrewMember {
   phone: string;
 }
 
-
 export interface SecurityConfig {
   requirePin: boolean;
   promoterPin: string;
@@ -671,4 +681,3 @@ export interface Notification {
   isRead: boolean;
   type: "alert" | "info" | "success";
 }
-

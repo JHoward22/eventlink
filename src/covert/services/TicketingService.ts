@@ -224,7 +224,10 @@ export interface TicketingService {
   /** Returns the Stripe page to open (onboarding or the Express dashboard). */
   startPayoutOnboarding(): Promise<string>;
   openPayoutDashboard(): Promise<string>;
-  requestPayout(input: { amount: number; method: "standard" | "instant" }): Promise<FinanceOverview>;
+  requestPayout(input: {
+    amount: number;
+    method: "standard" | "instant";
+  }): Promise<FinanceOverview>;
   getPlatformOverview(range: FinanceRange): Promise<PlatformOverview>;
   updatePlatformFees(settings: PlatformFeeSettings): Promise<PlatformOverview>;
   setOrganizationFeeOverride(organizationId: string, bps: number | null): Promise<PlatformOverview>;
@@ -265,13 +268,22 @@ export interface TicketingService {
   /** Sends the tickets email again for these orders. */
   resendOrderTickets(orderIds: string[]): Promise<ResendResult>;
   /** Campaigns: send the message as written to yourself (marked [Test]). */
-  sendTestMessage(input: { channel: "email" | "sms"; to: string; subject: string; message: string }): Promise<void>;
+  sendTestMessage(input: {
+    channel: "email" | "sms";
+    to: string;
+    subject: string;
+    message: string;
+  }): Promise<void>;
   /** The new-event wizard's choices: readiness checklists, team, Crew contacts, venues. */
   getEventWizardOptions(): Promise<EventWizardOptions>;
   /** Creates the canonical Covert OS event (same document and channel as Covert OS's wizard). */
-  createCanonicalEvent(draft: NewEventDraft): Promise<{ eventId: string; snapshot: TicketingSnapshot }>;
+  createCanonicalEvent(
+    draft: NewEventDraft,
+  ): Promise<{ eventId: string; snapshot: TicketingSnapshot }>;
   /** The event screen's Save: creates or updates the event and saves its ticket setup. */
-  saveEventScreen(input: EventScreenSave): Promise<{ eventId: string; snapshot: TicketingSnapshot }>;
+  saveEventScreen(
+    input: EventScreenSave,
+  ): Promise<{ eventId: string; snapshot: TicketingSnapshot }>;
   /** Stores a flyer image and returns the address the event's artwork points at. */
   uploadEventFlyer(image: Blob, eventId: string | null): Promise<string>;
   addCrew(member: { name: string; role: string; phone: string }): Promise<TicketingSnapshot>;

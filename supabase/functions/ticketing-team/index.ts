@@ -39,13 +39,19 @@ Deno.serve(async (request) => {
     if (!parsed.success) {
       const issue = parsed.error.issues[0];
       const field = String(issue?.path?.[0] || "");
-      return json({
-        error:
-          field === "email" ? "Enter a valid email address."
-          : field === "password" ? "The temporary password needs 8 to 72 characters."
-          : field === "displayName" ? "Enter their name."
-          : "Check the details and try again.",
-      }, 422);
+      return json(
+        {
+          error:
+            field === "email"
+              ? "Enter a valid email address."
+              : field === "password"
+                ? "The temporary password needs 8 to 72 characters."
+                : field === "displayName"
+                  ? "Enter their name."
+                  : "Check the details and try again.",
+        },
+        422,
+      );
     }
     const input = parsed.data;
     if (input.level === "events" && input.eventIds.length === 0) {
@@ -58,23 +64,37 @@ Deno.serve(async (request) => {
     const org = (access.data as { organizationId?: string } | null)?.organizationId;
     if (access.error || !org) throw new Error("Access denied");
     const role = await mine.rpc("current_org_role", { target_organization_id: org });
-    if (role.data !== "owner_admin") return json({ error: "Only an Owner/Admin can add team members." }, 403);
+    if (role.data !== "owner_admin")
+      return json({ error: "Only an Owner/Admin can add team members." }, 403);
 
     const admin = serviceClient();
     const email = input.email.toLowerCase();
     const nowIso = new Date().toISOString();
 
-    const open = await admin.from("invitations").select("id", { count: "exact", head: true })
-      .eq("organization_id", org).ilike("email", email).is("accepted_at", null).is("revoked_at", null).gt("expires_at", nowIso);
+    const open = await admin
+      .from("invitations")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", org)
+      .ilike("email", email)
+      .is("accepted_at", null)
+      .is("revoked_at", null)
+      .gt("expires_at", nowIso);
     if (open.error) throw new Error("Could not check existing invitations");
     if ((open.count ?? 0) > 0) {
-      throw new Refusal("This person already has an open invitation. They just need to sign in with their temporary password.");
+      throw new Refusal(
+        "This person already has an open invitation. They just need to sign in with their temporary password.",
+      );
     }
-    const recent = await admin.from("invitations").select("id", { count: "exact", head: true })
-      .eq("organization_id", org).gte("created_at", new Date(Date.now() - DAY_MS).toISOString());
+    const recent = await admin
+      .from("invitations")
+      .select("id", { count: "exact", head: true })
+      .eq("organization_id", org)
+      .gte("created_at", new Date(Date.now() - DAY_MS).toISOString());
     if (recent.error) throw new Error("Could not check the invitation limit");
     if ((recent.count ?? 0) >= INVITE_DAILY_LIMIT) {
-      throw new Refusal(`Limit reached (${INVITE_DAILY_LIMIT} new accounts per day). Try again tomorrow.`);
+      throw new Refusal(
+        `Limit reached (${INVITE_DAILY_LIMIT} new accounts per day). Try again tomorrow.`,
+      );
     }
 
     // Someone who already has an EventLink login joins with it; everyone else gets a new login.
@@ -83,8 +103,12 @@ Deno.serve(async (request) => {
     let newUser = (known.data as string | null) || "";
     const existingAccount = Boolean(newUser);
     if (existingAccount) {
-      const current = await admin.from("organization_memberships").select("status,active")
-        .eq("organization_id", org).eq("user_id", newUser).maybeSingle();
+      const current = await admin
+        .from("organization_memberships")
+        .select("status,active")
+        .eq("organization_id", org)
+        .eq("user_id", newUser)
+        .maybeSingle();
       if (current.error) throw new Error("Could not check your team");
       if (current.data?.active) throw new Refusal("This person is already on your team.");
     } else {
@@ -94,7 +118,8 @@ Deno.serve(async (request) => {
         email_confirm: true,
         user_metadata: { display_name: input.displayName, temporary_password: true },
       });
-      if (created.error || !created.data.user) throw new Error(created.error?.message ?? "Could not add the account");
+      if (created.error || !created.data.user)
+        throw new Error(created.error?.message ?? "Could not add the account");
       newUser = created.data.user.id;
     }
 
@@ -127,8 +152,17 @@ Deno.serve(async (request) => {
       });
       if (prepared.error) throw new Refusal(prepared.error.message);
     } catch (error) {
-      await admin.from("invitations").delete().eq("organization_id", org).ilike("email", email).is("accepted_at", null);
-      await admin.from("organization_memberships").delete().eq("organization_id", org).eq("user_id", newUser);
+      await admin
+        .from("invitations")
+        .delete()
+        .eq("organization_id", org)
+        .ilike("email", email)
+        .is("accepted_at", null);
+      await admin
+        .from("organization_memberships")
+        .delete()
+        .eq("organization_id", org)
+        .eq("user_id", newUser);
       if (!existingAccount) await admin.auth.admin.deleteUser(newUser);
       throw error;
     }

@@ -332,7 +332,9 @@ export default function App() {
 
   // Ticket setup opened for an event this screen hasn't loaded yet (just made in Covert OS): load it.
   const [setupLookup, setSetupLookup] = useState<"idle" | "loading" | "missing">("idle");
-  const setupEventLoaded = Boolean(setupEventId && events.some((event) => event.id === setupEventId));
+  const setupEventLoaded = Boolean(
+    setupEventId && events.some((event) => event.id === setupEventId),
+  );
   useEffect(() => {
     if (!setupEventId || setupEventLoaded || !isHydrated || role !== "promoter") {
       setSetupLookup("idle");
@@ -378,7 +380,8 @@ export default function App() {
   // back. Signed in on the store: owners, managers and full-access staff go to operations, door crew
   // to the scanner, and fans stay on the fan side (they never see a staff screen).
   const [routeAfterSignIn, setRouteAfterSignIn] = useState(false);
-  const staffAccess = access.level === "owner" || access.level === "manager" || access.level === "full";
+  const staffAccess =
+    access.level === "owner" || access.level === "manager" || access.level === "full";
   const signedOutOnProtectedPage = requiresAuth && authReady && !authUser;
   useEffect(() => {
     if (!signedOutOnProtectedPage || globalDemo) return;
@@ -405,7 +408,17 @@ export default function App() {
     // A fan (or crew without ticketing access) on a staff page goes back to the store.
     if (access.level === "none") replaceRoute("/");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authUserId, isHydrated, loadedFor, role, access.level, access.doorOnly, routeAfterSignIn, accessCheckFailed, loadError]);
+  }, [
+    authUserId,
+    isHydrated,
+    loadedFor,
+    role,
+    access.level,
+    access.doorOnly,
+    routeAfterSignIn,
+    accessCheckFailed,
+    loadError,
+  ]);
 
   useEffect(() => {
     const reconcile = () => {
@@ -430,7 +443,9 @@ export default function App() {
 
   const navigate = (path: string) => {
     // Count in-app steps so a Back button knows it can go back instead of leaving the app.
-    const depth = Number((window.history.state as { covertDepth?: number } | null)?.covertDepth ?? 0);
+    const depth = Number(
+      (window.history.state as { covertDepth?: number } | null)?.covertDepth ?? 0,
+    );
     window.history.pushState({ covertDepth: depth + 1 }, "", path);
     window.dispatchEvent(new PopStateEvent("popstate"));
   };
@@ -705,8 +720,7 @@ export default function App() {
 
   // Signed in, but this person's own access hasn't loaded yet (they just signed in, or the app
   // loaded while signed out): keep loading rather than judging access from someone else's data.
-  const accessPending =
-    requiresAuth && authReady && Boolean(authUser) && loadedFor !== authUserId;
+  const accessPending = requiresAuth && authReady && Boolean(authUser) && loadedFor !== authUserId;
 
   // The access check couldn't be completed: say so and offer a retry, never "no access".
   if (requiresAuth && authUser && !accessPending && accessCheckFailed) {
@@ -774,7 +788,10 @@ export default function App() {
     ? tickets.filter(
         (ticket) =>
           ticket.customerId === DEMO_VIEWER_CUSTOMER_ID ||
-          Boolean(userProfile?.email && ticket.customerEmail.toLowerCase() === userProfile.email.toLowerCase()),
+          Boolean(
+            userProfile?.email &&
+            ticket.customerEmail.toLowerCase() === userProfile.email.toLowerCase(),
+          ),
       )
     : tickets;
 
@@ -789,145 +806,146 @@ export default function App() {
       <div className="w-full min-h-0 flex-1 bg-background flex flex-col overflow-hidden relative">
         {/* Active Role Experience */}
         <Suspense fallback={<ScreenLoader />}>
-        {role === "promoter" && setupEventId && !setupEventLoaded && setupLookup !== "idle" ? (
-          setupLookup === "loading" ? (
-            <ScreenLoader />
-          ) : (
-            <div className="flex min-h-dvh items-center justify-center bg-background px-6 text-foreground">
-              <div className="max-w-[360px] text-center">
-                <p className="text-[17px] font-bold">Event not found</p>
-                <p className="mt-2 text-[13px] leading-relaxed text-[#8C92A0]">
-                  This event isn't in Covert Tickets yet, or you don't have access to it. New events
-                  appear here within a few seconds.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => navigate("/app/events")}
-                  className="mt-5 min-h-11 rounded-xl bg-[#F5A524] px-5 text-[13px] font-bold text-black"
-                >
-                  Go to Events
-                </button>
+          {role === "promoter" && setupEventId && !setupEventLoaded && setupLookup !== "idle" ? (
+            setupLookup === "loading" ? (
+              <ScreenLoader />
+            ) : (
+              <div className="flex min-h-dvh items-center justify-center bg-background px-6 text-foreground">
+                <div className="max-w-[360px] text-center">
+                  <p className="text-[17px] font-bold">Event not found</p>
+                  <p className="mt-2 text-[13px] leading-relaxed text-[#8C92A0]">
+                    This event isn't in Covert Tickets yet, or you don't have access to it. New
+                    events appear here within a few seconds.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => navigate("/app/events")}
+                    className="mt-5 min-h-11 rounded-xl bg-[#F5A524] px-5 text-[13px] font-bold text-black"
+                  >
+                    Go to Events
+                  </button>
+                </div>
               </div>
-            </div>
-          )
-        ) : role === "promoter" &&
-          setupEventId &&
-          events.find((event) => event.id === setupEventId) ? (
-          // "Set up tickets" (from Covert OS too) opens the event screen on its Tickets tab.
-          <EventEditor
-            key={setupEventId}
-            event={events.find((event) => event.id === setupEventId)!}
-            initialTab="tickets"
-            canEditBasics={access.canManageTeam}
-            onSave={handleSaveEventScreen}
-            onUploadFlyer={handleUploadFlyer}
-            onCreated={() => undefined}
-            onClose={() => navigate("/app/events")}
-            onDone={(_eventId, saved) => {
-              showToast(saved.status === "Live" ? "Changes saved and live." : "Changes saved.");
-              navigate("/app/events");
-            }}
-          />
-        ) : (
-          role === "promoter" && (
-            <PromoterLayout
-              activeTab={activeTab}
-              setActiveTab={setActiveTab}
-              events={events}
-              orders={orders}
-              onRefundOrder={handleRefundOrder}
-              cancellationRequests={cancellationRequests}
-              refunds={refunds}
-              onResolveCancellation={handleResolveCancellation}
-              onCreateEvent={handleCreateEvent}
-              onUpdateEvent={handleUpdateEvent}
-              onDeleteEvent={handleDeleteEvent}
-              onSaveEventScreen={handleSaveEventScreen}
+            )
+          ) : role === "promoter" &&
+            setupEventId &&
+            events.find((event) => event.id === setupEventId) ? (
+            // "Set up tickets" (from Covert OS too) opens the event screen on its Tickets tab.
+            <EventEditor
+              key={setupEventId}
+              event={events.find((event) => event.id === setupEventId)!}
+              initialTab="tickets"
+              canEditBasics={access.canManageTeam}
+              onSave={handleSaveEventScreen}
               onUploadFlyer={handleUploadFlyer}
-              customers={customers}
-              onAddCustomer={handleAddCustomer}
-              onUpdateCustomer={handleUpdateCustomer}
-              onLoadMoreCustomers={handleLoadMoreCustomers}
-              onBulkCustomers={handleBulkCustomers}
-              tickets={tickets}
-              campaigns={campaigns}
-              onSendCampaign={handleSendCampaign}
-              onDispatchCampaign={handleDispatchCampaign}
-              onDeleteCampaign={handleDeleteCampaign}
-              automations={automations}
-              onToggleAutomation={handleToggleAutomation}
-              onUpdateAutomation={handleUpdateAutomation}
-              onCreateAutomation={handleCreateAutomation}
-              onDeleteAutomation={handleDeleteAutomation}
-              onSendDirectMessage={handleSendDirectMessage}
-              access={access}
-              crew={crew}
-              onAddCrew={handleAddCrew}
-              onRemoveCrew={handleRemoveCrew}
-              notifications={notifications}
-              onMarkNotificationsRead={handleMarkNotificationsRead}
-              auditEvents={auditEvents}
-              providerState={providerState}
-              operationalStatus={operationalStatus}
-              securityConfig={securityConfig}
-              onUpdateSecurityConfig={handleUpdateSecurityConfig}
-              onEnterDoorMode={(eventId?: unknown) => {
-                // From an event's screen: open the scanner on that event, still inside the app.
-                if (typeof eventId !== "string") return requestRoleChange("door");
-                hapticFeedback("light");
-                navigate(`/scan?preview=staff&event=${encodeURIComponent(eventId)}`);
+              onCreated={() => undefined}
+              onClose={() => navigate("/app/events")}
+              onDone={(_eventId, saved) => {
+                showToast(saved.status === "Live" ? "Changes saved and live." : "Changes saved.");
+                navigate("/app/events");
               }}
-              onPreviewCustomerStore={() => requestRoleChange("customer")}
-              onResetDemo={handleResetDemo}
-              showToast={showToast}
-              covertOsBaseUrl={covertOsBaseUrl || undefined}
             />
-          )
-        )}
+          ) : (
+            role === "promoter" && (
+              <PromoterLayout
+                activeTab={activeTab}
+                setActiveTab={setActiveTab}
+                events={events}
+                orders={orders}
+                onRefundOrder={handleRefundOrder}
+                cancellationRequests={cancellationRequests}
+                refunds={refunds}
+                onResolveCancellation={handleResolveCancellation}
+                onCreateEvent={handleCreateEvent}
+                onUpdateEvent={handleUpdateEvent}
+                onDeleteEvent={handleDeleteEvent}
+                onSaveEventScreen={handleSaveEventScreen}
+                onUploadFlyer={handleUploadFlyer}
+                customers={customers}
+                onAddCustomer={handleAddCustomer}
+                onUpdateCustomer={handleUpdateCustomer}
+                onLoadMoreCustomers={handleLoadMoreCustomers}
+                onBulkCustomers={handleBulkCustomers}
+                tickets={tickets}
+                campaigns={campaigns}
+                onSendCampaign={handleSendCampaign}
+                onDispatchCampaign={handleDispatchCampaign}
+                onDeleteCampaign={handleDeleteCampaign}
+                automations={automations}
+                onToggleAutomation={handleToggleAutomation}
+                onUpdateAutomation={handleUpdateAutomation}
+                onCreateAutomation={handleCreateAutomation}
+                onDeleteAutomation={handleDeleteAutomation}
+                onSendDirectMessage={handleSendDirectMessage}
+                access={access}
+                crew={crew}
+                onAddCrew={handleAddCrew}
+                onRemoveCrew={handleRemoveCrew}
+                notifications={notifications}
+                onMarkNotificationsRead={handleMarkNotificationsRead}
+                auditEvents={auditEvents}
+                providerState={providerState}
+                operationalStatus={operationalStatus}
+                securityConfig={securityConfig}
+                onUpdateSecurityConfig={handleUpdateSecurityConfig}
+                onEnterDoorMode={(eventId?: unknown) => {
+                  // From an event's screen: open the scanner on that event, still inside the app.
+                  if (typeof eventId !== "string") return requestRoleChange("door");
+                  hapticFeedback("light");
+                  navigate(`/scan?preview=staff&event=${encodeURIComponent(eventId)}`);
+                }}
+                onPreviewCustomerStore={() => requestRoleChange("customer")}
+                onResetDemo={handleResetDemo}
+                showToast={showToast}
+                covertOsBaseUrl={covertOsBaseUrl || undefined}
+              />
+            )
+          )}
 
-        {role === "customer" && (
-          <CustomerLayout
-            events={events}
-            tickets={fanTickets}
-            initialEventId={initialEventId}
-            onPurchaseComplete={handlePurchaseComplete}
-            onUnlockEvent={handleUnlockEvent}
-            onClaimOrder={handleClaimOrder}
-            onConfirmPaidCheckout={handleConfirmPaidCheckout}
-            onRequestCancellation={handleRequestCancellation}
-            onRequestVipTable={handleRequestVipTable}
-            userProfile={userProfile}
-            setUserProfile={setUserProfile}
-            showToast={showToast}
-            onSwitchToPromoter={
-              globalDemo || isFanPreview || (authUser && staffAccess) ? () => requestRoleChange("promoter") : undefined
-            }
-            dataMode={service.mode}
-            authMode={authEnabled ? "supabase" : "none"}
-            onSignedIn={() => setRouteAfterSignIn(true)}
-            onViewEvent={isFanPreview ? undefined : (eventId) => void service.recordPageVisit?.(eventId)}
-          />
-        )}
+          {role === "customer" && (
+            <CustomerLayout
+              events={events}
+              tickets={fanTickets}
+              initialEventId={initialEventId}
+              onPurchaseComplete={handlePurchaseComplete}
+              onUnlockEvent={handleUnlockEvent}
+              onClaimOrder={handleClaimOrder}
+              onConfirmPaidCheckout={handleConfirmPaidCheckout}
+              onRequestCancellation={handleRequestCancellation}
+              onRequestVipTable={handleRequestVipTable}
+              userProfile={userProfile}
+              setUserProfile={setUserProfile}
+              showToast={showToast}
+              onSwitchToPromoter={
+                globalDemo || isFanPreview || (authUser && staffAccess)
+                  ? () => requestRoleChange("promoter")
+                  : undefined
+              }
+              dataMode={service.mode}
+              authMode={authEnabled ? "supabase" : "none"}
+              onSignedIn={() => setRouteAfterSignIn(true)}
+              onViewEvent={
+                isFanPreview ? undefined : (eventId) => void service.recordPageVisit?.(eventId)
+              }
+            />
+          )}
 
-        {role === "door" && (
-          <DoorStaffLayout
-            events={events}
-            tickets={tickets}
-            onScanTicket={handleScanTicket}
-            onCheckInTicket={handleCheckInTicket}
-            onUndoTicketCheckIn={handleUndoTicketCheckIn}
-            onIssueWalkUp={handleIssueWalkUp}
-            covertOsBaseUrl={covertOsBaseUrl || undefined}
-            loadError={loadError}
-            access={access}
-            {...(authEnabled
-              ? { onSignOut: () => void requireSupabase().auth.signOut() }
-              : {})}
-            {...(access.doorOnly ? {} : { onExitDoorMode: () => requestRoleChange("promoter") })}
-          />
-        )}
+          {role === "door" && (
+            <DoorStaffLayout
+              events={events}
+              tickets={tickets}
+              onScanTicket={handleScanTicket}
+              onCheckInTicket={handleCheckInTicket}
+              onUndoTicketCheckIn={handleUndoTicketCheckIn}
+              onIssueWalkUp={handleIssueWalkUp}
+              covertOsBaseUrl={covertOsBaseUrl || undefined}
+              loadError={loadError}
+              access={access}
+              {...(authEnabled ? { onSignOut: () => void requireSupabase().auth.signOut() } : {})}
+              {...(access.doorOnly ? {} : { onExitDoorMode: () => requestRoleChange("promoter") })}
+            />
+          )}
         </Suspense>
-
 
         {/* Global Toast */}
         <AnimatePresence>

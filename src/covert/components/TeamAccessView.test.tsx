@@ -18,8 +18,22 @@ const events = [
 
 beforeEach(() => {
   service.listTeam.mockResolvedValue([
-    { userId: "m", name: "Jordan", orgRole: "manager_producer", isSelf: true, level: "manager", doorEventIds: [] },
-    { userId: "d", name: "Dre", orgRole: "crew", isSelf: false, level: "event_door", doorEventIds: ["EV-A"] },
+    {
+      userId: "m",
+      name: "Jordan",
+      orgRole: "manager_producer",
+      isSelf: true,
+      level: "manager",
+      doorEventIds: [],
+    },
+    {
+      userId: "d",
+      name: "Dre",
+      orgRole: "crew",
+      isSelf: false,
+      level: "event_door",
+      doorEventIds: ["EV-A"],
+    },
   ]);
   service.setScannerAssignment.mockResolvedValue({});
   service.setStaffAccess.mockResolvedValue([]);
@@ -29,13 +43,20 @@ describe("Team & access", () => {
   it("shows chosen-event door staff with their events, and gives the door at another event", async () => {
     render(<TeamAccessView events={events} />);
     expect(await screen.findByText("Door · chosen events · 1 event")).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /Door · chosen events/ })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: /Door · chosen events/ })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
     expect(screen.getByRole("checkbox", { name: /Spring Clash/ })).toBeChecked();
     expect(screen.getByRole("checkbox", { name: /Summer Slam/ })).not.toBeChecked();
 
     fireEvent.click(screen.getByRole("checkbox", { name: /Summer Slam/ }));
     await waitFor(() =>
-      expect(service.setScannerAssignment).toHaveBeenCalledWith({ eventId: "EV-B", userId: "d", active: true }),
+      expect(service.setScannerAssignment).toHaveBeenCalledWith({
+        eventId: "EV-B",
+        userId: "d",
+        active: true,
+      }),
     );
   });
 
@@ -51,14 +72,46 @@ describe("Team & access", () => {
 
   it("splits staff, managers and people who haven't signed in into tabs, with access filters", async () => {
     service.listTeam.mockResolvedValue([
-      { userId: "o", name: "Owner Olu", orgRole: "owner_admin", isSelf: true, level: "manager", doorEventIds: [] },
-      { userId: "f", name: "Maya", orgRole: "crew", isSelf: false, level: "full", doorEventIds: [] },
-      { userId: "d", name: "Dre", orgRole: "crew", isSelf: false, level: "event_door", doorEventIds: ["EV-A"] },
+      {
+        userId: "o",
+        name: "Owner Olu",
+        orgRole: "owner_admin",
+        isSelf: true,
+        level: "manager",
+        doorEventIds: [],
+      },
+      {
+        userId: "f",
+        name: "Maya",
+        orgRole: "crew",
+        isSelf: false,
+        level: "full",
+        doorEventIds: [],
+      },
+      {
+        userId: "d",
+        name: "Dre",
+        orgRole: "crew",
+        isSelf: false,
+        level: "event_door",
+        doorEventIds: ["EV-A"],
+      },
       { userId: "n", name: "Sam", orgRole: "crew", isSelf: false, level: "none", doorEventIds: [] },
-      { userId: "p", name: "Pat", orgRole: "crew", isSelf: false, level: "door", doorEventIds: [], pending: true },
+      {
+        userId: "p",
+        name: "Pat",
+        orgRole: "crew",
+        isSelf: false,
+        level: "door",
+        doorEventIds: [],
+        pending: true,
+      },
     ]);
     render(<TeamAccessView events={events} />);
-    expect(await screen.findByRole("tab", { name: "Staff · 3" })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByRole("tab", { name: "Staff · 3" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Door · chosen events · 1" }));
     expect(screen.getByText("Dre")).toBeInTheDocument();
     expect(screen.queryByText("Maya")).not.toBeInTheDocument();
@@ -74,24 +127,56 @@ describe("Team & access", () => {
 
   it("lets an Owner/Admin add a team member with door access at chosen events", async () => {
     service.listTeam.mockResolvedValue([
-      { userId: "o", name: "Owner Olu", orgRole: "owner_admin", isSelf: true, level: "manager", doorEventIds: [] },
+      {
+        userId: "o",
+        name: "Owner Olu",
+        orgRole: "owner_admin",
+        isSelf: true,
+        level: "manager",
+        doorEventIds: [],
+      },
     ]);
     service.addTeamMember.mockResolvedValue([
-      { userId: "o", name: "Owner Olu", orgRole: "owner_admin", isSelf: true, level: "manager", doorEventIds: [] },
-      { userId: "x", name: "Kai Door", orgRole: "crew", isSelf: false, level: "event_door", doorEventIds: ["EV-B"], pending: true },
+      {
+        userId: "o",
+        name: "Owner Olu",
+        orgRole: "owner_admin",
+        isSelf: true,
+        level: "manager",
+        doorEventIds: [],
+      },
+      {
+        userId: "x",
+        name: "Kai Door",
+        orgRole: "crew",
+        isSelf: false,
+        level: "event_door",
+        doorEventIds: ["EV-B"],
+        pending: true,
+      },
     ]);
     render(<TeamAccessView events={events} />);
     fireEvent.click(await screen.findByRole("button", { name: /Add team member/ }));
-    fireEvent.change(document.querySelector('input[name="member-name"]')!, { target: { value: "Kai Door" } });
-    fireEvent.change(document.querySelector('input[name="member-email"]')!, { target: { value: "kai@example.com" } });
-    fireEvent.change(document.querySelector('input[name="member-password"]')!, { target: { value: "TempPass123" } });
+    fireEvent.change(document.querySelector('input[name="member-name"]')!, {
+      target: { value: "Kai Door" },
+    });
+    fireEvent.change(document.querySelector('input[name="member-email"]')!, {
+      target: { value: "kai@example.com" },
+    });
+    fireEvent.change(document.querySelector('input[name="member-password"]')!, {
+      target: { value: "TempPass123" },
+    });
     fireEvent.click(screen.getByRole("radio", { name: /Door · chosen events/ }));
     expect(screen.getByRole("button", { name: /Add to team/ })).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox", { name: /Summer Slam/ }));
     fireEvent.click(screen.getByRole("button", { name: /Add to team/ }));
     await waitFor(() =>
       expect(service.addTeamMember).toHaveBeenCalledWith({
-        displayName: "Kai Door", email: "kai@example.com", password: "TempPass123", level: "events", eventIds: ["EV-B"],
+        displayName: "Kai Door",
+        email: "kai@example.com",
+        password: "TempPass123",
+        level: "events",
+        eventIds: ["EV-B"],
       }),
     );
     expect(await screen.findByText("Kai Door is on the team")).toBeInTheDocument();
@@ -101,15 +186,28 @@ describe("Team & access", () => {
 
   it("shows why someone couldn't be added", async () => {
     service.listTeam.mockResolvedValue([
-      { userId: "o", name: "Owner Olu", orgRole: "owner_admin", isSelf: true, level: "manager", doorEventIds: [] },
+      {
+        userId: "o",
+        name: "Owner Olu",
+        orgRole: "owner_admin",
+        isSelf: true,
+        level: "manager",
+        doorEventIds: [],
+      },
     ]);
     service.addTeamMember.mockRejectedValue(new Error("This email already has an account."));
     render(<TeamAccessView events={events} />);
     fireEvent.click(await screen.findByRole("button", { name: /Add team member/ }));
-    fireEvent.change(document.querySelector('input[name="member-name"]')!, { target: { value: "Kai" } });
-    fireEvent.change(document.querySelector('input[name="member-email"]')!, { target: { value: "kai@example.com" } });
+    fireEvent.change(document.querySelector('input[name="member-name"]')!, {
+      target: { value: "Kai" },
+    });
+    fireEvent.change(document.querySelector('input[name="member-email"]')!, {
+      target: { value: "kai@example.com" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /Add to team/ }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("This email already has an account.");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This email already has an account.",
+    );
   });
 
   it("only Owner/Admins can add people, and the explanation is behind a help button", async () => {

@@ -16,7 +16,12 @@ import {
   teamAccounts,
   textToHtml,
 } from "../_shared/delivery.ts";
-import { checkResend, checkSendGrid, checkTwilio, IntegrationCheckError } from "../_shared/integrations.ts";
+import {
+  checkResend,
+  checkSendGrid,
+  checkTwilio,
+  IntegrationCheckError,
+} from "../_shared/integrations.ts";
 import { stripeConfigured, stripeKeyMode } from "../_shared/stripe.ts";
 
 /**
@@ -72,19 +77,36 @@ Deno.serve(async (request) => {
     if (input.action === "send_test_message") {
       const access = await mine.rpc("ticketing_my_access", { p_org: requestedOrg(request) });
       const me = access.data as { organizationId?: string; level?: string } | null;
-      if (access.error || !me?.organizationId || !["owner", "manager", "full"].includes(String(me.level))) {
+      if (
+        access.error ||
+        !me?.organizationId ||
+        !["owner", "manager", "full"].includes(String(me.level))
+      ) {
         throw new Error("Access denied");
       }
       const admin = serviceClient();
       const scope = Array.from(
-        new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(`test-message:${user.id}`))),
+        new Uint8Array(
+          await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(`test-message:${user.id}`),
+          ),
+        ),
         (b) => b.toString(16).padStart(2, "0"),
       ).join("");
-      const allowed = await admin.rpc("ticketing_consume_rate_limit", { p_scope_hash: scope, p_max_requests: 10, p_window_seconds: 3600 });
-      if (allowed.data !== true) return json({ error: "That's 10 tests this hour. Try again later." }, 429);
+      const allowed = await admin.rpc("ticketing_consume_rate_limit", {
+        p_scope_hash: scope,
+        p_max_requests: 10,
+        p_window_seconds: 3600,
+      });
+      if (allowed.data !== true)
+        return json({ error: "That's 10 tests this hour. Try again later." }, 429);
       const to = input.to.trim().replace(input.channel === "sms" ? /[\s()-]/g : /^$/, "");
       if (input.channel === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
-        return json({ error: "This is an email: enter an email address to send the test to." }, 422);
+        return json(
+          { error: "This is an email: enter an email address to send the test to." },
+          422,
+        );
       }
       if (input.channel === "sms" && !/^\+[1-9]\d{7,14}$/.test(to)) {
         return json({ error: "This is a text: enter a mobile number like +15551234567." }, 422);
@@ -92,18 +114,24 @@ Deno.serve(async (request) => {
       const accounts = await teamAccounts(admin, me.organizationId);
       try {
         if (input.channel === "email") {
-          await sendEmail({
-            to,
-            subject: `[Test] ${input.subject.trim() || "Message preview"}`,
-            text: input.message,
-            html: textToHtml(input.message),
-          }, accounts.email);
+          await sendEmail(
+            {
+              to,
+              subject: `[Test] ${input.subject.trim() || "Message preview"}`,
+              text: input.message,
+              html: textToHtml(input.message),
+            },
+            accounts.email,
+          );
         } else {
           await sendSms(to, `[Test] ${input.message}`, {}, accounts.sms);
         }
         return json({ ok: true });
       } catch (error) {
-        return json({ error: error instanceof Error ? error.message.slice(0, 500) : "The test didn't send." }, 422);
+        return json(
+          { error: error instanceof Error ? error.message.slice(0, 500) : "The test didn't send." },
+          422,
+        );
       }
     }
 
@@ -117,19 +145,29 @@ Deno.serve(async (request) => {
       const [health, access, settings, payout] = await Promise.all([
         admin.rpc("ticketing_delivery_health"),
         mine.rpc("ticketing_my_access", { p_org: requestedOrg(request) }),
-        admin.from("ticketing_platform_settings").select("stripe_mode").eq("id", true).maybeSingle(),
+        admin
+          .from("ticketing_platform_settings")
+          .select("stripe_mode")
+          .eq("id", true)
+          .maybeSingle(),
         admin
           .from("ticketing_payout_accounts")
-          .select("stripe_account,charges_enabled,payouts_enabled,details_submitted,requirements_due,disabled_reason,bank_name,bank_last4")
+          .select(
+            "stripe_account,charges_enabled,payouts_enabled,details_submitted,requirements_due,disabled_reason,bank_name,bank_last4",
+          )
           .eq("organization_id", org)
           .maybeSingle(),
       ]);
-      const platformOwner = Boolean((access.data as { platformOwner?: boolean } | null)?.platformOwner);
+      const platformOwner = Boolean(
+        (access.data as { platformOwner?: boolean } | null)?.platformOwner,
+      );
       const emailDefault = platformEmailAccount();
       const smsDefault = platformSmsAccount();
       const stripeMode = (settings.data as { stripe_mode?: string } | null)?.stripe_mode || "off";
       const platform = {
-        email: emailDefault ? { provider: emailDefault.provider, fromEmail: emailDefault.fromEmail } : null,
+        email: emailDefault
+          ? { provider: emailDefault.provider, fromEmail: emailDefault.fromEmail }
+          : null,
         sms: smsDefault ? { provider: "twilio", from: smsDefault.from } : null,
         stripe: {
           ready: stripeConfigured() && stripeMode !== "off" && stripeKeyMode() === stripeMode,
@@ -138,20 +176,62 @@ Deno.serve(async (request) => {
       };
       const checklist = platformOwner
         ? [
-            { key: "stripe_key", label: "Stripe secret key (STRIPE_SECRET_KEY)", done: stripeConfigured(),
-              detail: stripeKeyMode() ? `${stripeKeyMode()} key` : "Not set" },
-            { key: "stripe_mode", label: "Card payments mode matches the key", done: platform.stripe.ready,
-              detail: `Payments are ${stripeMode}` },
-            { key: "stripe_webhook", label: "Stripe webhook secret (STRIPE_WEBHOOK_SECRET)", done: has("STRIPE_WEBHOOK_SECRET"), detail: "" },
-            { key: "stripe_connect_webhook", label: "Connected-accounts webhook secret (STRIPE_CONNECT_WEBHOOK_SECRET)",
-              done: has("STRIPE_CONNECT_WEBHOOK_SECRET"), detail: "" },
-            { key: "app_url", label: "Public app address (TICKETING_PUBLIC_APP_URL)", done: has("TICKETING_PUBLIC_APP_URL"), detail: "" },
-            { key: "email_default", label: "Default email for teams without their own", done: Boolean(emailDefault),
-              detail: emailDefault ? emailDefault.fromEmail : "Optional when every team connects its own" },
-            { key: "sms_default", label: "Default SMS for teams without their own", done: Boolean(smsDefault),
-              detail: smsDefault ? smsDefault.from : "Optional when every team connects its own" },
-            { key: "signing", label: "Ticket QR signing key", done: has("TICKETING_CREDENTIAL_PRIVATE_JWK") && has("TICKETING_CREDENTIAL_KEY_ID"), detail: "" },
-            { key: "dispatcher", label: "Delivery runs every minute", done: Boolean((health.data as { scheduled?: boolean } | null)?.scheduled), detail: "" },
+            {
+              key: "stripe_key",
+              label: "Stripe secret key (STRIPE_SECRET_KEY)",
+              done: stripeConfigured(),
+              detail: stripeKeyMode() ? `${stripeKeyMode()} key` : "Not set",
+            },
+            {
+              key: "stripe_mode",
+              label: "Card payments mode matches the key",
+              done: platform.stripe.ready,
+              detail: `Payments are ${stripeMode}`,
+            },
+            {
+              key: "stripe_webhook",
+              label: "Stripe webhook secret (STRIPE_WEBHOOK_SECRET)",
+              done: has("STRIPE_WEBHOOK_SECRET"),
+              detail: "",
+            },
+            {
+              key: "stripe_connect_webhook",
+              label: "Connected-accounts webhook secret (STRIPE_CONNECT_WEBHOOK_SECRET)",
+              done: has("STRIPE_CONNECT_WEBHOOK_SECRET"),
+              detail: "",
+            },
+            {
+              key: "app_url",
+              label: "Public app address (TICKETING_PUBLIC_APP_URL)",
+              done: has("TICKETING_PUBLIC_APP_URL"),
+              detail: "",
+            },
+            {
+              key: "email_default",
+              label: "Default email for teams without their own",
+              done: Boolean(emailDefault),
+              detail: emailDefault
+                ? emailDefault.fromEmail
+                : "Optional when every team connects its own",
+            },
+            {
+              key: "sms_default",
+              label: "Default SMS for teams without their own",
+              done: Boolean(smsDefault),
+              detail: smsDefault ? smsDefault.from : "Optional when every team connects its own",
+            },
+            {
+              key: "signing",
+              label: "Ticket QR signing key",
+              done: has("TICKETING_CREDENTIAL_PRIVATE_JWK") && has("TICKETING_CREDENTIAL_KEY_ID"),
+              detail: "",
+            },
+            {
+              key: "dispatcher",
+              label: "Delivery runs every minute",
+              done: Boolean((health.data as { scheduled?: boolean } | null)?.scheduled),
+              detail: "",
+            },
           ]
         : null;
       return json({
@@ -193,7 +273,11 @@ Deno.serve(async (request) => {
     if (input.action === "test") {
       const accounts = await teamAccounts(admin, org);
       const account = input.channel === "email" ? accounts.email : accounts.sms;
-      if (!account) return json({ error: `Connect ${input.channel === "email" ? "an email account" : "Twilio"} first.` }, 422);
+      if (!account)
+        return json(
+          { error: `Connect ${input.channel === "email" ? "an email account" : "Twilio"} first.` },
+          422,
+        );
       const to = input.to.trim();
       if (input.channel === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
         return json({ error: "Enter an email address to send the test to." }, 422);
@@ -201,18 +285,35 @@ Deno.serve(async (request) => {
       if (input.channel === "sms" && !/^\+[1-9]\d{7,14}$/.test(to.replace(/[\s()-]/g, ""))) {
         return json({ error: "Enter a mobile number like +15551234567." }, 422);
       }
-      const text = "This is a test from EventLink. Your team's account is connected and messages will go out through it.";
+      const text =
+        "This is a test from EventLink. Your team's account is connected and messages will go out through it.";
       try {
         if (input.channel === "email") {
-          await sendEmail({ to, subject: "EventLink test message", text, html: textToHtml(text) }, accounts.email);
+          await sendEmail(
+            { to, subject: "EventLink test message", text, html: textToHtml(text) },
+            accounts.email,
+          );
         } else {
           await sendSms(to.replace(/[\s()-]/g, ""), text, {}, accounts.sms);
         }
-        await admin.rpc("ticketing_note_integration", { p_org: org, p_channel: input.channel, p_ok: true, p_error: null, p_test: true });
+        await admin.rpc("ticketing_note_integration", {
+          p_org: org,
+          p_channel: input.channel,
+          p_ok: true,
+          p_error: null,
+          p_test: true,
+        });
         return json({ ok: true });
       } catch (error) {
-        const message = error instanceof Error ? error.message.slice(0, 500) : "The test didn't send";
-        await admin.rpc("ticketing_note_integration", { p_org: org, p_channel: input.channel, p_ok: false, p_error: message, p_test: true });
+        const message =
+          error instanceof Error ? error.message.slice(0, 500) : "The test didn't send";
+        await admin.rpc("ticketing_note_integration", {
+          p_org: org,
+          p_channel: input.channel,
+          p_ok: false,
+          p_error: message,
+          p_test: true,
+        });
         return json({ error: message }, 422);
       }
     }

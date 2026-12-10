@@ -45,23 +45,36 @@ function variablesFor(recipient: Recipient) {
   return {
     ...recipient.variables,
     ticket_link: base ? `${base}/tickets` : "",
-    event_link: base && recipient.variables.event_slug ? `${base}/events/${recipient.variables.event_slug}` : "",
+    event_link:
+      base && recipient.variables.event_slug
+        ? `${base}/events/${recipient.variables.event_slug}`
+        : "",
   };
 }
 
 /** Each team's own accounts, loaded once per run. */
 const accountCache = new Map<string, Promise<TeamAccounts>>();
 function accountsFor(admin: Admin, organizationId: string) {
-  if (!accountCache.has(organizationId)) accountCache.set(organizationId, teamAccounts(admin, organizationId));
+  if (!accountCache.has(organizationId))
+    accountCache.set(organizationId, teamAccounts(admin, organizationId));
   return accountCache.get(organizationId)!;
 }
 
 /** A failure through the team's own account shows on its Integrations card. */
-async function noteTeamFailure(admin: Admin, organizationId: string, channel: "email" | "sms", message: string) {
+async function noteTeamFailure(
+  admin: Admin,
+  organizationId: string,
+  channel: "email" | "sms",
+  message: string,
+) {
   const accounts = await accountsFor(admin, organizationId);
   if (channel === "email" ? accounts.email : accounts.sms) {
     await admin.rpc("ticketing_note_integration", {
-      p_org: organizationId, p_channel: channel, p_ok: false, p_error: message, p_test: false,
+      p_org: organizationId,
+      p_channel: channel,
+      p_ok: false,
+      p_error: message,
+      p_test: false,
     });
   }
 }
@@ -77,14 +90,18 @@ async function sendMessage(
   const accounts = await accountsFor(admin, organizationId);
   const variables = variablesFor(recipient);
   const message = renderTemplate(template, variables);
-  if (recipient.channel === "sms") return await sendSms(recipient.destination, message, meta, accounts.sms);
-  return await sendEmail({
-    to: recipient.destination,
-    subject: renderTemplate(subject, variables) || "An update from EventLink",
-    text: message,
-    html: textToHtml(message),
-    relay: meta,
-  }, accounts.email);
+  if (recipient.channel === "sms")
+    return await sendSms(recipient.destination, message, meta, accounts.sms);
+  return await sendEmail(
+    {
+      to: recipient.destination,
+      subject: renderTemplate(subject, variables) || "An update from EventLink",
+      text: message,
+      html: textToHtml(message),
+      relay: meta,
+    },
+    accounts.email,
+  );
 }
 
 /**
@@ -108,24 +125,37 @@ async function sendCampaignMessage(
   if (tracked) {
     const urls = linksIn(message);
     if (urls.length) {
-      const links = await admin.rpc("ticketing_track_links", { p_recipient: recipient.id, p_urls: urls });
+      const links = await admin.rpc("ticketing_track_links", {
+        p_recipient: recipient.id,
+        p_urls: urls,
+      });
       if (!links.error && Array.isArray(links.data)) {
-        const keys = new Map((links.data as { url: string; key: string }[]).map((link) => [link.url, link.key]));
+        const keys = new Map(
+          (links.data as { url: string; key: string }[]).map((link) => [link.url, link.key]),
+        );
         message = withTrackedLinks(message, keys, base);
       }
     }
   }
   if (recipient.channel === "sms") {
-    return await deliverSms(recipient.destination, message, meta, accounts.sms,
-      tracked ? { statusCallback: `${base}?s=${recipient.id}` } : {});
+    return await deliverSms(
+      recipient.destination,
+      message,
+      meta,
+      accounts.sms,
+      tracked ? { statusCallback: `${base}?s=${recipient.id}` } : {},
+    );
   }
-  return await deliverEmail({
-    to: recipient.destination,
-    subject: renderTemplate(subject, variables) || "An update from EventLink",
-    text: message,
-    html: textToHtml(message) + (tracked ? openPixel(base, recipient.id!) : ""),
-    relay: meta,
-  }, accounts.email);
+  return await deliverEmail(
+    {
+      to: recipient.destination,
+      subject: renderTemplate(subject, variables) || "An update from EventLink",
+      text: message,
+      html: textToHtml(message) + (tracked ? openPixel(base, recipient.id!) : ""),
+      relay: meta,
+    },
+    accounts.email,
+  );
 }
 
 async function dispatchCampaign(admin: Admin, campaignId: string) {
@@ -133,13 +163,22 @@ async function dispatchCampaign(admin: Admin, campaignId: string) {
   if (batch.error) throw batch.error;
   const campaign = batch.data.campaign;
   if (!["queued", "sending"].includes(campaign.status)) return { delivered: 0, failed: 0 };
-  await admin.from("ticketing_campaigns").update({ status: "sending", updated_at: new Date().toISOString() }).eq("id", campaignId);
+  await admin
+    .from("ticketing_campaigns")
+    .update({ status: "sending", updated_at: new Date().toISOString() })
+    .eq("id", campaignId);
   let delivered = 0;
   let failed = 0;
   for (const recipient of (batch.data.recipients || []) as Recipient[]) {
     try {
-      const { provider, messageId } = await sendCampaignMessage(admin, campaign.organizationId, recipient,
-        campaign.subject || "", campaign.message, { campaignId, eventId: campaign.eventId });
+      const { provider, messageId } = await sendCampaignMessage(
+        admin,
+        campaign.organizationId,
+        recipient,
+        campaign.subject || "",
+        campaign.message,
+        { campaignId, eventId: campaign.eventId },
+      );
       await admin.from("ticketing_delivery_attempts").insert({
         organization_id: campaign.organizationId,
         campaign_id: campaignId,
@@ -150,14 +189,21 @@ async function dispatchCampaign(admin: Admin, campaignId: string) {
         status: "accepted",
       });
       if (messageId) {
-        await admin.from("ticketing_campaign_recipients").update({ provider_message_ref: messageId.slice(0, 200) }).eq("id", recipient.id);
+        await admin
+          .from("ticketing_campaign_recipients")
+          .update({ provider_message_ref: messageId.slice(0, 200) })
+          .eq("id", recipient.id);
       }
       // A delivery report may already have arrived; don't overwrite it.
-      await admin.from("ticketing_campaign_recipients").update({ status: "sent", updated_at: new Date().toISOString() })
-        .eq("id", recipient.id).in("status", ["pending", "queued"]);
+      await admin
+        .from("ticketing_campaign_recipients")
+        .update({ status: "sent", updated_at: new Date().toISOString() })
+        .eq("id", recipient.id)
+        .in("status", ["pending", "queued"]);
       delivered += 1;
     } catch (error) {
-      const message = error instanceof Error ? error.message.slice(0, 1000) : "Campaign delivery failed";
+      const message =
+        error instanceof Error ? error.message.slice(0, 1000) : "Campaign delivery failed";
       await noteTeamFailure(admin, campaign.organizationId, recipient.channel, message);
       await admin.from("ticketing_delivery_attempts").insert({
         organization_id: campaign.organizationId,
@@ -169,7 +215,10 @@ async function dispatchCampaign(admin: Admin, campaignId: string) {
         status: "failed",
         error_message: message,
       });
-      await admin.from("ticketing_campaign_recipients").update({ status: "failed", updated_at: new Date().toISOString() }).eq("id", recipient.id);
+      await admin
+        .from("ticketing_campaign_recipients")
+        .update({ status: "failed", updated_at: new Date().toISOString() })
+        .eq("id", recipient.id);
       failed += 1;
     }
   }
@@ -178,12 +227,16 @@ async function dispatchCampaign(admin: Admin, campaignId: string) {
   if (stats.error) throw stats.error;
   const sent = Number((stats.data as { sent?: number }).sent || 0);
   const failedTotal = Number((stats.data as { failed?: number }).failed || 0);
-  await admin.from("ticketing_campaigns").update({
-    status: failedTotal > 0 && sent === 0 ? "failed" : "sent",
-    sent_at: new Date().toISOString(),
-    last_error: failedTotal > 0 ? `${failedTotal} of ${sent + failedTotal} deliveries failed` : null,
-    updated_at: new Date().toISOString(),
-  }).eq("id", campaignId);
+  await admin
+    .from("ticketing_campaigns")
+    .update({
+      status: failedTotal > 0 && sent === 0 ? "failed" : "sent",
+      sent_at: new Date().toISOString(),
+      last_error:
+        failedTotal > 0 ? `${failedTotal} of ${sent + failedTotal} deliveries failed` : null,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", campaignId);
   return { delivered, failed };
 }
 
@@ -199,11 +252,18 @@ async function dispatchAutomation(admin: Admin, runId: string) {
   let lastError = "";
   for (const recipient of (run.recipients || []) as Recipient[]) {
     try {
-      const provider = await sendMessage(admin, run.organizationId, recipient, run.subject || "", run.template, {
-        automationRunId: runId,
-        trigger: run.triggerKind,
-        eventId: run.eventId,
-      });
+      const provider = await sendMessage(
+        admin,
+        run.organizationId,
+        recipient,
+        run.subject || "",
+        run.template,
+        {
+          automationRunId: runId,
+          trigger: run.triggerKind,
+          eventId: run.eventId,
+        },
+      );
       await admin.from("ticketing_delivery_attempts").insert({
         organization_id: run.organizationId,
         automation_run_id: runId,
@@ -214,7 +274,8 @@ async function dispatchAutomation(admin: Admin, runId: string) {
       });
       delivered += 1;
     } catch (error) {
-      lastError = error instanceof Error ? error.message.slice(0, 1000) : "Automation delivery failed";
+      lastError =
+        error instanceof Error ? error.message.slice(0, 1000) : "Automation delivery failed";
       await noteTeamFailure(admin, run.organizationId, recipient.channel, lastError);
       await admin.from("ticketing_delivery_attempts").insert({
         organization_id: run.organizationId,
@@ -268,7 +329,13 @@ async function orderEmail(
   const attachments = await Promise.all(
     order.passes.map(async (pass, index) => ({
       filename: `ticket-${index + 1}.png`,
-      content: (await QRCode.toDataURL(pass.credential, { margin: 1, width: 360, errorCorrectionLevel: "M" })).split(",")[1]!,
+      content: (
+        await QRCode.toDataURL(pass.credential, {
+          margin: 1,
+          width: 360,
+          errorCorrectionLevel: "M",
+        })
+      ).split(",")[1]!,
       contentId: `ticket-${index + 1}`,
       contentType: "image/png",
     })),
@@ -295,7 +362,9 @@ async function orderEmail(
       <div style="border:1px solid #e5e5e5;border-radius:14px;padding:16px;margin:0 0 14px;text-align:center">
         <p style="margin:0 0 4px;font-weight:700">${escapeHtml(pass.attendeeName || order.buyerName)}</p>
         <p style="margin:0 0 12px;color:#666;font-size:13px">Ticket ${index + 1} · Admission #${pass.admissionNumber}${
-          pass.entitlements.length ? ` · ${escapeHtml(pass.entitlements.map((e) => e.name).join(", "))}` : ""
+          pass.entitlements.length
+            ? ` · ${escapeHtml(pass.entitlements.map((e) => e.name).join(", "))}`
+            : ""
         }</p>
         <img src="cid:ticket-${index + 1}" width="220" height="220" alt="Ticket ${index + 1} QR code" style="display:block;margin:0 auto" />
       </div>`,
@@ -324,8 +393,7 @@ async function orderEmail(
 }
 
 Deno.serve(async (request) => {
-  if (request.method === "OPTIONS")
-    return new Response("ok", { headers: corsHeaders });
+  if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
     const admin = serviceClient();
     // Callers: the every-minute scheduled call (token in Vault, or the legacy secret), or a signed-in
@@ -338,8 +406,12 @@ Deno.serve(async (request) => {
       allowed = valid.data === true;
     }
     if (!allowed && request.headers.get("Authorization")) {
-      const access = await authenticatedClient(request).rpc("ticketing_my_access", { p_org: requestedOrg(request) });
-      allowed = ["owner", "manager", "full"].includes(String((access.data as { level?: string } | null)?.level || ""));
+      const access = await authenticatedClient(request).rpc("ticketing_my_access", {
+        p_org: requestedOrg(request),
+      });
+      allowed = ["owner", "manager", "full"].includes(
+        String((access.data as { level?: string } | null)?.level || ""),
+      );
     }
     if (!allowed) throw new Error("Access denied");
     accountCache.clear();
@@ -354,13 +426,23 @@ Deno.serve(async (request) => {
       try {
         if (job.job_kind === "campaign_dispatch" || job.job_kind === "automation_dispatch") {
           const isCampaign = job.job_kind === "campaign_dispatch";
-          const id = String((isCampaign ? job.payload?.campaignId : job.payload?.automationRunId) || "");
+          const id = String(
+            (isCampaign ? job.payload?.campaignId : job.payload?.automationRunId) || "",
+          );
           if (!id) throw new Error(`${job.job_kind} job is missing its id`);
-          const result = isCampaign ? await dispatchCampaign(admin, id) : await dispatchAutomation(admin, id);
+          const result = isCampaign
+            ? await dispatchCampaign(admin, id)
+            : await dispatchAutomation(admin, id);
           if (result.failed > 0) throw new Error(`${result.failed} deliveries failed; retrying`);
-          await admin.from("ticketing_outbox_jobs").update({
-            status: "succeeded", locked_at: null, last_error: null, updated_at: new Date().toISOString(),
-          }).eq("id", job.id);
+          await admin
+            .from("ticketing_outbox_jobs")
+            .update({
+              status: "succeeded",
+              locked_at: null,
+              last_error: null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", job.id);
           succeeded += 1;
           continue;
         }
@@ -368,13 +450,20 @@ Deno.serve(async (request) => {
           throw new Error(`Unsupported outbox job ${job.job_kind}`);
         const orderAccounts = await accountsFor(admin, job.organization_id);
         if (!canDeliver("email", orderAccounts)) {
-          throw new Error("Email delivery is not set up. Connect an email account in Settings › Integrations.");
+          throw new Error(
+            "Email delivery is not set up. Connect an email account in Settings › Integrations.",
+          );
         }
-        const privateJwk = JSON.parse(Deno.env.get("TICKETING_CREDENTIAL_PRIVATE_JWK") || "") as JsonWebKey;
+        const privateJwk = JSON.parse(
+          Deno.env.get("TICKETING_CREDENTIAL_PRIVATE_JWK") || "",
+        ) as JsonWebKey;
         const keyId = Deno.env.get("TICKETING_CREDENTIAL_KEY_ID") || "";
         if (!keyId || !privateJwk.d) throw new Error("Ticket credential signing is not configured");
         await admin.from("ticketing_credential_keys").upsert({
-          id: keyId, public_jwk: publicPart(privateJwk), algorithm: "ES256", status: "active",
+          id: keyId,
+          public_jwk: publicPart(privateJwk),
+          algorithm: "ES256",
+          status: "active",
         });
         const [orderResponse, ticketsResponse] = await Promise.all([
           admin
@@ -422,8 +511,7 @@ Deno.serve(async (request) => {
               .select("credential_payload")
               .maybeSingle();
             if (update.error) throw update.error;
-            if (update.data?.credential_payload)
-              credential = update.data.credential_payload;
+            if (update.data?.credential_payload) credential = update.data.credential_payload;
             else {
               const raced = await admin
                 .from("ticketing_tickets")
@@ -436,15 +524,17 @@ Deno.serve(async (request) => {
             }
           }
           // A to-one embed is an object at runtime; the untyped client calls it an array.
-          const one = <T,>(value: T | T[] | null | undefined) =>
+          const one = <T>(value: T | T[] | null | undefined) =>
             Array.isArray(value) ? value[0] : value;
           const links =
             one(one(ticket.ticketing_order_items)?.ticketing_products)
               ?.ticketing_product_entitlements || [];
-          const entitlements = (links as {
-            quantity: number;
-            ticketing_entitlements: Entitlement | Entitlement[];
-          }[]).map((link) => {
+          const entitlements = (
+            links as {
+              quantity: number;
+              ticketing_entitlements: Entitlement | Entitlement[];
+            }[]
+          ).map((link) => {
             const entitlement = one(link.ticketing_entitlements)!;
             return {
               code: entitlement.code,
@@ -452,8 +542,7 @@ Deno.serve(async (request) => {
               kind: entitlement.entitlement_kind,
               quantity: link.quantity,
             };
-          }
-          );
+          });
           passes.push({
             id: ticket.id,
             eventId: ticket.event_id,
@@ -464,11 +553,8 @@ Deno.serve(async (request) => {
           });
         }
         if (!passes.length) throw new Error("This order has no valid tickets to send");
-        const email = String(
-          orderResponse.data.purchaser_snapshot?.email || "",
-        );
-        if (!email.includes("@"))
-          throw new Error("Order has no deliverable email");
+        const email = String(orderResponse.data.purchaser_snapshot?.email || "");
+        if (!email.includes("@")) throw new Error("Order has no deliverable email");
         await sendEmail(
           await orderEmail(admin, {
             email,
@@ -490,10 +576,7 @@ Deno.serve(async (request) => {
           .eq("id", job.id);
         succeeded += 1;
       } catch (error) {
-        const message =
-          error instanceof Error
-            ? error.message.slice(0, 1000)
-            : "Delivery failed";
+        const message = error instanceof Error ? error.message.slice(0, 1000) : "Delivery failed";
         lastJobError = message;
         await admin
           .from("ticketing_outbox_jobs")
@@ -510,7 +593,9 @@ Deno.serve(async (request) => {
     }
     await admin.rpc("ticketing_refresh_operational_alerts");
     await admin.rpc("ticketing_note_dispatch", {
-      p_claimed: (jobs.data || []).length, p_succeeded: succeeded, p_failed: failed,
+      p_claimed: (jobs.data || []).length,
+      p_succeeded: succeeded,
+      p_failed: failed,
       p_error: failed ? lastJobError : null,
     });
     return json({ claimed: (jobs.data || []).length, succeeded, failed });
