@@ -5,6 +5,7 @@ import {
   corsHeaders,
   errorResponse,
   json,
+  requestedOrg,
   serviceClient,
 } from "../_shared/http.ts";
 import {
@@ -69,7 +70,7 @@ Deno.serve(async (request) => {
     // Anyone who can send campaigns (managers and full-access staff) can test a message on
     // themselves, through the team's own account or the platform's default.
     if (input.action === "send_test_message") {
-      const access = await mine.rpc("ticketing_my_access");
+      const access = await mine.rpc("ticketing_my_access", { p_org: requestedOrg(request) });
       const me = access.data as { organizationId?: string; level?: string } | null;
       if (access.error || !me?.organizationId || !["owner", "manager", "full"].includes(String(me.level))) {
         throw new Error("Access denied");
@@ -107,7 +108,7 @@ Deno.serve(async (request) => {
     }
 
     // Everything else is managers only: the database checks it (and names the team).
-    const listed = await mine.rpc("ticketing_list_integrations");
+    const listed = await mine.rpc("ticketing_list_integrations", { p_org: requestedOrg(request) });
     if (listed.error) throw new Error("Access denied");
     const org = (listed.data as Listed).organizationId;
     const admin = serviceClient();
@@ -115,7 +116,7 @@ Deno.serve(async (request) => {
     if (input.action === "status") {
       const [health, access, settings, payout] = await Promise.all([
         admin.rpc("ticketing_delivery_health"),
-        mine.rpc("ticketing_my_access"),
+        mine.rpc("ticketing_my_access", { p_org: requestedOrg(request) }),
         admin.from("ticketing_platform_settings").select("stripe_mode").eq("id", true).maybeSingle(),
         admin
           .from("ticketing_payout_accounts")
@@ -200,10 +201,10 @@ Deno.serve(async (request) => {
       if (input.channel === "sms" && !/^\+[1-9]\d{7,14}$/.test(to.replace(/[\s()-]/g, ""))) {
         return json({ error: "Enter a mobile number like +15551234567." }, 422);
       }
-      const text = "This is a test from Covert Tickets. Your team's account is connected and messages will go out through it.";
+      const text = "This is a test from EventLink. Your team's account is connected and messages will go out through it.";
       try {
         if (input.channel === "email") {
-          await sendEmail({ to, subject: "Covert Tickets test message", text, html: textToHtml(text) }, accounts.email);
+          await sendEmail({ to, subject: "EventLink test message", text, html: textToHtml(text) }, accounts.email);
         } else {
           await sendSms(to.replace(/[\s()-]/g, ""), text, {}, accounts.sms);
         }

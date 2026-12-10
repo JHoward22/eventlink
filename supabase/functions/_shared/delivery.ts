@@ -5,7 +5,7 @@
  * stored by ticketing_store_integration). Messages go out through the team's own account when it
  * has one, otherwise through the platform's default, set with Supabase secrets:
  *
- *   Email  TICKETING_EMAIL_PROVIDER=resend   TICKETING_EMAIL_API_KEY=re_...   TICKETING_EMAIL_FROM="Covert Tickets <tickets@yourdomain.com>"
+ *   Email  TICKETING_EMAIL_PROVIDER=resend   TICKETING_EMAIL_API_KEY=re_...   TICKETING_EMAIL_FROM="EventLink <tickets@yourdomain.com>"
  *          TICKETING_EMAIL_PROVIDER=sendgrid TICKETING_EMAIL_API_KEY=SG...    TICKETING_EMAIL_FROM=...
  *   SMS    TICKETING_SMS_PROVIDER=twilio     TICKETING_SMS_ACCOUNT_SID=AC...  TICKETING_SMS_API_KEY=<auth token>
  *          TICKETING_SMS_FROM=+15551234567 (or a Messaging Service SID, MG...)

@@ -193,7 +193,7 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     expect(service).not.toContain(
       'pathname.startsWith("/app") || window.location.pathname.startsWith("/scan")',
     );
-    expect(service).toContain('path.startsWith("/events/")');
+    expect(service).toContain("return isFanRoute(path);");
     expect(service).toContain("throw new AccessCheckError(");
   });
 

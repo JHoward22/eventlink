@@ -3,7 +3,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 export const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers":
-    "authorization, x-client-info, apikey, content-type",
+    "authorization, x-client-info, apikey, content-type, x-eventlink-org",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
@@ -12,6 +12,15 @@ export const json = (body: unknown, status = 200) =>
     status,
     headers: { ...corsHeaders, "Content-Type": "application/json" },
   });
+
+/**
+ * The organization a staff screen is working in, sent by the app in the x-eventlink-org header.
+ * The database still checks the caller can open it; null means "the first one I can open".
+ */
+export function requestedOrg(request: Request): string | null {
+  const value = (request.headers.get("x-eventlink-org") || "").trim().toLowerCase();
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(value) ? value : null;
+}
 
 export const serviceClient = () =>
   createClient(

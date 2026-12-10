@@ -23,7 +23,7 @@ export function stripe(): Stripe {
     apiVersion: STRIPE_API_VERSION as Stripe.LatestApiVersion,
     httpClient: Stripe.createFetchHttpClient(),
     maxNetworkRetries: 2,
-    appInfo: { name: "covert-tickets" },
+    appInfo: { name: "eventlink" },
   });
   return cached;
 }

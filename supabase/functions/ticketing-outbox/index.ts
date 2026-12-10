@@ -3,6 +3,7 @@ import {
   corsHeaders,
   errorResponse,
   json,
+  requestedOrg,
   serviceClient,
 } from "../_shared/http.ts";
 import { publicPart, sha256, signCredential } from "../_shared/credentials.ts";
@@ -79,7 +80,7 @@ async function sendMessage(
   if (recipient.channel === "sms") return await sendSms(recipient.destination, message, meta, accounts.sms);
   return await sendEmail({
     to: recipient.destination,
-    subject: renderTemplate(subject, variables) || "An update from Covert Tickets",
+    subject: renderTemplate(subject, variables) || "An update from EventLink",
     text: message,
     html: textToHtml(message),
     relay: meta,
@@ -120,7 +121,7 @@ async function sendCampaignMessage(
   }
   return await deliverEmail({
     to: recipient.destination,
-    subject: renderTemplate(subject, variables) || "An update from Covert Tickets",
+    subject: renderTemplate(subject, variables) || "An update from EventLink",
     text: message,
     html: textToHtml(message) + (tracked ? openPixel(base, recipient.id!) : ""),
     relay: meta,
@@ -254,7 +255,7 @@ async function orderEmail(
   order: { email: string; orderId: string; eventId: string; buyerName: string; passes: Pass[] },
 ) {
   const { data: workspace } = await admin
-    .from("event_workspaces")
+    .from("events")
     .select("data")
     .eq("id", order.eventId)
     .maybeSingle();
@@ -316,7 +317,7 @@ async function orderEmail(
     html,
     attachments,
     relay: {
-      template: "covert-ticket-delivery",
+      template: "eventlink-ticket-delivery",
       data: { orderId: order.orderId, eventId: order.eventId, passes: order.passes },
     },
   };
@@ -337,7 +338,7 @@ Deno.serve(async (request) => {
       allowed = valid.data === true;
     }
     if (!allowed && request.headers.get("Authorization")) {
-      const access = await authenticatedClient(request).rpc("ticketing_my_access");
+      const access = await authenticatedClient(request).rpc("ticketing_my_access", { p_org: requestedOrg(request) });
       allowed = ["owner", "manager", "full"].includes(String((access.data as { level?: string } | null)?.level || ""));
     }
     if (!allowed) throw new Error("Access denied");

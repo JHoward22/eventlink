@@ -65,7 +65,7 @@ export async function fanCustomer(
   const existing = await lookup();
   if (existing || !create) return existing;
   const customer = await client.customers.create(
-    { email: user.email || undefined, metadata: { covert_user_id: user.id } },
+    { email: user.email || undefined, metadata: { eventlink_user_id: user.id } },
     { idempotencyKey: `fan-customer-${mode}-${user.id}` },
   );
   const { error } = await admin

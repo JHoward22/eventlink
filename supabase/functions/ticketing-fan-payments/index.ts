@@ -48,7 +48,7 @@ Deno.serve(async (request) => {
         customer: customer!,
         payment_method_types: ["card"],
         // Shown again at checkout: the fan saved it on purpose from their profile.
-        setup_intent_data: { metadata: { covert_user_id: user.id, source: "fan_profile" } },
+        setup_intent_data: { metadata: { eventlink_user_id: user.id, source: "fan_profile" } },
         success_url: withQuery(returnUrl, "cards=saved"),
         cancel_url: withQuery(returnUrl, "cards=cancelled"),
       });

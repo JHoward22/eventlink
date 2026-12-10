@@ -5,14 +5,16 @@ import {
   corsHeaders,
   errorResponse,
   json,
+  requestedOrg,
   serviceClient,
 } from "../_shared/http.ts";
 
 /**
- * Team & access › Add team member (Owner/Admin). Does what Covert OS's Settings › Admin › People
- * does (inviteTeamMember): a login with a temporary password (no email is sent), a pending Staff
- * membership and an invitation, so the person becomes active the first time they sign in to either
- * app. Their Covert Tickets access is set in the same step (ticketing_prepare_new_member).
+ * Team & access › Add team member (Owner/Admin of the organization being worked in). A new person
+ * gets a login with a temporary password (no email is sent); someone who already has an EventLink
+ * login (for example staff who also work for another promoter) keeps theirs. Either way they get a
+ * pending Staff membership and an invitation, and become active the next time they sign in. Their
+ * ticketing access is set in the same step (ticketing_prepare_new_member).
  */
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const INVITE_DAILY_LIMIT = 25;
@@ -50,9 +52,9 @@ Deno.serve(async (request) => {
       return json({ error: "Pick at least one event for door access." }, 422);
     }
 
-    // Owner/Admin of the team Covert Tickets opens (the same rule as Covert OS).
+    // Owner/Admin of the organization the app is working in.
     const mine = authenticatedClient(request);
-    const access = await mine.rpc("ticketing_my_access");
+    const access = await mine.rpc("ticketing_my_access", { p_org: requestedOrg(request) });
     const org = (access.data as { organizationId?: string } | null)?.organizationId;
     if (access.error || !org) throw new Error("Access denied");
     const role = await mine.rpc("current_org_role", { target_organization_id: org });
@@ -75,20 +77,26 @@ Deno.serve(async (request) => {
       throw new Refusal(`Limit reached (${INVITE_DAILY_LIMIT} new accounts per day). Try again tomorrow.`);
     }
 
-    const created = await admin.auth.admin.createUser({
-      email,
-      password: input.password,
-      email_confirm: true,
-      user_metadata: { display_name: input.displayName, requested_role: "crew", temporary_password: true },
-    });
-    if (created.error || !created.data.user) {
-      const message = created.error?.message ?? "Could not add the account";
-      if (/already (been )?registered|already exists/i.test(message)) {
-        throw new Refusal("This email already has an account. An Owner/Admin can add them to your team in Covert OS › Settings › Admin › People.");
-      }
-      throw new Error(message);
+    // Someone who already has an EventLink login joins with it; everyone else gets a new login.
+    const known = await admin.rpc("auth_user_id_for_email", { p_email: email });
+    if (known.error) throw new Error("Could not check the email");
+    let newUser = (known.data as string | null) || "";
+    const existingAccount = Boolean(newUser);
+    if (existingAccount) {
+      const current = await admin.from("organization_memberships").select("status,active")
+        .eq("organization_id", org).eq("user_id", newUser).maybeSingle();
+      if (current.error) throw new Error("Could not check your team");
+      if (current.data?.active) throw new Refusal("This person is already on your team.");
+    } else {
+      const created = await admin.auth.admin.createUser({
+        email,
+        password: input.password,
+        email_confirm: true,
+        user_metadata: { display_name: input.displayName, temporary_password: true },
+      });
+      if (created.error || !created.data.user) throw new Error(created.error?.message ?? "Could not add the account");
+      newUser = created.data.user.id;
     }
-    const newUser = created.data.user.id;
 
     // Anything that fails from here removes the new login, so nothing is left half-made.
     try {
@@ -96,7 +104,6 @@ Deno.serve(async (request) => {
         organization_id: org,
         user_id: newUser,
         role: "crew",
-        requested_role: "crew",
         status: "pending",
         active: false,
         invited_by: user.id,
@@ -122,10 +129,10 @@ Deno.serve(async (request) => {
     } catch (error) {
       await admin.from("invitations").delete().eq("organization_id", org).ilike("email", email).is("accepted_at", null);
       await admin.from("organization_memberships").delete().eq("organization_id", org).eq("user_id", newUser);
-      await admin.auth.admin.deleteUser(newUser);
+      if (!existingAccount) await admin.auth.admin.deleteUser(newUser);
       throw error;
     }
-    return json({ userId: newUser, email, level: input.level }, 201);
+    return json({ userId: newUser, email, level: input.level, existingAccount }, 201);
   } catch (error) {
     if (error instanceof Refusal) return json({ error: error.message }, 422);
     return errorResponse(error);

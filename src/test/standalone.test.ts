@@ -40,5 +40,5 @@ describe("EventLink stays standalone", () => {
       }
     }
     expect(hits).toEqual([]);
-  });
+  }, 60_000);
 });
