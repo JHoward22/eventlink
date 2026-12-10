@@ -180,12 +180,13 @@ Deno.serve(async (request) => {
     if (device.error) throw device.error;
     const membership = await admin
       .from("organization_memberships")
-      .select("role,active")
+      .select("role,active,status")
       .eq("organization_id", device.data.organization_id)
       .eq("user_id", user.id)
       .maybeSingle();
     if (
       !membership.data?.active ||
+      membership.data.status !== "active" ||
       !["owner_admin", "manager_producer"].includes(membership.data.role)
     )
       throw new Error("Access denied");

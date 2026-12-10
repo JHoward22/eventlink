@@ -94,13 +94,6 @@ Deno.serve(async (request) => {
         ),
         (b) => b.toString(16).padStart(2, "0"),
       ).join("");
-      const allowed = await admin.rpc("ticketing_consume_rate_limit", {
-        p_scope_hash: scope,
-        p_max_requests: 10,
-        p_window_seconds: 3600,
-      });
-      if (allowed.data !== true)
-        return json({ error: "That's 10 tests this hour. Try again later." }, 429);
       const to = input.to.trim().replace(input.channel === "sms" ? /[\s()-]/g : /^$/, "");
       if (input.channel === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
         return json(
@@ -112,6 +105,53 @@ Deno.serve(async (request) => {
         return json({ error: "This is a text: enter a mobile number like +15551234567." }, 422);
       }
       const accounts = await teamAccounts(admin, me.organizationId);
+      // A test goes to the person sending it. Through the team's own accounts any address is theirs
+      // to use; through EventLink's accounts it's only their own email or the phone on their profile.
+      if (
+        input.channel === "email" &&
+        !accounts.email &&
+        to.toLowerCase() !== String(user.email || "").toLowerCase()
+      ) {
+        return json({ error: `Tests go to your own email (${user.email}).` }, 422);
+      }
+      if (input.channel === "sms" && !accounts.sms) {
+        const profile = await admin
+          .from("profiles")
+          .select("phone_e164")
+          .eq("user_id", user.id)
+          .maybeSingle();
+        const own = String(profile.data?.phone_e164 || "");
+        if (!own)
+          return json(
+            { error: "Add your mobile number to your profile to send yourself a test text." },
+            422,
+          );
+        if (to !== own)
+          return json({ error: `Test texts go to the number on your profile (${own}).` }, 422);
+      }
+      const allowed = await admin.rpc("ticketing_consume_rate_limit", {
+        p_scope_hash: scope,
+        p_max_requests: 10,
+        p_window_seconds: 3600,
+      });
+      if (allowed.data !== true)
+        return json({ error: "That's 10 tests this hour. Try again later." }, 429);
+      const orgScope = Array.from(
+        new Uint8Array(
+          await crypto.subtle.digest(
+            "SHA-256",
+            new TextEncoder().encode(`test-message-org:${me.organizationId}`),
+          ),
+        ),
+        (b) => b.toString(16).padStart(2, "0"),
+      ).join("");
+      const orgAllowed = await admin.rpc("ticketing_consume_rate_limit", {
+        p_scope_hash: orgScope,
+        p_max_requests: 30,
+        p_window_seconds: 86400,
+      });
+      if (orgAllowed.data !== true)
+        return json({ error: "Your team has sent 30 tests today. Try again tomorrow." }, 429);
       try {
         if (input.channel === "email") {
           await sendEmail(
@@ -142,9 +182,15 @@ Deno.serve(async (request) => {
     const admin = serviceClient();
 
     if (input.action === "status") {
-      const [health, access, settings, payout] = await Promise.all([
-        admin.rpc("ticketing_delivery_health"),
-        mine.rpc("ticketing_my_access", { p_org: requestedOrg(request) }),
+      const access = await mine.rpc("ticketing_my_access", { p_org: requestedOrg(request) });
+      const platformOwner = Boolean(
+        (access.data as { platformOwner?: boolean } | null)?.platformOwner,
+      );
+      // Each team sees its own delivery queue; the platform-wide one is for the platform owner.
+      const [health, settings, payout] = await Promise.all([
+        platformOwner
+          ? admin.rpc("ticketing_delivery_health")
+          : admin.rpc("ticketing_org_delivery_health", { p_org: org }),
         admin
           .from("ticketing_platform_settings")
           .select("stripe_mode")
@@ -158,9 +204,6 @@ Deno.serve(async (request) => {
           .eq("organization_id", org)
           .maybeSingle(),
       ]);
-      const platformOwner = Boolean(
-        (access.data as { platformOwner?: boolean } | null)?.platformOwner,
-      );
       const emailDefault = platformEmailAccount();
       const smsDefault = platformSmsAccount();
       const stripeMode = (settings.data as { stripe_mode?: string } | null)?.stripe_mode || "off";

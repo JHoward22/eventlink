@@ -405,13 +405,15 @@ Deno.serve(async (request) => {
       const valid = await admin.rpc("ticketing_dispatch_token_valid", { p_token: token });
       allowed = valid.data === true;
     }
+    // Run totals cover every team, so only the dispatcher and the platform owner see them.
+    let showTotals = allowed;
     if (!allowed && request.headers.get("Authorization")) {
       const access = await authenticatedClient(request).rpc("ticketing_my_access", {
         p_org: requestedOrg(request),
       });
-      allowed = ["owner", "manager", "full"].includes(
-        String((access.data as { level?: string } | null)?.level || ""),
-      );
+      const me = access.data as { level?: string; platformOwner?: boolean } | null;
+      allowed = ["owner", "manager", "full"].includes(String(me?.level || ""));
+      showTotals = Boolean(me?.platformOwner);
     }
     if (!allowed) throw new Error("Access denied");
     accountCache.clear();
@@ -598,6 +600,7 @@ Deno.serve(async (request) => {
       p_failed: failed,
       p_error: failed ? lastJobError : null,
     });
+    if (!showTotals) return json({ ok: true });
     return json({ claimed: (jobs.data || []).length, succeeded, failed });
   } catch (error) {
     return errorResponse(error);
