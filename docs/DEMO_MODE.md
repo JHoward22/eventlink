@@ -13,7 +13,7 @@
 ## Turn the demo off
 
 1. Set `GLOBAL_DEMO_ENABLED = false` in `src/covert/demo/demoMode.ts`.
-2. Test and push the normal commit to `main`; do not rewrite Lovable history.
+2. Test and push the normal commit to `main`; do not rewrite published history.
 3. Delete the temporary user from Supabase Authentication. Its profile/contact rows cascade away.
 4. On a viewer's next visit, production mode ignores and best-effort clears the fake IndexedDB snapshot.
 

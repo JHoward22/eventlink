@@ -7,7 +7,7 @@ Covert Tickets currently runs through `MockTicketingService` with deterministic 
 ## Integration sequence
 
 1. Accept the standalone product in `VITE_DATA_MODE=mock`.
-2. Create a separate Lovable project and disposable Supabase sandbox.
+2. Create a disposable Supabase sandbox project.
 3. Implement the Supabase adapter against that sandbox.
 4. Validate RLS, staff assignments, inventory concurrency, realtime, webhooks, and scanner reconciliation.
 5. Compare this proposal with a read-only export of the Covert OS schema.

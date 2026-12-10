@@ -1,9 +1,0 @@
-[
- {"capability":"code/ui","source":"Vite React SPA","outcome":"migrate","status":"done","next_action":"none"},
- {"capability":"routes","source":"/app/*, /events/:id, /tickets, /scan","outcome":"migrate","status":"done","next_action":"none"},
- {"capability":"data store","source":"IndexedDB mock workspace (by design, no backend)","outcome":"keep as-is","status":"done","next_action":"Move to Lovable Cloud when user approves real backend"},
- {"capability":"auth","source":"none (role switcher demo)","outcome":"n/a","status":"accepted","next_action":"none"},
- {"capability":"payments/email/sms","source":"simulated only","outcome":"keep simulated","status":"done","next_action":"none"},
- {"capability":"images","source":"4 event photos","outcome":"migrate","status":"done","next_action":"none"},
- {"capability":"tests","source":"vitest MockTicketingService.test.ts","outcome":"migrate","status":"pending-verify","next_action":"run"}
-]

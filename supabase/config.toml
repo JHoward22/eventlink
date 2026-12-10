@@ -1,4 +1,4 @@
-project_id = "dmutcdvqcmchoqqvaftg"
+project_id = "eventlink"
 
 [functions.ticketing-vip-inquiry]
 verify_jwt = true

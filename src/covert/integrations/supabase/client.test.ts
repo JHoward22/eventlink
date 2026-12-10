@@ -5,12 +5,12 @@ describe("global demo Supabase request firewall", () => {
   it("allows only Supabase Auth endpoints", () => {
     expect(
       isAllowedDemoSupabaseRequest(
-        "https://dmutcdvqcmchoqqvaftg.supabase.co/auth/v1/token?grant_type=password",
+        "https://project-ref.supabase.co/auth/v1/token?grant_type=password",
       ),
     ).toBe(true);
     expect(
       isAllowedDemoSupabaseRequest(
-        new Request("https://dmutcdvqcmchoqqvaftg.supabase.co/auth/v1/logout"),
+        new Request("https://project-ref.supabase.co/auth/v1/logout"),
       ),
     ).toBe(true);
 
@@ -22,7 +22,7 @@ describe("global demo Supabase request firewall", () => {
       "/storage/v1/object/tickets/demo.png",
     ]) {
       expect(
-        isAllowedDemoSupabaseRequest(`https://dmutcdvqcmchoqqvaftg.supabase.co${path}`),
+        isAllowedDemoSupabaseRequest(`https://project-ref.supabase.co${path}`),
       ).toBe(false);
     }
   });

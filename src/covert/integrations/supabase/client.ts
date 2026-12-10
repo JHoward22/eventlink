@@ -2,16 +2,12 @@
 import { createClient } from "@supabase/supabase-js";
 import { isGlobalDemoMode } from "../../demo/demoMode";
 
-// The ticketing app and Covert OS intentionally share this Supabase project.
-// These are public browser credentials (not the service-role secret), so the
-// app can still connect when Lovable does not inject environment variables for
-// a Supabase project already attached to the OS Lovable project.
-const SHARED_SUPABASE_URL = "https://dmutcdvqcmchoqqvaftg.supabase.co";
-const SHARED_SUPABASE_PUBLISHABLE_KEY = "sb_publishable_g1CwOqH6s9wkT6ukjKDURQ_bSohj1Uq";
-
-const url = import.meta.env.VITE_SUPABASE_URL?.trim() || SHARED_SUPABASE_URL;
-const publishableKey =
-  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || SHARED_SUPABASE_PUBLISHABLE_KEY;
+// EventLink has its own Supabase project. Its public browser values come only
+// from the build environment (Vercel project settings or a local .env); there is
+// deliberately no hardcoded fallback, so a missing value fails loudly instead of
+// connecting to some other project.
+const url = import.meta.env.VITE_SUPABASE_URL?.trim() || "";
+const publishableKey = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY?.trim() || "";
 
 export const hasSupabaseConfig = Boolean(url && publishableKey);
 
@@ -19,7 +15,7 @@ export function isAllowedDemoSupabaseRequest(input: RequestInfo | URL) {
   const target =
     typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   try {
-    return new URL(target, url).pathname.startsWith("/auth/v1");
+    return new URL(target, url || undefined).pathname.startsWith("/auth/v1");
   } catch {
     return false;
   }

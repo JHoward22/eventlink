@@ -126,8 +126,8 @@ export function loadedAssetUrls(): string[] {
 
 /**
  * Registers the service worker (sw.js) for the whole site, so the app can be installed and opens
- * without a signal, then hands it the code files already loaded. Skipped in local development and
- * Lovable's editor preview so it never interferes with live reload.
+ * without a signal, then hands it the code files already loaded. Skipped in local development so
+ * it never interferes with live reload.
  */
 export function registerServiceWorker() {
   if (typeof window === "undefined" || !("serviceWorker" in navigator)) return;
