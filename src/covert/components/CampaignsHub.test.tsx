@@ -8,8 +8,14 @@ vi.mock("../services", () => ({ getTicketingService: () => service }));
 import { AlertsHubView } from "./AlertsCRMViews";
 
 const event = {
-  id: "EV-1", name: "Spring Clash", status: "Live", tiers: [], date: "2099-05-02", venue: "Hall",
-  doorsTime: "19:00", timezone: "America/New_York",
+  id: "EV-1",
+  name: "Spring Clash",
+  status: "Live",
+  tiers: [],
+  date: "2099-05-02",
+  venue: "Hall",
+  doorsTime: "19:00",
+  timezone: "America/New_York",
 } as never;
 const sent = (i: number, patch: Partial<Campaign> = {}): Campaign => ({
   id: `c${i}`,
@@ -49,7 +55,10 @@ beforeEach(() => {
 
 describe("Campaigns", () => {
   it("splits New, Upcoming, Sent and Automations into tabs", () => {
-    renderHub([sent(1), sent(2, { status: "scheduled", scheduledFor: new Date(Date.now() + 864e5).toISOString() })]);
+    renderHub([
+      sent(1),
+      sent(2, { status: "scheduled", scheduledFor: new Date(Date.now() + 864e5).toISOString() }),
+    ]);
     for (const name of [/^New$/, /Upcoming · 1/, /^Sent$/, /^Automations$/]) {
       expect(screen.getByRole("tab", { name })).toBeInTheDocument();
     }
@@ -60,7 +69,9 @@ describe("Campaigns", () => {
   it("explains why nobody can get the message instead of putting it on the button", async () => {
     renderHub();
     expect(
-      await screen.findByText(/Nobody has a ticket to this event yet. Ticket buyers and RSVPs join this audience automatically./),
+      await screen.findByText(
+        /Nobody has a ticket to this event yet. Ticket buyers and RSVPs join this audience automatically./,
+      ),
     ).toBeInTheDocument();
     const button = screen.getByRole("button", { name: /^Send$/ });
     expect(button).toBeDisabled();
@@ -69,19 +80,33 @@ describe("Campaigns", () => {
 
   it("offers the other channel when people match but haven't opted in to this one", async () => {
     service.previewAudience.mockImplementation((_def: unknown, channel: string) =>
-      Promise.resolve(channel === "sms" ? { email: 0, sms: 0, unique: 0, matched: 12 } : { email: 9, sms: 0, unique: 9, matched: 12 }),
+      Promise.resolve(
+        channel === "sms"
+          ? { email: 0, sms: 0, unique: 0, matched: 12 }
+          : { email: 9, sms: 0, unique: 9, matched: 12 },
+      ),
     );
     renderHub();
-    expect(await screen.findByText(/12 people match, but none of them have opted in to SMS/)).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: /Send by email instead · 9 people can get it/ }));
-    await waitFor(() => expect(service.previewAudience).toHaveBeenLastCalledWith(expect.anything(), "email"));
+    expect(
+      await screen.findByText(/12 people match, but none of them have opted in to SMS/),
+    ).toBeInTheDocument();
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Send by email instead · 9 people can get it/ }),
+    );
+    await waitFor(() =>
+      expect(service.previewAudience).toHaveBeenLastCalledWith(expect.anything(), "email"),
+    );
   });
 
   it("groups sent messages by month, keeps rows compact and shows more on request", () => {
     renderHub(Array.from({ length: 20 }, (_, i) => sent(i)));
     fireEvent.click(screen.getByRole("tab", { name: /^Sent$/ }));
     expect(screen.getByText("All · 20")).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { expanded: false }).filter((b) => /Blast/.test(b.textContent || ""))).toHaveLength(15);
+    expect(
+      screen
+        .getAllByRole("button", { expanded: false })
+        .filter((b) => /Blast/.test(b.textContent || "")),
+    ).toHaveLength(15);
     fireEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
     expect(screen.getAllByText(/^Blast \d+$/)).toHaveLength(20);
     expect(screen.queryByText("Message 3")).not.toBeInTheDocument();
@@ -98,7 +123,9 @@ describe("Campaigns", () => {
   });
 
   it("lists upcoming messages with Send now and Cancel behind a tap", () => {
-    renderHub([sent(4, { status: "scheduled", scheduledFor: new Date(Date.now() + 864e5).toISOString() })]);
+    renderHub([
+      sent(4, { status: "scheduled", scheduledFor: new Date(Date.now() + 864e5).toISOString() }),
+    ]);
     fireEvent.click(screen.getByRole("tab", { name: /Upcoming/ }));
     const row = screen.getByRole("button", { name: /Blast 4/ });
     expect(within(row).getByText(/^Sends /)).toBeInTheDocument();
@@ -108,10 +135,21 @@ describe("Campaigns", () => {
   });
 
   it("shows each sent message's results: sent, opened, clicked and failed", () => {
-    renderHub([sent(2, { channel: "email", deliveredCount: 200, emailSentCount: 200, openCount: 90, clickCount: 30, failedCount: 4 })]);
+    renderHub([
+      sent(2, {
+        channel: "email",
+        deliveredCount: 200,
+        emailSentCount: 200,
+        openCount: 90,
+        clickCount: 30,
+        failedCount: 4,
+      }),
+    ]);
     fireEvent.click(screen.getByRole("tab", { name: /^Sent$/ }));
     const row = screen.getByRole("button", { name: /Blast 2/ });
-    expect(within(row).getByText(/200 sent · 45% opened · 15% clicked · 4 failed/)).toBeInTheDocument();
+    expect(
+      within(row).getByText(/200 sent · 45% opened · 15% clicked · 4 failed/),
+    ).toBeInTheDocument();
     fireEvent.click(row);
     const results = screen.getByLabelText("Results");
     expect(within(results).getByText("Opened")).toBeInTheDocument();
@@ -121,7 +159,15 @@ describe("Campaigns", () => {
   });
 
   it("texts show Twilio-confirmed deliveries and no open rate", () => {
-    renderHub([sent(3, { channel: "sms", deliveredCount: 50, confirmedCount: 48, clickCount: 5, emailSentCount: 0 })]);
+    renderHub([
+      sent(3, {
+        channel: "sms",
+        deliveredCount: 50,
+        confirmedCount: 48,
+        clickCount: 5,
+        emailSentCount: 0,
+      }),
+    ]);
     fireEvent.click(screen.getByRole("tab", { name: /^Sent$/ }));
     fireEvent.click(screen.getByRole("button", { name: /Blast 3/ }));
     const results = screen.getByLabelText("Results");
@@ -133,7 +179,9 @@ describe("Campaigns", () => {
     service.sendTestMessage.mockResolvedValue(undefined);
     renderHub();
     fireEvent.click(screen.getByRole("button", { name: "Doors tonight" }));
-    fireEvent.change(screen.getByLabelText("Send a test to"), { target: { value: "+15555550100" } });
+    fireEvent.change(screen.getByLabelText("Send a test to"), {
+      target: { value: "+15555550100" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /Send test/ }));
     await waitFor(() => expect(service.sendTestMessage).toHaveBeenCalled());
     const sentTest = service.sendTestMessage.mock.calls[0][0];
@@ -145,10 +193,14 @@ describe("Campaigns", () => {
   });
 
   it("shows why a test didn't send", async () => {
-    service.sendTestMessage.mockRejectedValue(new Error("SMS delivery is not set up. Connect Twilio in Settings › Integrations."));
+    service.sendTestMessage.mockRejectedValue(
+      new Error("SMS delivery is not set up. Connect Twilio in Settings › Integrations."),
+    );
     renderHub();
     fireEvent.click(screen.getByRole("button", { name: "Doors tonight" }));
-    fireEvent.change(screen.getByLabelText("Send a test to"), { target: { value: "+15555550100" } });
+    fireEvent.change(screen.getByLabelText("Send a test to"), {
+      target: { value: "+15555550100" },
+    });
     fireEvent.click(screen.getByRole("button", { name: /Send test/ }));
     expect(await screen.findByText(/Connect Twilio in Settings/)).toBeInTheDocument();
   });
@@ -169,7 +221,13 @@ describe("Campaigns", () => {
   });
 
   it("on an event's Marketing tab shows only that event's messages and automations", () => {
-    const other = { id: "EV-2", name: "Other Show", status: "Live", tiers: [], date: "2099-06-01" } as never;
+    const other = {
+      id: "EV-2",
+      name: "Other Show",
+      status: "Live",
+      tiers: [],
+      date: "2099-06-01",
+    } as never;
     render(
       <AlertsHubView
         embedded
@@ -178,10 +236,31 @@ describe("Campaigns", () => {
         events={[event, other]}
         campaigns={[sent(1, { eventId: "EV-1" }), sent(2, { eventId: "EV-2" })]}
         onSendCampaign={vi.fn()}
-        automations={[
-          { id: "a1", name: "Mine", eventId: "EV-1", enabled: true, triggerKind: "before_doors", delaySeconds: -3600, channel: "sms", template: "x", sentCount: 0 },
-          { id: "a2", name: "Every event", enabled: true, triggerKind: "order_confirmed", delaySeconds: 0, channel: "email", template: "y", sentCount: 0 },
-        ] as never}
+        automations={
+          [
+            {
+              id: "a1",
+              name: "Mine",
+              eventId: "EV-1",
+              enabled: true,
+              triggerKind: "before_doors",
+              delaySeconds: -3600,
+              channel: "sms",
+              template: "x",
+              sentCount: 0,
+            },
+            {
+              id: "a2",
+              name: "Every event",
+              enabled: true,
+              triggerKind: "order_confirmed",
+              delaySeconds: 0,
+              channel: "email",
+              template: "y",
+              sentCount: 0,
+            },
+          ] as never
+        }
         onToggleAutomation={vi.fn()}
         onUpdateAutomation={vi.fn()}
         onCreateAutomation={vi.fn()}
@@ -197,6 +276,8 @@ describe("Campaigns", () => {
     expect(screen.queryByText("Blast 2")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("tab", { name: /^Automations · 1$/ }));
     fireEvent.click(screen.getByRole("button", { name: "Help: Automations" }));
-    expect(screen.getByRole("dialog")).toHaveTextContent(/for this event only\. 1 more for every event also apply/);
+    expect(screen.getByRole("dialog")).toHaveTextContent(
+      /for this event only\. 1 more for every event also apply/,
+    );
   });
 });
