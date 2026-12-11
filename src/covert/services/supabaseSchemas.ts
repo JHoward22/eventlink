@@ -271,7 +271,14 @@ export const financeOverviewSchema = z.object({
     bps: z.coerce.number(),
     fixedMinor: z.coerce.number(),
     capMinor: z.coerce.number().nullable().optional(),
+    shareBps: z.coerce.number().catch(6000),
+    stripeBps: z.coerce.number().catch(290),
+    stripeFixedMinor: z.coerce.number().catch(30),
+    instantBps: z.coerce.number().catch(100),
+    instantMinMinor: z.coerce.number().catch(50),
+    instantPassThrough: z.boolean().catch(true),
   }),
+  payoutsInEventLink: z.boolean().catch(true),
 });
 
 export const financeSummarySchema = z.object({
@@ -283,6 +290,25 @@ export const financeSummarySchema = z.object({
   cashMinor: minor,
   orders: z.coerce.number(),
   disputed: z.coerce.number(),
+  eventLinkFeesMinor: minor.catch(0),
+  stripeFeesMinor: minor.catch(0),
+  recentOrders: z
+    .array(
+      z.object({
+        orderId: z.string(),
+        eventId: z.string(),
+        at: z.string(),
+        buyer: z.string().catch(""),
+        totalMinor: minor,
+        serviceFeeMinor: minor,
+        eventLinkFeeMinor: minor,
+        stripeFeeMinor: minor,
+        stripeFeeEstimated: z.boolean().catch(true),
+        youReceiveMinor: minor,
+        refundedMinor: minor,
+      }),
+    )
+    .catch([]),
   daily: z.array(z.object({ day: z.string(), grossMinor: minor, refundsMinor: minor })),
   events: z.array(
     z.object({
@@ -411,5 +437,24 @@ export const teamInvitationsSchema = z.array(
     invitedBy: z.string(),
     invitedAt: z.string(),
     expiresAt: z.string(),
+  }),
+);
+
+export const disputeListSchema = z.array(
+  z.object({
+    id: z.string().uuid(),
+    orderId: z.string().nullable(),
+    amountMinor: z.coerce.number(),
+    currency: z.string(),
+    reason: z.string(),
+    status: z.string(),
+    evidenceDueBy: z.string().nullable(),
+    evidenceStaged: z.boolean(),
+    evidenceSubmittedAt: z.string().nullable(),
+    note: z.string().catch(""),
+    outcome: z.enum(["won", "lost"]).nullable(),
+    buyer: z.string().catch(""),
+    eventName: z.string().catch(""),
+    createdAt: z.string(),
   }),
 );

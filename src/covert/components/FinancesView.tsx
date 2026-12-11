@@ -31,6 +31,8 @@ import {
 } from "./MobileShell";
 import { RefundSheet, isRefundable } from "./RefundSheet";
 import { HelpButton } from "./HelpButton";
+import { DisputesCard, PerTicketCard, RecentOrdersCard } from "./FinanceSplit";
+import { instantPayoutFeeMinor, toMinor } from "../fees";
 import { formatDay, formatEventDate } from "../dates";
 
 const money = (value: number, currency = "USD") =>
@@ -219,14 +221,21 @@ export function FinancesView({
               </p>
             </div>
           </div>
-          <Button
-            variant="gold"
-            className="w-full"
-            disabled={!overview || overview.balance.available <= 0 || !account?.payoutsEnabled}
-            onClick={() => setWithdrawOpen(true)}
-          >
-            <ArrowDownToLine size={16} /> Withdraw
-          </Button>
+          {overview && !overview.payoutsInEventLink ? (
+            <p className="text-[12px] text-[#8C92A0]">
+              Your Stripe account pays out on its own schedule. Open Manage to change it or
+              withdraw.
+            </p>
+          ) : (
+            <Button
+              variant="gold"
+              className="w-full"
+              disabled={!overview || overview.balance.available <= 0 || !account?.payoutsEnabled}
+              onClick={() => setWithdrawOpen(true)}
+            >
+              <ArrowDownToLine size={16} /> Withdraw
+            </Button>
+          )}
           {overview && !account?.payoutsEnabled && account?.status !== "not_connected" && (
             <p className="text-[11px] text-[#8C92A0]">
               Withdrawals open once Stripe finishes verifying your account.
@@ -288,7 +297,10 @@ export function FinancesView({
           {summary && (
             <p className="text-[11px] text-[#676C7A]">
               {summary.orders} paid orders. Buyers also paid {money(summary.fees, currency)} in
-              service fees on top of the ticket price; that isn't taken from your sales.
+              service fees on top of the ticket price; that isn't taken from your sales. Of that,
+              EventLink's fee was {money(summary.eventLinkFees, currency)} and Stripe's card fees
+              were about {money(summary.stripeFees, currency)}; the rest of the service fee is
+              yours.
               {summary.disputed
                 ? ` ${summary.disputed} order${summary.disputed === 1 ? " is" : "s are"} disputed.`
                 : ""}
@@ -297,12 +309,20 @@ export function FinancesView({
         </section>
 
         <section className="space-y-3">
+          <StickySectionHeader label="Fees" />
+          {overview && <PerTicketCard overview={overview} />}
+          {summary && <RecentOrdersCard summary={summary} currency={currency} />}
+        </section>
+
+        <DisputesCard showToast={showToast} />
+
+        <section className="space-y-3">
           <StickySectionHeader label="Refunds" />
           <HelpButton title="Refunds" label="How refunds work">
             <p>Buyers get back what they paid, service fee included.</p>
             <p>
-              Refunds come out of your Stripe balance. The platform keeps the service fee it
-              collected, so your balance covers the fee part.
+              Refunds come out of your Stripe balance (card sales are paid into your own Stripe
+              account). EventLink keeps its fee, so your balance covers that part.
             </p>
             <p>
               Refund a whole order, chosen tickets or a custom amount. Refunded tickets stop working
@@ -588,7 +608,7 @@ function AccountBanner({
   );
 }
 
-function WithdrawSheet({
+export function WithdrawSheet({
   overview,
   onClose,
   onWithdraw,
@@ -597,17 +617,25 @@ function WithdrawSheet({
   onClose: () => void;
   onWithdraw: (amount: number, method: "standard" | "instant") => Promise<void>;
 }) {
-  const { balance, account } = overview;
+  const { balance, account, fee } = overview;
   const instantOk = account.instantEligible && balance.instantAvailable > 0;
   const [method, setMethod] = useState<"standard" | "instant">("standard");
-  const max =
-    method === "instant"
-      ? Math.min(balance.instantAvailable, balance.available)
-      : balance.available;
   const [amount, setAmount] = useState(balance.available);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const valid = amount >= 1 && amount <= max + 0.001;
+  // Stripe's instant payout price, passed on at cost (EventLink adds nothing).
+  const instantFee = (value: number) =>
+    fee.instantPassThrough ? instantPayoutFeeMinor(fee, toMinor(value)) / 100 : 0;
+  const instantRate = `${fee.instantBps / 100}% (at least ${money(fee.instantMinMinor / 100, balance.currency)})`;
+  const max =
+    method === "instant"
+      ? Math.max(
+          0,
+          Math.min(balance.instantAvailable, balance.available - instantFee(balance.available)),
+        )
+      : balance.available;
+  const cost = method === "instant" ? instantFee(amount) : 0;
+  const valid = amount >= 1 && amount <= max + 0.001 && amount + cost <= balance.available + 0.001;
 
   return (
     <div
@@ -656,7 +684,9 @@ function WithdrawSheet({
                 id: "instant",
                 title: "Instant",
                 note: instantOk
-                  ? "Arrives in minutes · Stripe charges a small fee (about 1.5%)"
+                  ? fee.instantPassThrough
+                    ? `Arrives in minutes · Stripe charges ${instantRate}`
+                    : "Arrives in minutes"
                   : "Not available for this bank account",
                 ok: instantOk,
               },
@@ -670,7 +700,16 @@ function WithdrawSheet({
               onClick={() => {
                 setMethod(option.id);
                 if (option.id === "instant")
-                  setAmount((a) => Math.min(a, balance.instantAvailable));
+                  setAmount((a) =>
+                    Math.max(
+                      0,
+                      Math.min(
+                        a,
+                        balance.instantAvailable,
+                        balance.available - instantFee(balance.available),
+                      ),
+                    ),
+                  );
               }}
               className={`w-full rounded-xl border px-3 py-2.5 text-left disabled:opacity-40 ${method === option.id ? "border-[#F5A524]/50 bg-[#232734]" : "border-white/[0.08] bg-[#0B0C10]"}`}
             >
@@ -679,6 +718,13 @@ function WithdrawSheet({
             </button>
           ))}
         </div>
+        {method === "instant" && cost > 0 && (
+          <p className="text-[12px] text-[#8C92A0]">
+            Stripe&apos;s instant fee: {money(cost, balance.currency)}, taken from your balance
+            (EventLink adds nothing). You receive {money(valid ? amount : 0, balance.currency)} in
+            minutes.
+          </p>
+        )}
         {error && (
           <p className="rounded-xl bg-red-500/10 p-3 text-[12px] text-red-300" role="alert">
             {error}

@@ -16,6 +16,7 @@ import type {
   AccessInfo,
   TeamMember,
   TeamInvitation,
+  Dispute,
   AudienceDefinition,
   AudiencePreview,
   FinanceOverview,
@@ -44,7 +45,6 @@ import type {
   EventLinkInput,
   NewTeamMemberInput,
   PublicEventDetails,
-  SavedCardsStatus,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -81,6 +81,7 @@ import {
   schemaVersionSchema,
   staffOrderResultSchema,
   teamInvitationsSchema,
+  disputeListSchema,
 } from "./supabaseSchemas";
 import { isPastEventDate } from "../eventLifecycle";
 import { friendlySaveError, normalizeSetup, setupProblems, slugify } from "../ticketSetup";
@@ -239,22 +240,6 @@ const publicEventDetailsSchema = z
   })
   .nullable();
 const publicContactSchema = z.object({ email: z.string().nullable().catch(null) });
-const savedCardsSchema = z.object({
-  available: z.boolean(),
-  methods: z
-    .array(
-      z.object({
-        id: z.string(),
-        brand: z.string(),
-        last4: z.string(),
-        expMonth: z.number(),
-        expYear: z.number(),
-        wallet: z.string().nullable(),
-        expired: z.boolean(),
-      }),
-    )
-    .catch([]),
-});
 
 const teamSchema = z.array(
   z.object({
@@ -2191,7 +2176,14 @@ export class SupabaseTicketingService implements TicketingService {
         bps: data.fee.bps,
         fixed: data.fee.fixedMinor / 100,
         ...(data.fee.capMinor != null ? { cap: data.fee.capMinor / 100 } : {}),
+        shareBps: data.fee.shareBps,
+        stripeBps: data.fee.stripeBps,
+        stripeFixedMinor: data.fee.stripeFixedMinor,
+        instantBps: data.fee.instantBps,
+        instantMinMinor: data.fee.instantMinMinor,
+        instantPassThrough: data.fee.instantPassThrough,
       },
+      payoutsInEventLink: data.payoutsInEventLink,
     };
   }
 
@@ -2224,6 +2216,21 @@ export class SupabaseTicketingService implements TicketingService {
       cash: data.cashMinor,
       orders: data.orders,
       disputed: data.disputed,
+      eventLinkFees: data.eventLinkFeesMinor,
+      stripeFees: data.stripeFeesMinor,
+      recentOrders: data.recentOrders.map((o) => ({
+        orderId: o.orderId,
+        eventId: o.eventId,
+        at: o.at,
+        buyer: o.buyer,
+        total: o.totalMinor,
+        serviceFee: o.serviceFeeMinor,
+        eventLinkFee: o.eventLinkFeeMinor,
+        stripeFee: o.stripeFeeMinor,
+        stripeFeeEstimated: o.stripeFeeEstimated,
+        youReceive: o.youReceiveMinor,
+        refunded: o.refundedMinor,
+      })),
       daily: data.daily.map((d) => ({ date: d.day, gross: d.grossMinor, refunds: d.refundsMinor })),
       events: data.events.map((e) => ({
         eventId: e.eventId,
@@ -3004,14 +3011,35 @@ export class SupabaseTicketingService implements TicketingService {
             createdAt: z.string(),
           }),
         ),
+        fees: z
+          .object({
+            serviceFeeMinor: z.coerce.number(),
+            eventLinkFeeMinor: z.coerce.number(),
+            stripeFeeMinor: z.coerce.number(),
+            stripeFeeEstimated: z.boolean(),
+            youReceiveMinor: z.coerce.number(),
+          })
+          .nullable()
+          .optional()
+          .catch(null),
       }),
     );
+    const { fees, ...rest } = data;
     return {
-      ...data,
+      ...rest,
       refunds: data.refunds.map(({ amountMinor, ...refund }) => ({
         ...refund,
         amount: amountMinor / 100,
       })),
+      fees: fees
+        ? {
+            serviceFee: fees.serviceFeeMinor / 100,
+            eventLinkFee: fees.eventLinkFeeMinor / 100,
+            stripeFee: fees.stripeFeeMinor / 100,
+            stripeFeeEstimated: fees.stripeFeeEstimated,
+            youReceive: fees.youReceiveMinor / 100,
+          }
+        : null,
     };
   }
   async resendOrderTickets(orderIds: string[]): Promise<ResendResult> {
@@ -3090,19 +3118,18 @@ export class SupabaseTicketingService implements TicketingService {
       )
     ).email;
   }
-  async listSavedCards(): Promise<SavedCardsStatus> {
-    return this.invoke("ticketing-fan-payments", { action: "list" }, savedCardsSchema);
+  async listDisputes(): Promise<Dispute[]> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Disputes");
+    return this.rpc("ticketing_list_disputes", { p_org: getCurrentOrgId() }, disputeListSchema);
   }
-  async addSavedCard(returnUrl: string): Promise<{ redirectUrl: string }> {
-    return this.invoke(
-      "ticketing-fan-payments",
-      { action: "add", returnUrl },
-      z.object({ redirectUrl: z.string().url() }),
+  async submitDisputeEvidence(disputeId: string, note: string): Promise<Dispute[]> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "Disputes");
+    await this.invoke(
+      "ticketing-finance",
+      { action: "submit_dispute", disputeId, note },
+      z.unknown(),
     );
-  }
-  async removeSavedCard(paymentMethodId: string): Promise<SavedCardsStatus> {
-    await this.invoke("ticketing-fan-payments", { action: "remove", paymentMethodId }, z.unknown());
-    return this.listSavedCards();
+    return this.listDisputes();
   }
   async setStaffAccess(userId: string, level: StaffAccessChoice): Promise<TeamMember[]> {
     this.requireSchema(ACCESS_SCHEMA_VERSION, "Team & access");

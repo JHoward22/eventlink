@@ -6,6 +6,7 @@ import type {
   AutomationRule,
   Campaign,
   Customer,
+  Dispute,
   Event,
   EventCategory,
   EventLink,
@@ -1097,6 +1098,29 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
     };
   });
 
+  // One open chargeback on a card order, with EventLink's evidence draft ready for the promoter.
+  // The demo order already marked disputed above gets the matching dispute record.
+  const mockDisputes: Dispute[] = disputed
+    ? [
+        {
+          id: "00000000-0000-4000-8000-0000000d1500",
+          orderId: disputed.id,
+          amountMinor: Math.round(disputed.total * 100),
+          currency: "USD",
+          reason: "fraudulent",
+          status: "needs_response",
+          evidenceDueBy: iso(anchor.getTime() + 9 * DAY_MS),
+          evidenceStaged: true,
+          evidenceSubmittedAt: null,
+          note: "",
+          outcome: null,
+          buyer: disputed.customerName,
+          eventName: disputed.eventName,
+          createdAt: iso(anchor.getTime() - 2 * DAY_MS),
+        },
+      ]
+    : [];
+
   const mockFinance: MockFinanceState = {
     platform: { ...platform },
     feeOverrides: {},
@@ -1186,6 +1210,7 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
     mockLinks,
     mockOrderSources,
     mockPublicDetails,
+    mockDisputes,
     events,
     customers,
     tickets: tickets.sort((a, b) => {

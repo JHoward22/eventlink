@@ -428,7 +428,40 @@ export interface FinanceOverview {
   account: PayoutAccount;
   balance: { available: number; pending: number; instantAvailable: number; currency: string };
   payouts: PayoutRecord[];
-  fee: { bps: number; fixed: number; cap?: number };
+  fee: {
+    bps: number;
+    fixed: number;
+    cap?: number;
+    /** EventLink keeps this share (basis points) of the service fee left after Stripe's estimated fee. */
+    shareBps: number;
+    /** Estimated Stripe card fee: basis points of the charge plus a fixed amount in cents. */
+    stripeBps: number;
+    stripeFixedMinor: number;
+    /** Stripe's instant payout price (passed on at cost when instantPassThrough). */
+    instantBps: number;
+    instantMinMinor: number;
+    instantPassThrough: boolean;
+  };
+  /** Withdraw happens here (Express accounts); Standard accounts use their own Stripe dashboard. */
+  payoutsInEventLink: boolean;
+}
+
+/** A buyer's chargeback on a promoter's payment (amounts in cents). */
+export interface Dispute {
+  id: string;
+  orderId: string | null;
+  amountMinor: number;
+  currency: string;
+  reason: string;
+  status: string;
+  evidenceDueBy: string | null;
+  evidenceStaged: boolean;
+  evidenceSubmittedAt: string | null;
+  note: string;
+  outcome: "won" | "lost" | null;
+  buyer: string;
+  eventName: string;
+  createdAt: string;
 }
 
 export interface FinanceSummary {
@@ -440,6 +473,23 @@ export interface FinanceSummary {
   cash: number;
   orders: number;
   disputed: number;
+  /** EventLink's fees and Stripe's fees on these orders (dollars; Stripe's is estimated until known). */
+  eventLinkFees: number;
+  stripeFees: number;
+  /** The latest card orders and how each one's money split (dollars). */
+  recentOrders: {
+    orderId: string;
+    eventId: string;
+    at: string;
+    buyer: string;
+    total: number;
+    serviceFee: number;
+    eventLinkFee: number;
+    stripeFee: number;
+    stripeFeeEstimated: boolean;
+    youReceive: number;
+    refunded: number;
+  }[];
   daily: { date: string; gross: number; refunds: number }[];
   events: { eventId: string; name: string; gross: number; refunds: number; orders: number }[];
 }
@@ -537,23 +587,6 @@ export type PublicEventDetails = {
   organizerName: string;
   /** The team's public contact email (Settings), or null when they haven't set one. */
   contactEmail: string | null;
-};
-
-/** A card a signed-in fan saved (Stripe keeps the number). */
-export type SavedCard = {
-  id: string;
-  brand: string;
-  last4: string;
-  expMonth: number;
-  expYear: number;
-  wallet: string | null;
-  expired: boolean;
-};
-
-export type SavedCardsStatus = {
-  /** False until card payments are set up on the platform. */
-  available: boolean;
-  methods: SavedCard[];
 };
 
 export type NewTeamMemberInput = {
@@ -663,6 +696,14 @@ export interface OrderDetails {
     resend: boolean;
   }[];
   refunds: { amount: number; status: string; reason: string; createdAt: string }[];
+  /** Card orders: how the money split, in dollars (Stripe's fee is estimated until Stripe reports it). */
+  fees?: {
+    serviceFee: number;
+    eventLinkFee: number;
+    stripeFee: number;
+    stripeFeeEstimated: boolean;
+    youReceive: number;
+  } | null;
 }
 
 export type ResendResult = { queued: number; skipped: { orderId: string; reason: string }[] };

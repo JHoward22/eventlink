@@ -27,6 +27,7 @@ import type {
   StaffAccessChoice,
   TeamMember,
   TeamInvitation,
+  Dispute,
   ConnectEmailInput,
   ConnectSmsInput,
   IntegrationsStatus,
@@ -34,7 +35,6 @@ import type {
   EventLinkInput,
   NewTeamMemberInput,
   PublicEventDetails,
-  SavedCardsStatus,
   OrderDetails,
   OrderSource,
   ResendResult,
@@ -82,6 +82,7 @@ export interface TicketingSnapshot {
   mockLinks?: Record<string, EventLink[]>;
   mockOrderSources?: Record<string, OrderSource>;
   mockPublicDetails?: Record<string, PublicEventDetails>;
+  mockDisputes?: Dispute[];
 }
 
 export interface MockFinanceState {
@@ -252,11 +253,10 @@ export interface TicketingService {
   /** Managers: the public contact email fans see on event pages. */
   getPublicContactEmail(): Promise<string | null>;
   setPublicContactEmail(email: string): Promise<string | null>;
-  /** Signed-in fans: their saved cards. */
-  listSavedCards(): Promise<SavedCardsStatus>;
-  /** Signed-in fans: Stripe's page for adding a card; returns where to send them. */
-  addSavedCard(returnUrl: string): Promise<{ redirectUrl: string }>;
-  removeSavedCard(paymentMethodId: string): Promise<SavedCardsStatus>;
+  /** Finance: chargebacks on this organization's payments, newest first. */
+  listDisputes(): Promise<Dispute[]>;
+  /** Finance: submits EventLink's evidence draft for a dispute, with the promoter's note (final). */
+  submitDisputeEvidence(disputeId: string, note: string): Promise<Dispute[]>;
   /** Settings › Integrations (managers): the team's own email/SMS accounts, Stripe and delivery health. */
   getIntegrations(): Promise<IntegrationsStatus>;
   /** Checks the credentials with the provider, then saves them. */

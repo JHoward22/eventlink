@@ -35,16 +35,16 @@ import type {
   EventLinkInput,
   NewTeamMemberInput,
   PublicEventDetails,
-  SavedCardsStatus,
   OrderDetails,
   OrderSource,
   ResendResult,
   TeamMember,
   TeamInvitation,
   TicketRecord,
+  Dispute,
 } from "../types";
 import { clearMockSnapshot, readMockSnapshot, writeMockSnapshot } from "./mockStore";
-import { serviceFeeFor } from "../fees";
+import { orderSplit, serviceFeeFor, toMinor } from "../fees";
 import type {
   CheckoutResult,
   EventScreenSave,
@@ -60,6 +60,16 @@ const nowIso = () => new Date().toISOString();
 const shortTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const money = (value: number) => Math.round(value * 100) / 100;
 const DAY_MS = 86400000;
+/** How a demo card order's money splits: the platform defaults (60%, Stripe estimate 2.9% + 30¢). */
+const DEMO_SPLIT = { shareBps: 6000, stripeBps: 290, stripeFixedMinor: 30 };
+/** Stripe's instant payout price, passed on at cost. */
+const DEMO_INSTANT = { instantBps: 100, instantMinMinor: 50, instantPassThrough: true };
+/** A card order's split, in cents (EventLink's fee, Stripe's estimated fee, what the promoter gets). */
+const splitOf = (o: Order) =>
+  orderSplit(DEMO_SPLIT, {
+    netMinor: toMinor(o.subtotal - o.discount),
+    serviceFeeMinor: toMinor(o.serviceFee),
+  });
 /** Demo stand-in for Stripe's settlement delay: sales become withdrawable after two days. */
 const SETTLE_MS = 2 * DAY_MS;
 
@@ -1210,8 +1220,12 @@ export class MockTicketingService implements TicketingService {
     let available = 0;
     let pending = 0;
     snap.orders.filter(isPaidOrder).forEach((o) => {
-      // Fee refunds come out of the organization's balance too.
-      const amount = ticketNet(o) - (o.feeRefunded || 0);
+      // Card orders are direct charges: the promoter's balance gets the charge less EventLink's fee
+      // and Stripe's fee; refunds (service fee part included) come out of it.
+      const amount =
+        o.channel === "online"
+          ? splitOf(o).promoterNet / 100 - (o.refundedAmount || 0)
+          : ticketNet(o) - (o.feeRefunded || 0);
       if (now - new Date(o.createdAt).getTime() >= SETTLE_MS) available += amount;
       else pending += amount;
     });
@@ -1244,7 +1258,10 @@ export class MockTicketingService implements TicketingService {
         bps: finance.platform.bps,
         fixed: finance.platform.fixed,
         ...(finance.platform.cap != null ? { cap: finance.platform.cap } : {}),
+        ...DEMO_SPLIT,
+        ...DEMO_INSTANT,
       },
+      payoutsInEventLink: true,
     };
   }
 
@@ -1301,6 +1318,36 @@ export class MockTicketingService implements TicketingService {
       cash: money(cash),
       orders: scoped.length,
       disputed: scoped.filter((o) => o.paymentStatus === "disputed").length,
+      eventLinkFees: money(
+        scoped
+          .filter((o) => o.channel === "online")
+          .reduce((sum, o) => sum + splitOf(o).eventLinkFee, 0) / 100,
+      ),
+      stripeFees: money(
+        scoped
+          .filter((o) => o.channel === "online")
+          .reduce((sum, o) => sum + splitOf(o).stripeEstimate, 0) / 100,
+      ),
+      recentOrders: scoped
+        .filter((o) => o.channel === "online")
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 50)
+        .map((o) => {
+          const split = splitOf(o);
+          return {
+            orderId: o.id,
+            eventId: o.eventId,
+            at: o.createdAt,
+            buyer: o.customerName,
+            total: split.chargeTotal / 100,
+            serviceFee: o.serviceFee,
+            eventLinkFee: split.eventLinkFee / 100,
+            stripeFee: split.stripeEstimate / 100,
+            stripeFeeEstimated: true,
+            youReceive: split.promoterNet / 100,
+            refunded: o.refundedAmount || 0,
+          };
+        }),
       daily: [...daily.entries()]
         .sort()
         .map(([date, v]) => ({ date, gross: money(v.gross), refunds: money(v.refunds) })),
@@ -1631,6 +1678,19 @@ export class MockTicketingService implements TicketingService {
             },
           ]
         : [],
+      fees:
+        order.channel === "online"
+          ? (() => {
+              const split = splitOf(order);
+              return {
+                serviceFee: order.serviceFee,
+                eventLinkFee: split.eventLinkFee / 100,
+                stripeFee: split.stripeEstimate / 100,
+                stripeFeeEstimated: true,
+                youReceive: split.promoterNet / 100,
+              };
+            })()
+          : null,
     };
   }
   async resendOrderTickets(orderIds: string[]): Promise<ResendResult> {
@@ -1689,38 +1749,20 @@ export class MockTicketingService implements TicketingService {
     );
   }
 
-  private demoCards: SavedCardsStatus["methods"] = [
-    {
-      id: "pm_demo_visa",
-      brand: "visa",
-      last4: "4242",
-      expMonth: 8,
-      expYear: 2028,
-      wallet: null,
-      expired: false,
-    },
-    {
-      id: "pm_demo_apple",
-      brand: "mastercard",
-      last4: "4444",
-      expMonth: 2,
-      expYear: 2029,
-      wallet: "apple_pay",
-      expired: false,
-    },
-  ];
-
-  async listSavedCards(): Promise<SavedCardsStatus> {
-    return { available: true, methods: structuredClone(this.demoCards) };
+  async listDisputes(): Promise<Dispute[]> {
+    return structuredClone((await this.current()).mockDisputes || []);
   }
 
-  async addSavedCard(_returnUrl: string): Promise<{ redirectUrl: string }> {
-    throw new Error("Adding a card opens Stripe's secure page; it isn't available in demo mode.");
-  }
-
-  async removeSavedCard(paymentMethodId: string): Promise<SavedCardsStatus> {
-    this.demoCards = this.demoCards.filter((card) => card.id !== paymentMethodId);
-    return this.listSavedCards();
+  async submitDisputeEvidence(disputeId: string, note: string): Promise<Dispute[]> {
+    const snapshot = await this.mutate((draft) => {
+      const dispute = (draft.mockDisputes || []).find((d) => d.id === disputeId);
+      if (!dispute) throw new Error("Access denied");
+      if (dispute.evidenceSubmittedAt) throw new Error("This evidence was already submitted.");
+      dispute.evidenceSubmittedAt = nowIso();
+      dispute.note = note.trim().slice(0, 5000);
+      dispute.status = "under_review";
+    });
+    return structuredClone(snapshot.mockDisputes || []);
   }
 
   async getPublicContactEmail() {

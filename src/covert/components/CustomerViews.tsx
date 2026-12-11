@@ -13,16 +13,14 @@ import {
   LogOut,
   Mail,
   MapPin,
-  Plus,
   Search,
   Share2,
   Smartphone,
   Ticket,
-  Trash2,
   User,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { Event, PublicEventDetails, SavedCardsStatus, TicketRecord, TicketTier } from "../types";
+import { Event, PublicEventDetails, TicketRecord, TicketTier } from "../types";
 import { resolveEventImage } from "../eventAssets";
 import { fanTiers } from "../fanTiers";
 import {
@@ -1091,7 +1089,7 @@ function FanProfileView({
     return (
       <div className="mx-auto w-full max-w-2xl space-y-5 pb-8 pt-2">
         {back("Payment methods")}
-        <PaymentMethods showToast={showToast} />
+        <PaymentMethods />
       </div>
     );
   }
@@ -1172,7 +1170,7 @@ function FanProfileView({
     {
       id: "payments",
       label: "Payment methods",
-      hint: "Saved cards for faster checkout",
+      hint: "Cards are remembered by Stripe Link",
       icon: CreditCard,
     },
     { id: "details", label: "Personal info", hint: "Name, email and mobile", icon: User },
@@ -1230,168 +1228,28 @@ function FanProfileView({
   );
 }
 
-const CARD_BRANDS: Record<string, string> = {
-  visa: "Visa",
-  mastercard: "Mastercard",
-  amex: "American Express",
-  discover: "Discover",
-  diners: "Diners Club",
-  jcb: "JCB",
-  unionpay: "UnionPay",
-  cartes_bancaires: "Cartes Bancaires",
-  eftpos_au: "eftpos",
-};
-const WALLETS: Record<string, string> = {
-  apple_pay: "Apple Pay",
-  google_pay: "Google Pay",
-  link: "Link",
-};
-
-/** Profile › Payment methods: saved cards (from checkout or added here) and what checkout accepts. */
-export function PaymentMethods({ showToast }: { showToast: (message: string) => void }) {
-  const [status, setStatus] = useState<SavedCardsStatus | null>(null);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [confirming, setConfirming] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    getTicketingService()
-      .listSavedCards()
-      .then((next) => active && setStatus(next))
-      .catch(
-        (e) => active && setLoadError(e instanceof Error ? e.message : "Couldn't load your cards."),
-      );
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  const addCard = async () => {
-    setBusy("add");
-    try {
-      const url = new URL(window.location.href);
-      url.search = "";
-      url.hash = "";
-      const { redirectUrl } = await getTicketingService().addSavedCard(url.toString());
-      window.location.assign(redirectUrl);
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Couldn't open the card form.");
-      setBusy(null);
-    }
-  };
-
-  const remove = async (id: string) => {
-    setBusy(id);
-    try {
-      setStatus(await getTicketingService().removeSavedCard(id));
-      showToast("Card removed.");
-    } catch (e) {
-      showToast(e instanceof Error ? e.message : "Couldn't remove that card.");
-    } finally {
-      setBusy(null);
-      setConfirming(null);
-    }
-  };
-
+/**
+ * Profile › Payment methods. Cards aren't stored by EventLink: each purchase is paid on the
+ * promoter's own Stripe account, and Stripe Link remembers a buyer's card (by email or phone) for
+ * every promoter on EventLink and beyond.
+ */
+export function PaymentMethods() {
   return (
     <section className="space-y-3" aria-label="Payment methods">
-      <div className="flex items-end justify-between gap-3">
-        <div>
-          <h2 className="co-section-label">Payment methods</h2>
-          <p className="mt-1 text-[12.5px] text-white/45">
-            Saved securely with Stripe. Pick one at checkout.
-          </p>
-        </div>
-        {status?.available && (
-          <Button
-            variant="secondary"
-            size="sm"
-            disabled={busy !== null}
-            onClick={() => void addCard()}
-          >
-            <Plus size={14} />
-            {busy === "add" ? "Opening…" : "Add card"}
-          </Button>
-        )}
+      <div>
+        <h2 className="co-section-label">Payment methods</h2>
+        <p className="mt-1 text-[12.5px] text-white/45">Handled by Stripe at checkout.</p>
       </div>
-
-      <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.02]">
-        {status === null && !loadError && (
-          <div className="space-y-2 p-4" aria-busy="true">
-            <div className="h-4 w-40 animate-pulse rounded bg-white/[0.06]" />
-            <div className="h-4 w-28 animate-pulse rounded bg-white/[0.06]" />
-          </div>
-        )}
-        {loadError && <p className="p-4 text-[13px] text-red-300">{loadError}</p>}
-        {status && !status.available && (
-          <p className="p-4 text-[13px] text-white/50">
-            Card payments aren't set up yet, so there's nothing to save.
+      <div className="flex items-start gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] p-4">
+        <CreditCard size={18} className="mt-0.5 shrink-0 text-white/35" />
+        <div className="space-y-1.5 text-[13px] text-white/60">
+          <p>
+            Your card is remembered by <strong className="text-white">Stripe Link</strong> when you
+            check out: tick &ldquo;Save my info&rdquo; and next time Link fills it in for any event
+            on EventLink.
           </p>
-        )}
-        {status?.available && status.methods.length === 0 && (
-          <div className="flex items-center gap-3 p-4">
-            <CreditCard size={18} className="shrink-0 text-white/35" />
-            <p className="text-[13px] text-white/50">
-              No saved cards. Tick "Save my info" when you pay, or add one here.
-            </p>
-          </div>
-        )}
-        {status?.available &&
-          status.methods.map((card) => (
-            <div
-              key={card.id}
-              className="flex items-center gap-3 border-b border-white/[0.05] px-4 py-3.5 last:border-b-0"
-            >
-              <span className="grid h-8 w-11 shrink-0 place-items-center rounded-md border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase tracking-wide text-white/70">
-                {(CARD_BRANDS[card.brand] || card.brand).slice(0, 4)}
-              </span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[14px] text-white">
-                  {CARD_BRANDS[card.brand] || card.brand} •••• {card.last4}
-                  {card.wallet && WALLETS[card.wallet] && (
-                    <span className="ml-2 text-[12px] text-white/45">
-                      via {WALLETS[card.wallet]}
-                    </span>
-                  )}
-                </p>
-                <p className={`text-[12px] ${card.expired ? "text-red-300" : "text-white/45"}`}>
-                  {card.expired ? "Expired" : "Expires"} {String(card.expMonth).padStart(2, "0")}/
-                  {String(card.expYear).slice(-2)}
-                </p>
-              </div>
-              {confirming === card.id ? (
-                <div className="flex shrink-0 gap-1.5">
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    disabled={busy !== null}
-                    onClick={() => void remove(card.id)}
-                  >
-                    {busy === card.id ? "Removing…" : "Remove"}
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy !== null}
-                    onClick={() => setConfirming(null)}
-                  >
-                    Keep
-                  </Button>
-                </div>
-              ) : (
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={busy !== null}
-                  aria-label={`Remove card ending ${card.last4}`}
-                  onClick={() => setConfirming(card.id)}
-                >
-                  <Trash2 size={14} />
-                </Button>
-              )}
-            </div>
-          ))}
+          <p className="text-white/45">EventLink never stores your card number.</p>
+        </div>
       </div>
       <p className="text-[12px] text-white/40">
         Checkout also takes Apple Pay, Google Pay and Link.

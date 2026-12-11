@@ -849,6 +849,16 @@ function OrderDetail({
               <Line label="Refunded" value={`−${money(order.refundedAmount)}`} />
             ) : null}
             {order.refundedAmount ? <Line label="Kept" value={money(kept)} strong /> : null}
+            {details?.fees && (
+              <>
+                <Line label="EventLink fee" value={`−${money(details.fees.eventLinkFee)}`} />
+                <Line
+                  label={`Stripe fee${details.fees.stripeFeeEstimated ? " (est.)" : ""}`}
+                  value={`−${money(details.fees.stripeFee)}`}
+                />
+                <Line label="You receive" value={money(details.fees.youReceive)} strong />
+              </>
+            )}
           </dl>
           <p className="text-[11px] text-white/40">
             {sourceText(order, src || undefined)}
