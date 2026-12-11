@@ -180,7 +180,7 @@ select pg_temp.expect_true('finance summary totals EventLink''s and Stripe''s fe
     and (public.ticketing_finance_summary(null, null, null, pg_temp.v('alpha')::uuid) ->> 'stripeFeesMinor')::bigint = 136
     and jsonb_array_length(public.ticketing_finance_summary(null, null, null, pg_temp.v('alpha')::uuid) -> 'recentOrders') = 1$$);
 select pg_temp.expect_error('platform money settings are for the platform owner only',
-  $$select public.ticketing_update_platform_settings(0, 0, null, 'off', 10000, 0, 0, 0, 0, false, 0)$$, 'access denied');
+  $$select public.ticketing_update_platform_settings(0, 0, null, 'off', 10000, 0, 0, 0, 0, false, 4000, 150, 0)$$, 'access denied');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
 select pg_temp.expect_error('beta can''t list alpha''s disputes', $$select public.ticketing_list_disputes(pg_temp.v('alpha')::uuid)$$, 'access denied');
@@ -196,18 +196,18 @@ insert into public.ticketing_platform_admins(user_id) values ('00000000-0000-000
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
 insert into t select 'version', version::text from public.ticketing_platform_settings where id;
 select pg_temp.expect_true('the platform owner saves every money setting at once',
-  format($q$(public.ticketing_update_platform_settings(900, 89, 2000, 'test', 5500, 300, 31, 120, 60, false, %s)).platform_fee_share_bps = 5500$q$,
+  format($q$(public.ticketing_update_platform_settings(900, 89, 2000, 'test', 5500, 300, 31, 120, 60, false, 4000, 150, %s)).platform_fee_share_bps = 5500$q$,
          pg_temp.v('version')));
 select pg_temp.expect_true('all of it was saved',
   $$(select service_fee_bps = 900 and service_fee_fixed_minor = 89 and service_fee_cap_minor = 2000 and stripe_fee_estimate_bps = 300
       and stripe_fee_estimate_fixed_minor = 31 and instant_payout_fee_bps = 120 and instant_payout_fee_min_minor = 60
       and not instant_payout_pass_through from public.ticketing_platform_settings where id)$$);
 select pg_temp.expect_error('a stale version is refused',
-  format($q$select public.ticketing_update_platform_settings(1000, 99, null, 'test', 6000, 290, 30, 100, 50, true, %s)$q$,
+  format($q$select public.ticketing_update_platform_settings(1000, 99, null, 'test', 6000, 290, 30, 100, 50, true, 4000, 150, %s)$q$,
          pg_temp.v('version')),
   'changed elsewhere');
 select pg_temp.expect_error('a share over 100% is refused',
-  $$select public.ticketing_update_platform_settings(1000, 99, null, 'test', 10001, 290, 30, 100, 50, true,
+  $$select public.ticketing_update_platform_settings(1000, 99, null, 'test', 10001, 290, 30, 100, 50, true, 4000, 150,
       (select version from public.ticketing_platform_settings where id))$$,
   'share_check');
 reset role;
