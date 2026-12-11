@@ -308,7 +308,7 @@ end $$;
 
 -- A new account for an organization (for example after it disconnected the old one) starts connected.
 create or replace function public.ticketing_upsert_payout_account(p_org uuid, p_account text, p_fields jsonb)
-returns public.ticketing_payout_accounts language plpgsql security definer set search_path = public as $
+returns public.ticketing_payout_accounts language plpgsql security definer set search_path = public as $$
 declare saved public.ticketing_payout_accounts%rowtype;
 begin
   insert into public.ticketing_payout_accounts(organization_id,stripe_account,charges_enabled,payouts_enabled,
@@ -335,7 +335,7 @@ begin
   returning * into saved;
   perform public.ticketing_sync_provider_state(p_org);
   return saved;
-end $;
+end $$;
 
 create or replace function public.ticketing_note_payout_fee(p_payout_ref text, p_fee_minor bigint)
 returns void language sql security definer set search_path = public as $$
