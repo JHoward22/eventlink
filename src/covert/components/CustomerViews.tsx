@@ -125,7 +125,9 @@ export function CustomerLayout({
   const [fanNav, setFanNav] = useState<"home" | "profile">(() => {
     const path = window.location.pathname;
     const params = new URLSearchParams(window.location.search);
-    return path === "/tickets" || path.startsWith("/passes") || params.get("signin") === "1" ? "profile" : "home";
+    return path === "/tickets" || path.startsWith("/passes") || params.get("signin") === "1"
+      ? "profile"
+      : "home";
   });
   const [profilePage, setProfilePage] = useState<FanProfilePage>(() => {
     const path = window.location.pathname;
@@ -190,7 +192,11 @@ export function CustomerLayout({
     if (cards) {
       params.delete("cards");
       const rest = params.toString();
-      window.history.replaceState(window.history.state, "", `${window.location.pathname}${rest ? `?${rest}` : ""}`);
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${rest ? `?${rest}` : ""}`,
+      );
       setFanNav("profile");
       setProfilePage("payments");
       showToast(cards === "saved" ? "Card saved to your profile." : "No card was added.");
@@ -202,7 +208,11 @@ export function CustomerLayout({
     params.delete("checkout");
     params.delete("session_id");
     const query = params.toString();
-    window.history.replaceState(window.history.state, "", `${window.location.pathname}${query ? `?${query}` : ""}`);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
     if (outcome === "cancelled") {
       showToast("Checkout cancelled. You weren't charged.");
       return;
@@ -227,7 +237,11 @@ export function CustomerLayout({
         }
       } catch (error) {
         setPaidReturn(null);
-        showToast(error instanceof Error ? error.message : "Payment received. Your tickets are on the way by email.");
+        showToast(
+          error instanceof Error
+            ? error.message
+            : "Payment received. Your tickets are on the way by email.",
+        );
         return;
       }
       if (attempt >= 20) {
@@ -441,7 +455,10 @@ export function CustomerLayout({
   const myTicketsPage = (
     <div className="space-y-4">
       {paidReturn && (
-        <div className="flex items-center gap-3 rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.07] p-4" role="status">
+        <div
+          className="flex items-center gap-3 rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.07] p-4"
+          role="status"
+        >
           {paidReturn === "waiting" && (
             <div className="size-5 shrink-0 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
           )}
@@ -453,119 +470,115 @@ export function CustomerLayout({
         </div>
       )}
       {tickets.length === 0 ? (
-              <Card className="py-12 text-center space-y-3">
-                <Ticket size={36} className="mx-auto text-zinc-600" />
-                <p className="text-sm text-zinc-400">
-                  No active passes yet. Grab tickets to an upcoming show.
-                </p>
-                <Button variant="primary" onClick={openFanHome} className="mx-auto">
-                  Browse Shows
-                </Button>
-              </Card>
-            ) : (
-              <div className="space-y-3">
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                  {tickets.map((tk) => {
-                    const evt = events.find((e) => e.id === tk.eventId) || events[0];
-                    if (!evt) return null;
-                    return (
-                      <Card
-                        key={tk.id}
-                        onClick={() => {
-                          setSelectedEvent(evt);
-                          setConfirmedTicket(tk);
-                        }}
-                        className="flex items-center gap-3.5 hover:border-white/20 transition-colors"
-                      >
-                        <EventImage
-                          src={resolveEventImage(evt.image)}
-                          alt={evt.name}
-                          className="w-16 h-16 rounded-xl object-cover shrink-0"
-                        />
-                        <div className="flex-1 min-w-0">
-                          <p className="font-bold text-[15px] text-[#F0F1F5] truncate">
-                            {tk.eventName}
-                          </p>
-                          <p className="text-[12px] text-[#8C92A0] truncate mt-0.5">
-                            {tk.tierName} · {tk.quantity} {tk.quantity === 1 ? "Pass" : "Passes"}
-                          </p>
-                          <p className="text-[12px] font-mono text-[#F5A524] mt-1 tabular-nums">
-                            {tk.code} · {tk.checkedIn ? "Checked In" : "Valid for Entry"}
-                          </p>
-                          {tk.orderId && tk.status === "valid" && !tk.checkedIn && (
-                            <button
-                              type="button"
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setCancelOrderId(tk.orderId || null);
-                                setCancelReason("");
-                                setCancelError(null);
-                              }}
-                              className="mt-2 text-[11px] font-bold text-[#F5A524] hover:text-white"
-                            >
-                              Request cancellation
-                            </button>
-                          )}
-                        </div>
-                      </Card>
-                    );
-                  })}
-                </div>
-                {cancelOrderId && (
-                  <Card className="space-y-3 border-[#F5A524]/25">
-                    <div>
-                      <p className="text-sm font-bold">Cancellation request</p>
-                      <p className="mt-1 text-xs text-[#8C92A0]">
-                        Your event policy still applies. Paid orders require staff review and a
-                        completed provider refund.
-                      </p>
-                    </div>
-                    {cancelError && (
-                      <p className="rounded-lg bg-red-500/10 p-2 text-xs text-red-300">
-                        {cancelError}
-                      </p>
-                    )}
-                    <textarea
-                      className="co-input min-h-20"
-                      value={cancelReason}
-                      onChange={(event) => setCancelReason(event.target.value)}
-                      placeholder="Why are you requesting cancellation?"
-                    />
-                    <div className="flex justify-end gap-2">
-                      <Button variant="ghost" onClick={() => setCancelOrderId(null)}>
-                        Keep tickets
-                      </Button>
-                      <Button
-                        variant="gold"
-                        disabled={cancelBusy || cancelReason.trim().length < 3}
-                        onClick={async () => {
-                          setCancelBusy(true);
+        <Card className="py-12 text-center space-y-3">
+          <Ticket size={36} className="mx-auto text-zinc-600" />
+          <p className="text-sm text-zinc-400">
+            No active passes yet. Grab tickets to an upcoming show.
+          </p>
+          <Button variant="primary" onClick={openFanHome} className="mx-auto">
+            Browse Shows
+          </Button>
+        </Card>
+      ) : (
+        <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
+            {tickets.map((tk) => {
+              const evt = events.find((e) => e.id === tk.eventId) || events[0];
+              if (!evt) return null;
+              return (
+                <Card
+                  key={tk.id}
+                  onClick={() => {
+                    setSelectedEvent(evt);
+                    setConfirmedTicket(tk);
+                  }}
+                  className="flex items-center gap-3.5 hover:border-white/20 transition-colors"
+                >
+                  <EventImage
+                    src={resolveEventImage(evt.image)}
+                    alt={evt.name}
+                    className="w-16 h-16 rounded-xl object-cover shrink-0"
+                  />
+                  <div className="flex-1 min-w-0">
+                    <p className="font-bold text-[15px] text-[#F0F1F5] truncate">{tk.eventName}</p>
+                    <p className="text-[12px] text-[#8C92A0] truncate mt-0.5">
+                      {tk.tierName} · {tk.quantity} {tk.quantity === 1 ? "Pass" : "Passes"}
+                    </p>
+                    <p className="text-[12px] font-mono text-[#F5A524] mt-1 tabular-nums">
+                      {tk.code} · {tk.checkedIn ? "Checked In" : "Valid for Entry"}
+                    </p>
+                    {tk.orderId && tk.status === "valid" && !tk.checkedIn && (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          setCancelOrderId(tk.orderId || null);
+                          setCancelReason("");
                           setCancelError(null);
-                          try {
-                            await onRequestCancellation(cancelOrderId, cancelReason.trim());
-                            setCancelOrderId(null);
-                            showToast("Cancellation request sent for staff review.");
-                          } catch (error) {
-                            setCancelError(
-                              error instanceof Error
-                                ? error.message
-                                : "Unable to request cancellation.",
-                            );
-                          } finally {
-                            setCancelBusy(false);
-                          }
                         }}
+                        className="mt-2 text-[11px] font-bold text-[#F5A524] hover:text-white"
                       >
-                        {cancelBusy ? "Sending…" : "Send request"}
-                      </Button>
-                    </div>
-                  </Card>
-                )}
+                        Request cancellation
+                      </button>
+                    )}
+                  </div>
+                </Card>
+              );
+            })}
+          </div>
+          {cancelOrderId && (
+            <Card className="space-y-3 border-[#F5A524]/25">
+              <div>
+                <p className="text-sm font-bold">Cancellation request</p>
+                <p className="mt-1 text-xs text-[#8C92A0]">
+                  Your event policy still applies. Paid orders require staff review and a completed
+                  provider refund.
+                </p>
               </div>
-            )}
+              {cancelError && (
+                <p className="rounded-lg bg-red-500/10 p-2 text-xs text-red-300">{cancelError}</p>
+              )}
+              <textarea
+                className="co-input min-h-20"
+                value={cancelReason}
+                onChange={(event) => setCancelReason(event.target.value)}
+                placeholder="Why are you requesting cancellation?"
+              />
+              <div className="flex justify-end gap-2">
+                <Button variant="ghost" onClick={() => setCancelOrderId(null)}>
+                  Keep tickets
+                </Button>
+                <Button
+                  variant="gold"
+                  disabled={cancelBusy || cancelReason.trim().length < 3}
+                  onClick={async () => {
+                    setCancelBusy(true);
+                    setCancelError(null);
+                    try {
+                      await onRequestCancellation(cancelOrderId, cancelReason.trim());
+                      setCancelOrderId(null);
+                      showToast("Cancellation request sent for staff review.");
+                    } catch (error) {
+                      setCancelError(
+                        error instanceof Error ? error.message : "Unable to request cancellation.",
+                      );
+                    } finally {
+                      setCancelBusy(false);
+                    }
+                  }}
+                >
+                  {cancelBusy ? "Sending…" : "Send request"}
+                </Button>
+              </div>
+            </Card>
+          )}
+        </div>
+      )}
       <section className="space-y-2 pt-2" aria-label="Find a guest order">
         <h3 className="co-section-label">Bought as a guest?</h3>
-        <p className="text-[12.5px] text-white/45">Paste the ticket link from your text or email.</p>
+        <p className="text-[12.5px] text-white/45">
+          Paste the ticket link from your text or email.
+        </p>
         <div className="flex gap-2">
           <input
             aria-label="Ticket link"
@@ -574,7 +587,12 @@ export function CustomerLayout({
             placeholder="https://…/passes?token=…"
             className="co-input !min-h-10 !py-2 !text-sm flex-1"
           />
-          <Button variant="secondary" size="sm" disabled={claimBusy || claimToken.trim().length < 10} onClick={() => void claimGuestOrder()}>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={claimBusy || claimToken.trim().length < 10}
+            onClick={() => void claimGuestOrder()}
+          >
             {claimBusy ? "Opening…" : "Open"}
           </Button>
         </div>
@@ -670,7 +688,7 @@ export function CustomerLayout({
           </div>
         </div>
 
-        {(
+        {
           <div className="space-y-6">
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
               {filteredEvents.map((event, i) => {
@@ -718,7 +736,9 @@ export function CustomerLayout({
                         <p className="text-[12px] font-semibold text-white/50 truncate">
                           {event.venue} · {event.city}
                         </p>
-                        <span className={`text-[13px] font-extrabold tabular-nums whitespace-nowrap ${soldOut || ended ? "text-white/35" : "text-white"}`}>
+                        <span
+                          className={`text-[13px] font-extrabold tabular-nums whitespace-nowrap ${soldOut || ended ? "text-white/35" : "text-white"}`}
+                        >
                           {ended
                             ? "Ended"
                             : tiers.length === 0
@@ -740,7 +760,11 @@ export function CustomerLayout({
               <Card className="py-12 text-center space-y-3">
                 <Search size={32} className="mx-auto text-[#676C7A]" />
                 <p className="text-sm text-[#8C92A0]">
-                  {searchQuery ? `No ${filter} events match “${searchQuery}”.` : filter === "past" ? "No past events yet." : "No upcoming events right now. Check back soon."}
+                  {searchQuery
+                    ? `No ${filter} events match “${searchQuery}”.`
+                    : filter === "past"
+                      ? "No past events yet."
+                      : "No upcoming events right now. Check back soon."}
                 </p>
                 {searchQuery && (
                   <Button
@@ -757,9 +781,8 @@ export function CustomerLayout({
               </Card>
             )}
           </div>
-        )}
+        }
       </div>
-
     </MobileScreen>
   );
 }
@@ -798,7 +821,10 @@ function FanProfileView({
   const [name, setName] = useState(userProfile?.name || "");
   const [email, setEmail] = useState(userProfile?.email || "");
   const [phone, setPhone] = useState(userProfile?.phone || "");
-  const [savedDetails, setSavedDetails] = useState({ name: userProfile?.name || "", phone: userProfile?.phone || "" });
+  const [savedDetails, setSavedDetails] = useState({
+    name: userProfile?.name || "",
+    phone: userProfile?.phone || "",
+  });
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -814,7 +840,9 @@ function FanProfileView({
       if (!user || user.is_anonymous) return;
       const metadata = user.user_metadata || {};
       const nextProfile = {
-        name: demoData ? "Demo Guest" : String(metadata["name"] || metadata["full_name"] || userProfile?.name || ""),
+        name: demoData
+          ? "Demo Guest"
+          : String(metadata["name"] || metadata["full_name"] || userProfile?.name || ""),
         email: demoData ? "demo.viewer@example.com" : user.email || userProfile?.email || "",
         phone: demoData ? "+15550100" : String(metadata["phone"] || userProfile?.phone || ""),
       };
@@ -905,11 +933,16 @@ function FanProfileView({
       .join("")
       .slice(0, 2)
       .toUpperCase() || "F";
-  const detailsChanged = name.trim() !== savedDetails.name.trim() || phone.trim() !== savedDetails.phone.trim();
+  const detailsChanged =
+    name.trim() !== savedDetails.name.trim() || phone.trim() !== savedDetails.phone.trim();
 
   const back = (title: string) => (
     <div className="space-y-3">
-      <button type="button" className="co-text-button inline-flex items-center gap-1" onClick={() => onPage(null)}>
+      <button
+        type="button"
+        className="co-text-button inline-flex items-center gap-1"
+        onClick={() => onPage(null)}
+      >
         <ArrowLeft size={14} /> Profile
       </button>
       <h1 className="text-[22px] font-semibold tracking-[-0.02em] text-white">{title}</h1>
@@ -957,7 +990,10 @@ function FanProfileView({
         </div>
 
         {error && (
-          <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/[0.08] px-3.5 py-3 text-[13px] text-red-200">
+          <p
+            role="alert"
+            className="rounded-xl border border-red-400/20 bg-red-400/[0.08] px-3.5 py-3 text-[13px] text-red-200"
+          >
             {error}
           </p>
         )}
@@ -966,17 +1002,35 @@ function FanProfileView({
           {mode === "signup" && (
             <label className="co-field">
               <span>Name</span>
-              <input value={name} autoComplete="name" placeholder="First and last name" onChange={(e) => setName(e.target.value)} />
+              <input
+                value={name}
+                autoComplete="name"
+                placeholder="First and last name"
+                onChange={(e) => setName(e.target.value)}
+              />
             </label>
           )}
           <label className="co-field">
             <span>Email</span>
-            <input type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <input
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </label>
           {mode === "signup" && (
             <label className="co-field">
               <span>Mobile</span>
-              <input type="tel" inputMode="tel" autoComplete="tel" placeholder="(555) 555-0123" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              <input
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                placeholder="(555) 555-0123"
+                value={phone}
+                onChange={(e) => setPhone(e.target.value)}
+              />
             </label>
           )}
           <label className="co-field">
@@ -988,7 +1042,8 @@ function FanProfileView({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && email.includes("@") && password.length >= 8) void authenticate();
+                if (e.key === "Enter" && email.includes("@") && password.length >= 8)
+                  void authenticate();
               }}
             />
           </label>
@@ -998,7 +1053,12 @@ function FanProfileView({
           variant="primary"
           size="lg"
           className="w-full"
-          disabled={busy || !email.includes("@") || password.length < 8 || (mode === "signup" && !name.trim())}
+          disabled={
+            busy ||
+            !email.includes("@") ||
+            password.length < 8 ||
+            (mode === "signup" && !name.trim())
+          }
           onClick={() => void authenticate()}
         >
           <LogIn size={16} />
@@ -1016,7 +1076,9 @@ function FanProfileView({
               {ticketCount > 0 ? `Tickets from this visit (${ticketCount})` : "Bought as a guest?"}
             </span>
             <span className="block text-[12px] text-white/45">
-              {ticketCount > 0 ? "Open your passes" : "Open your tickets with the link from your text or email"}
+              {ticketCount > 0
+                ? "Open your passes"
+                : "Open your tickets with the link from your text or email"}
             </span>
           </span>
           <ChevronRight size={16} className="shrink-0 text-white/30" />
@@ -1039,11 +1101,16 @@ function FanProfileView({
       <div className="mx-auto w-full max-w-2xl space-y-5 pb-8 pt-2">
         {back("Personal info")}
         {error && (
-          <p role="alert" className="rounded-xl border border-red-400/20 bg-red-400/[0.08] px-3.5 py-3 text-[13px] text-red-200">
+          <p
+            role="alert"
+            className="rounded-xl border border-red-400/20 bg-red-400/[0.08] px-3.5 py-3 text-[13px] text-red-200"
+          >
             {error}
           </p>
         )}
-        <p className="text-[12.5px] text-white/45">Used to fill in checkout and send your passes.</p>
+        <p className="text-[12.5px] text-white/45">
+          Used to fill in checkout and send your passes.
+        </p>
         <div className="co-field-group">
           <label className="co-field">
             <span>Name</span>
@@ -1055,11 +1122,20 @@ function FanProfileView({
           </label>
           <label className="co-field">
             <span>Mobile</span>
-            <input type="tel" inputMode="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <input
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+            />
           </label>
         </div>
         <div className="flex gap-2">
-          <Button disabled={busy || !name.trim() || !detailsChanged} onClick={() => void saveProfile()}>
+          <Button
+            disabled={busy || !name.trim() || !detailsChanged}
+            onClick={() => void saveProfile()}
+          >
             {busy ? "Saving…" : "Save changes"}
           </Button>
           {detailsChanged && (
@@ -1079,14 +1155,26 @@ function FanProfileView({
     );
   }
 
-  const rows: { id: Exclude<FanProfilePage, null>; label: string; hint: string; icon: typeof Ticket }[] = [
+  const rows: {
+    id: Exclude<FanProfilePage, null>;
+    label: string;
+    hint: string;
+    icon: typeof Ticket;
+  }[] = [
     {
       id: "tickets",
       label: "My tickets",
-      hint: ticketCount ? `${ticketCount} ${ticketCount === 1 ? "pass" : "passes"}` : "Your passes for upcoming and past events",
+      hint: ticketCount
+        ? `${ticketCount} ${ticketCount === 1 ? "pass" : "passes"}`
+        : "Your passes for upcoming and past events",
       icon: Ticket,
     },
-    { id: "payments", label: "Payment methods", hint: "Saved cards for faster checkout", icon: CreditCard },
+    {
+      id: "payments",
+      label: "Payment methods",
+      hint: "Saved cards for faster checkout",
+      icon: CreditCard,
+    },
     { id: "details", label: "Personal info", hint: "Name, email and mobile", icon: User },
   ];
 
@@ -1097,12 +1185,19 @@ function FanProfileView({
           {initials}
         </div>
         <div className="min-w-0 flex-1">
-          <h1 className="truncate text-[22px] font-semibold tracking-[-0.02em] text-white">{name || "Your profile"}</h1>
-          <p className="truncate text-[13.5px] text-white/50">{signedInEmail || email || "Demo profile"}</p>
+          <h1 className="truncate text-[22px] font-semibold tracking-[-0.02em] text-white">
+            {name || "Your profile"}
+          </h1>
+          <p className="truncate text-[13.5px] text-white/50">
+            {signedInEmail || email || "Demo profile"}
+          </p>
         </div>
       </header>
 
-      <nav className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.02]" aria-label="Profile">
+      <nav
+        className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.02]"
+        aria-label="Profile"
+      >
         {rows.map((row) => {
           const Icon = row.icon;
           return (
@@ -1146,7 +1241,11 @@ const CARD_BRANDS: Record<string, string> = {
   cartes_bancaires: "Cartes Bancaires",
   eftpos_au: "eftpos",
 };
-const WALLETS: Record<string, string> = { apple_pay: "Apple Pay", google_pay: "Google Pay", link: "Link" };
+const WALLETS: Record<string, string> = {
+  apple_pay: "Apple Pay",
+  google_pay: "Google Pay",
+  link: "Link",
+};
 
 /** Profile › Payment methods: saved cards (from checkout or added here) and what checkout accepts. */
 export function PaymentMethods({ showToast }: { showToast: (message: string) => void }) {
@@ -1160,7 +1259,9 @@ export function PaymentMethods({ showToast }: { showToast: (message: string) => 
     getTicketingService()
       .listSavedCards()
       .then((next) => active && setStatus(next))
-      .catch((e) => active && setLoadError(e instanceof Error ? e.message : "Couldn't load your cards."));
+      .catch(
+        (e) => active && setLoadError(e instanceof Error ? e.message : "Couldn't load your cards."),
+      );
     return () => {
       active = false;
     };
@@ -1198,10 +1299,17 @@ export function PaymentMethods({ showToast }: { showToast: (message: string) => 
       <div className="flex items-end justify-between gap-3">
         <div>
           <h2 className="co-section-label">Payment methods</h2>
-          <p className="mt-1 text-[12.5px] text-white/45">Saved securely with Stripe. Pick one at checkout.</p>
+          <p className="mt-1 text-[12.5px] text-white/45">
+            Saved securely with Stripe. Pick one at checkout.
+          </p>
         </div>
         {status?.available && (
-          <Button variant="secondary" size="sm" disabled={busy !== null} onClick={() => void addCard()}>
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={busy !== null}
+            onClick={() => void addCard()}
+          >
             <Plus size={14} />
             {busy === "add" ? "Opening…" : "Add card"}
           </Button>
@@ -1217,7 +1325,9 @@ export function PaymentMethods({ showToast }: { showToast: (message: string) => 
         )}
         {loadError && <p className="p-4 text-[13px] text-red-300">{loadError}</p>}
         {status && !status.available && (
-          <p className="p-4 text-[13px] text-white/50">Card payments aren't set up yet, so there's nothing to save.</p>
+          <p className="p-4 text-[13px] text-white/50">
+            Card payments aren't set up yet, so there's nothing to save.
+          </p>
         )}
         {status?.available && status.methods.length === 0 && (
           <div className="flex items-center gap-3 p-4">
@@ -1229,7 +1339,10 @@ export function PaymentMethods({ showToast }: { showToast: (message: string) => 
         )}
         {status?.available &&
           status.methods.map((card) => (
-            <div key={card.id} className="flex items-center gap-3 border-b border-white/[0.05] px-4 py-3.5 last:border-b-0">
+            <div
+              key={card.id}
+              className="flex items-center gap-3 border-b border-white/[0.05] px-4 py-3.5 last:border-b-0"
+            >
               <span className="grid h-8 w-11 shrink-0 place-items-center rounded-md border border-white/10 bg-white/[0.04] text-[10px] font-bold uppercase tracking-wide text-white/70">
                 {(CARD_BRANDS[card.brand] || card.brand).slice(0, 4)}
               </span>
@@ -1237,19 +1350,32 @@ export function PaymentMethods({ showToast }: { showToast: (message: string) => 
                 <p className="truncate text-[14px] text-white">
                   {CARD_BRANDS[card.brand] || card.brand} •••• {card.last4}
                   {card.wallet && WALLETS[card.wallet] && (
-                    <span className="ml-2 text-[12px] text-white/45">via {WALLETS[card.wallet]}</span>
+                    <span className="ml-2 text-[12px] text-white/45">
+                      via {WALLETS[card.wallet]}
+                    </span>
                   )}
                 </p>
                 <p className={`text-[12px] ${card.expired ? "text-red-300" : "text-white/45"}`}>
-                  {card.expired ? "Expired" : "Expires"} {String(card.expMonth).padStart(2, "0")}/{String(card.expYear).slice(-2)}
+                  {card.expired ? "Expired" : "Expires"} {String(card.expMonth).padStart(2, "0")}/
+                  {String(card.expYear).slice(-2)}
                 </p>
               </div>
               {confirming === card.id ? (
                 <div className="flex shrink-0 gap-1.5">
-                  <Button variant="danger" size="sm" disabled={busy !== null} onClick={() => void remove(card.id)}>
+                  <Button
+                    variant="danger"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => void remove(card.id)}
+                  >
                     {busy === card.id ? "Removing…" : "Remove"}
                   </Button>
-                  <Button variant="ghost" size="sm" disabled={busy !== null} onClick={() => setConfirming(null)}>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy !== null}
+                    onClick={() => setConfirming(null)}
+                  >
                     Keep
                   </Button>
                 </div>
@@ -1267,7 +1393,9 @@ export function PaymentMethods({ showToast }: { showToast: (message: string) => 
             </div>
           ))}
       </div>
-      <p className="text-[12px] text-white/40">Checkout also takes Apple Pay, Google Pay and Link.</p>
+      <p className="text-[12px] text-white/40">
+        Checkout also takes Apple Pay, Google Pay and Link.
+      </p>
     </section>
   );
 }
@@ -1303,7 +1431,8 @@ export function EventDetailView({
   const ended = Boolean(event.isPast || event.status === "Ended");
   const tiers = fanTiers(event);
   const onSale = tiers.filter((tier) => Math.max(0, tier.quantity - tier.sold) > 0);
-  const allFree = tiers.length > 0 && tiers.every((tier) => tier.kind === "rsvp" || tier.price === 0);
+  const allFree =
+    tiers.length > 0 && tiers.every((tier) => tier.kind === "rsvp" || tier.price === 0);
   const fromPrice = onSale.length
     ? Math.min(...onSale.filter((t) => t.price > 0).map((t) => t.price))
     : 0;
@@ -1346,7 +1475,11 @@ export function EventDetailView({
       {/* Hero image with floating back + share */}
       <div className="relative">
         <div className="w-full" style={{ aspectRatio: "1 / 1" }}>
-          <EventImage src={resolveEventImage(event.image)} alt={event.name} className="w-full h-full object-cover" />
+          <EventImage
+            src={resolveEventImage(event.image)}
+            alt={event.name}
+            className="w-full h-full object-cover"
+          />
         </div>
         <div className="absolute inset-x-0 top-0 safe-top flex items-start justify-between px-4 pt-4">
           <button
@@ -1374,20 +1507,28 @@ export function EventDetailView({
 
       <div className="px-4 py-5 space-y-6 md:mx-auto md:max-w-2xl">
         <div className="space-y-1.5">
-          <h2 className="text-[26px] font-bold text-white tracking-[-0.02em] leading-tight">{event.name}</h2>
+          <h2 className="text-[26px] font-bold text-white tracking-[-0.02em] leading-tight">
+            {event.name}
+          </h2>
           <p className="text-[13px] text-white/50">{formatEventWhen(event)}</p>
           {(event.venue || event.city) && (
             <p className="flex items-center gap-1.5 text-[13px] text-white/50">
               <MapPin size={13} className="shrink-0" />
-              <span className="truncate">{[event.venue, event.city].filter(Boolean).join(", ")}</span>
+              <span className="truncate">
+                {[event.venue, event.city].filter(Boolean).join(", ")}
+              </span>
             </p>
           )}
         </div>
 
         {event.description && (
           <section className="space-y-1.5" aria-label="About">
-            <p className="text-[12px] font-semibold text-white/40 uppercase tracking-[0.08em]">About</p>
-            <p className="text-[14px] text-white/70 leading-6 whitespace-pre-line">{event.description}</p>
+            <p className="text-[12px] font-semibold text-white/40 uppercase tracking-[0.08em]">
+              About
+            </p>
+            <p className="text-[14px] text-white/70 leading-6 whitespace-pre-line">
+              {event.description}
+            </p>
           </section>
         )}
 
@@ -1417,7 +1558,11 @@ export function TicketSelectView({
   event: Event;
   dataMode: "mock" | "supabase";
   onBack: () => void;
-  onContinue: (tier: TicketTier, quantity: number, codes: { accessCode?: string; promoCode?: string }) => void;
+  onContinue: (
+    tier: TicketTier,
+    quantity: number,
+    codes: { accessCode?: string; promoCode?: string },
+  ) => void;
   onUnlockEvent: (eventId: string, accessCode: string) => Promise<void>;
   onRequestVipTable: (payload: {
     eventId: string;
@@ -1455,7 +1600,9 @@ export function TicketSelectView({
   const tiers = fanTiers(event, Boolean(codes.accessCode));
   const selectedTier = tiers.find((t) => (quantities[t.id] || 0) > 0);
   const totalSelected = selectedTier ? quantities[selectedTier.id] || 0 : 0;
-  const selectedFree = Boolean(selectedTier && (selectedTier.kind === "rsvp" || selectedTier.price === 0));
+  const selectedFree = Boolean(
+    selectedTier && (selectedTier.kind === "rsvp" || selectedTier.price === 0),
+  );
 
   const applyCode = async () => {
     const clean = code.trim().toUpperCase();
@@ -1516,12 +1663,18 @@ export function TicketSelectView({
               }}
               placeholder="Password, promo or presale code"
             />
-            <Button variant="secondary" disabled={codeBusy || code.trim().length < 3} onClick={() => void applyCode()}>
+            <Button
+              variant="secondary"
+              disabled={codeBusy || code.trim().length < 3}
+              onClick={() => void applyCode()}
+            >
               {codeBusy ? "Checking…" : "Apply"}
             </Button>
           </div>
           {codeStatus && (
-            <p className={`text-[12px] ${codeStatus.type === "error" ? "text-red-300" : "text-emerald-400"}`}>
+            <p
+              className={`text-[12px] ${codeStatus.type === "error" ? "text-red-300" : "text-emerald-400"}`}
+            >
               {codeStatus.text}
             </p>
           )}
@@ -1545,7 +1698,9 @@ export function TicketSelectView({
               <div
                 key={tier.id}
                 className={`rounded-2xl border p-4 transition-colors ${
-                  qty > 0 ? "border-[#F5A524]/45 bg-[#F5A524]/[0.05]" : "border-white/[0.08] bg-white/[0.025]"
+                  qty > 0
+                    ? "border-[#F5A524]/45 bg-[#F5A524]/[0.05]"
+                    : "border-white/[0.08] bg-white/[0.025]"
                 } ${isSoldOut ? "opacity-50" : ""}`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -1567,7 +1722,10 @@ export function TicketSelectView({
                       >
                         −
                       </button>
-                      <span className="w-6 text-center text-sm font-bold tabular-nums" aria-live="polite">
+                      <span
+                        className="w-6 text-center text-sm font-bold tabular-nums"
+                        aria-live="polite"
+                      >
                         {qty}
                       </span>
                       <button
@@ -1583,10 +1741,15 @@ export function TicketSelectView({
                   )}
                 </div>
                 {tier.description && (
-                  <p className="mt-2 text-[12.5px] leading-snug text-white/55 whitespace-pre-line">{tier.description}</p>
+                  <p className="mt-2 text-[12.5px] leading-snug text-white/55 whitespace-pre-line">
+                    {tier.description}
+                  </p>
                 )}
                 {(tier.entitlements || []).length > 0 && (
-                  <ul className="mt-2 space-y-1 text-[12.5px] text-white/65" aria-label={`${tier.name} perks`}>
+                  <ul
+                    className="mt-2 space-y-1 text-[12.5px] text-white/65"
+                    aria-label={`${tier.name} perks`}
+                  >
                     {(tier.entitlements || []).map((perk, i) => (
                       <li key={`${perk.code}-${i}`} className="flex gap-1.5">
                         <CheckCircle2 size={13} className="mt-0.5 shrink-0 text-[#F5A524]" />
@@ -1610,45 +1773,85 @@ export function TicketSelectView({
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-[15px] font-semibold text-white">VIP Table Deposit</p>
-                  <p className="text-sm font-semibold tabular-nums text-[#F5A524]">${event.tableDeposit}</p>
+                  <p className="text-sm font-semibold tabular-nums text-[#F5A524]">
+                    ${event.tableDeposit}
+                  </p>
                 </div>
                 <span className="text-[12px] font-semibold text-[#34D399]">Available</span>
               </div>
-              {event.tableNotes && <p className="text-[13px] leading-relaxed text-white/55">{event.tableNotes}</p>}
+              {event.tableNotes && (
+                <p className="text-[13px] leading-relaxed text-white/55">{event.tableNotes}</p>
+              )}
               {showVipForm && !tableInquirySent ? (
                 <div className="space-y-2.5 border-t border-white/[0.06] pt-2">
                   <div className="co-field-group">
                     <label className="co-field">
                       <span>Full name</span>
-                      <input value={vipForm.name} onChange={(e) => setVipForm({ ...vipForm, name: e.target.value })} />
+                      <input
+                        value={vipForm.name}
+                        onChange={(e) => setVipForm({ ...vipForm, name: e.target.value })}
+                      />
                     </label>
                     <label className="co-field">
                       <span>Mobile</span>
-                      <input type="tel" value={vipForm.phone} onChange={(e) => setVipForm({ ...vipForm, phone: e.target.value })} />
+                      <input
+                        type="tel"
+                        value={vipForm.phone}
+                        onChange={(e) => setVipForm({ ...vipForm, phone: e.target.value })}
+                      />
                     </label>
                     <label className="co-field">
                       <span>Party size</span>
-                      <input type="number" min={1} value={vipForm.guests} onChange={(e) => setVipForm({ ...vipForm, guests: Math.max(1, Number(e.target.value)) })} />
+                      <input
+                        type="number"
+                        min={1}
+                        value={vipForm.guests}
+                        onChange={(e) =>
+                          setVipForm({ ...vipForm, guests: Math.max(1, Number(e.target.value)) })
+                        }
+                      />
                     </label>
                     <label className="co-field">
                       <span>Bottle / seating preferences (optional)</span>
-                      <input value={vipForm.notes} onChange={(e) => setVipForm({ ...vipForm, notes: e.target.value })} />
+                      <input
+                        value={vipForm.notes}
+                        onChange={(e) => setVipForm({ ...vipForm, notes: e.target.value })}
+                      />
                     </label>
                   </div>
                   <div className="flex gap-2">
-                    <Button variant="ghost" className="flex-1" onClick={() => setShowVipForm(false)}>Cancel</Button>
+                    <Button
+                      variant="ghost"
+                      className="flex-1"
+                      onClick={() => setShowVipForm(false)}
+                    >
+                      Cancel
+                    </Button>
                     <Button
                       className="flex-1"
-                      disabled={vipSubmitting || !vipForm.name.trim() || vipForm.phone.replace(/\D/g, "").length < 7}
+                      disabled={
+                        vipSubmitting ||
+                        !vipForm.name.trim() ||
+                        vipForm.phone.replace(/\D/g, "").length < 7
+                      }
                       onClick={async () => {
                         setVipSubmitting(true);
                         try {
-                          await onRequestVipTable({ eventId: event.id, name: vipForm.name.trim(), phone: vipForm.phone.trim(), email: vipForm.email.trim() || undefined, guests: vipForm.guests, notes: vipForm.notes.trim() || undefined });
+                          await onRequestVipTable({
+                            eventId: event.id,
+                            name: vipForm.name.trim(),
+                            phone: vipForm.phone.trim(),
+                            email: vipForm.email.trim() || undefined,
+                            guests: vipForm.guests,
+                            notes: vipForm.notes.trim() || undefined,
+                          });
                           setTableInquirySent(true);
                           setShowVipForm(false);
                           showToast("VIP request saved. The host will text you shortly.");
                         } catch (error) {
-                          showToast(error instanceof Error ? error.message : "Couldn't send the request.");
+                          showToast(
+                            error instanceof Error ? error.message : "Couldn't send the request.",
+                          );
                         } finally {
                           setVipSubmitting(false);
                         }
@@ -1659,7 +1862,12 @@ export function TicketSelectView({
                   </div>
                 </div>
               ) : (
-                <Button variant="secondary" disabled={tableInquirySent} className="w-full" onClick={() => setShowVipForm(true)}>
+                <Button
+                  variant="secondary"
+                  disabled={tableInquirySent}
+                  className="w-full"
+                  onClick={() => setShowVipForm(true)}
+                >
                   {tableInquirySent ? "VIP inquiry saved" : "Request VIP table"}
                 </Button>
               )}
@@ -1691,7 +1899,10 @@ export function mapQuery(
 function EventLocation({ event, details }: { event: Event; details: PublicEventDetails | null }) {
   const query = mapQuery(event, details);
   const contact = details?.contactEmail ? (
-    <a href={`mailto:${details.contactEmail}?subject=${encodeURIComponent(event.name)}`} className="co-link-row">
+    <a
+      href={`mailto:${details.contactEmail}?subject=${encodeURIComponent(event.name)}`}
+      className="co-link-row"
+    >
       <Mail size={14} className="shrink-0" />
       <span className="truncate">Contact {details.organizerName || "the organizer"}</span>
     </a>
@@ -1705,7 +1916,9 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
     : details?.city || event.city;
   return (
     <section className="space-y-2.5" aria-label="Location">
-      <p className="text-[12px] font-semibold text-white/40 uppercase tracking-[0.08em]">Location</p>
+      <p className="text-[12px] font-semibold text-white/40 uppercase tracking-[0.08em]">
+        Location
+      </p>
       <a
         href={directionsUrl}
         target="_blank"
@@ -1845,9 +2058,11 @@ function CheckoutView({
     };
   }, [event.id, isRSVP]);
   // Display only: the server computes the fee on the hold and that is what Stripe charges.
-  const serviceFee = isRSVP || !feeConfig ? 0 : serviceFeeFor(feeConfig, subtotal - discount, quantity);
+  const serviceFee =
+    isRSVP || !feeConfig ? 0 : serviceFeeFor(feeConfig, subtotal - discount, quantity);
   const total = Math.max(0, subtotal - discount + serviceFee);
-  const paidSalesUnavailable = productionCheckout && !isRSVP && feeConfig !== null && !feeConfig.paidCheckout;
+  const paidSalesUnavailable =
+    productionCheckout && !isRSVP && feeConfig !== null && !feeConfig.paidCheckout;
   const feeLoading = !isRSVP && feeConfig === null;
 
   const applyPromo = (raw: string = promoCode) => {
@@ -1959,9 +2174,11 @@ function CheckoutView({
             className="w-full md:w-auto md:min-w-[260px]"
             onClick={handleConfirm}
           >
-            {!isRSVP && productionCheckout && !paidSalesUnavailable && !feeLoading && !isSubmitting && (
-              <Lock size={15} aria-hidden="true" />
-            )}
+            {!isRSVP &&
+              productionCheckout &&
+              !paidSalesUnavailable &&
+              !feeLoading &&
+              !isSubmitting && <Lock size={15} aria-hidden="true" />}
             {payLabel}
           </Button>
         </div>
@@ -1971,7 +2188,11 @@ function CheckoutView({
         {/* What you're buying */}
         <div className="flex items-center gap-3.5">
           <div className="size-14 shrink-0 overflow-hidden rounded-xl bg-[#1A1A1A]">
-            <EventImage src={resolveEventImage(event.image)} alt="" className="h-full w-full object-cover" />
+            <EventImage
+              src={resolveEventImage(event.image)}
+              alt=""
+              className="h-full w-full object-cover"
+            />
           </div>
           <div className="min-w-0">
             <p className="truncate text-[15px] font-semibold text-white">{event.name}</p>
@@ -1981,7 +2202,10 @@ function CheckoutView({
         </div>
 
         {submitError && (
-          <div role="alert" className="rounded-xl border border-red-500/25 bg-red-500/[0.08] px-3.5 py-3 text-[13px] text-red-300">
+          <div
+            role="alert"
+            className="rounded-xl border border-red-500/25 bg-red-500/[0.08] px-3.5 py-3 text-[13px] text-red-300"
+          >
             {submitError}
           </div>
         )}
@@ -1993,7 +2217,9 @@ function CheckoutView({
                 <div className="flex items-end justify-between gap-3">
                   <div>
                     <h3 className="co-section-label">Account</h3>
-                    <p className="mt-1 text-[12.5px] text-white/45">Optional. Keeps your passes in one place.</p>
+                    <p className="mt-1 text-[12.5px] text-white/45">
+                      Optional. Keeps your passes in one place.
+                    </p>
                   </div>
                   <button
                     type="button"
@@ -2043,10 +2269,16 @@ function CheckoutView({
                 <Button
                   variant="secondary"
                   className="w-full"
-                  disabled={accountBusy || !customerInfo.email.includes("@") || accountPassword.length < 8}
+                  disabled={
+                    accountBusy || !customerInfo.email.includes("@") || accountPassword.length < 8
+                  }
                   onClick={() => void authenticateFan()}
                 >
-                  {accountBusy ? "Please wait…" : accountMode === "signin" ? "Sign in" : "Create account"}
+                  {accountBusy
+                    ? "Please wait…"
+                    : accountMode === "signin"
+                      ? "Sign in"
+                      : "Create account"}
                 </Button>
               </section>
             )}
@@ -2054,7 +2286,9 @@ function CheckoutView({
             <section className="space-y-3" aria-label="Your details">
               <div>
                 <h3 className="co-section-label">Your details</h3>
-                <p className="mt-1 text-[12.5px] text-white/45">Your passes are sent to this phone and email.</p>
+                <p className="mt-1 text-[12.5px] text-white/45">
+                  Your passes are sent to this phone and email.
+                </p>
               </div>
               <div className="co-field-group">
                 <label className="co-field">
@@ -2107,14 +2341,21 @@ function CheckoutView({
                     <Lock size={16} className="mt-0.5 shrink-0 text-white/45" aria-hidden="true" />
                     {paidSalesUnavailable ? (
                       <div>
-                        <p className="text-[13.5px] font-medium text-white">Card payments aren't open for this event yet</p>
-                        <p className="mt-0.5 text-[12.5px] text-white/45">The organizer is still setting up payments. Check back soon.</p>
+                        <p className="text-[13.5px] font-medium text-white">
+                          Card payments aren't open for this event yet
+                        </p>
+                        <p className="mt-0.5 text-[12.5px] text-white/45">
+                          The organizer is still setting up payments. Check back soon.
+                        </p>
                       </div>
                     ) : (
                       <div>
-                        <p className="text-[13.5px] font-medium text-white">Secure checkout with Stripe</p>
+                        <p className="text-[13.5px] font-medium text-white">
+                          Secure checkout with Stripe
+                        </p>
                         <p className="mt-0.5 text-[12.5px] text-white/45">
-                          Card, Apple Pay or Google Pay on the next step. Your tickets are held while you pay.
+                          Card, Apple Pay or Google Pay on the next step. Your tickets are held
+                          while you pay.
                         </p>
                       </div>
                     )}
@@ -2122,7 +2363,11 @@ function CheckoutView({
                 ) : (
                   <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] px-4 py-3.5 space-y-3">
                     <div className="flex items-start gap-3">
-                      <CreditCard size={16} className="mt-0.5 shrink-0 text-white/45" aria-hidden="true" />
+                      <CreditCard
+                        size={16}
+                        className="mt-0.5 shrink-0 text-white/45"
+                        aria-hidden="true"
+                      />
                       <div>
                         <p className="text-[13.5px] font-medium text-white">Demo payment</p>
                         <p className="mt-0.5 text-[12.5px] text-white/45">
@@ -2134,7 +2379,9 @@ function CheckoutView({
                       <span>Test response</span>
                       <select
                         value={demoPaymentResult}
-                        onChange={(e) => setDemoPaymentResult(e.target.value as typeof demoPaymentResult)}
+                        onChange={(e) =>
+                          setDemoPaymentResult(e.target.value as typeof demoPaymentResult)
+                        }
                       >
                         <option value="success">Approved</option>
                         <option value="cancelled">Customer cancels</option>
@@ -2148,7 +2395,11 @@ function CheckoutView({
 
             <section className="space-y-1" aria-label="Agreements">
               <label className="co-check">
-                <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(e) => setAgreed(e.target.checked)}
+                />
                 <span>I accept the event policies. Order and pass messages are always sent.</span>
               </label>
               <label className="co-check">
@@ -2203,13 +2454,19 @@ function CheckoutView({
                       </Button>
                     </div>
                     {promoStatus && (
-                      <p className={`text-[12px] ${promoStatus.type === "error" ? "text-red-400" : "text-emerald-400"}`}>
+                      <p
+                        className={`text-[12px] ${promoStatus.type === "error" ? "text-red-400" : "text-emerald-400"}`}
+                      >
                         {promoStatus.text}
                       </p>
                     )}
                   </div>
                 ) : (
-                  <button type="button" className="co-text-button" onClick={() => setPromoOpen(true)}>
+                  <button
+                    type="button"
+                    className="co-text-button"
+                    onClick={() => setPromoOpen(true)}
+                  >
                     Add promo code
                   </button>
                 )}
@@ -2375,9 +2632,7 @@ function ConfirmationView({
               </div>
               <div>
                 <p className="text-[11px] text-zinc-500">Date & Doors</p>
-                <p className="font-bold tabular-nums">
-                  {formatEventWhen(event)}
-                </p>
+                <p className="font-bold tabular-nums">{formatEventWhen(event)}</p>
               </div>
               <div className="text-right">
                 <p className="text-[11px] text-zinc-500">Venue</p>

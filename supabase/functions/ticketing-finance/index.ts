@@ -178,7 +178,9 @@ Deno.serve(async (request) => {
     const user = await authenticatedUser(request);
     const input = inputSchema.parse(await request.json());
     // Only someone with the finance capability (organization owner/admin) gets an organization back.
-    const orgResult = await authenticatedClient(request).rpc("ticketing_finance_org", { p_org: requestedOrg(request) });
+    const orgResult = await authenticatedClient(request).rpc("ticketing_finance_org", {
+      p_org: requestedOrg(request),
+    });
     if (orgResult.error) throw orgResult.error;
     const org = orgResult.data as string | null;
     if (!org) throw new Error("Access denied");

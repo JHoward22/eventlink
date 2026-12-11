@@ -213,7 +213,13 @@ Deno.serve(async (request) => {
       let fanCustomerRef: string | null = null;
       if (canSaveCards(actor)) {
         try {
-          fanCustomerRef = await fanCustomer(admin, stripe(), actor!, order.stripeMode as "test" | "live", true);
+          fanCustomerRef = await fanCustomer(
+            admin,
+            stripe(),
+            actor!,
+            order.stripeMode as "test" | "live",
+            true,
+          );
         } catch (error) {
           console.error("fan customer unavailable", error instanceof Error ? error.message : error);
         }
@@ -226,7 +232,9 @@ Deno.serve(async (request) => {
                 customer: fanCustomerRef,
                 saved_payment_method_options: {
                   payment_method_save: "enabled" as const,
-                  allow_redisplay_filters: ["always", "limited", "unspecified"] as ("always" | "limited" | "unspecified")[],
+                  allow_redisplay_filters: ["always", "limited", "unspecified"] as (
+                    "always" | "limited" | "unspecified"
+                  )[],
                 },
               }
             : { customer_email: order.email }),

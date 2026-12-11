@@ -1,5 +1,14 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { ChevronRight, Copy, Download, Mail, MessageSquare, RotateCcw, Search, Send } from "lucide-react";
+import {
+  ChevronRight,
+  Copy,
+  Download,
+  Mail,
+  MessageSquare,
+  RotateCcw,
+  Search,
+  Send,
+} from "lucide-react";
 import type {
   CancellationRequest,
   Order,
@@ -32,8 +41,10 @@ const STATUS_TEXT: Record<string, { label: string; tone: string }> = {
 function statusOf(order: Order) {
   if (order.paymentStatus === "disputed") return { label: "Disputed", tone: "text-red-300" };
   if (order.paymentStatus === "failed") return { label: "Payment failed", tone: "text-red-300" };
-  if (order.paymentStatus === "pending") return { label: "Payment pending", tone: "text-amber-200" };
-  if (order.status === "confirmed" && order.paymentStatus === "free") return { label: "Free", tone: "text-emerald-300" };
+  if (order.paymentStatus === "pending")
+    return { label: "Payment pending", tone: "text-amber-200" };
+  if (order.status === "confirmed" && order.paymentStatus === "free")
+    return { label: "Free", tone: "text-emerald-300" };
   return STATUS_TEXT[order.status] || STATUS_TEXT.confirmed!;
 }
 
@@ -41,7 +52,8 @@ const isProblem = (order: Order) =>
   ["failed", "pending", "disputed"].includes(order.paymentStatus) || order.status === "cancelled";
 
 function itemsText(order: Order) {
-  const count = order.ticketIds.length || order.lineItems.reduce((sum, item) => sum + item.quantity, 0);
+  const count =
+    order.ticketIds.length || order.lineItems.reduce((sum, item) => sum + item.quantity, 0);
   const kinds = order.lineItems.map((item) => `${item.tierName} ×${item.quantity}`).join(", ");
   return `${count} ticket${count === 1 ? "" : "s"}${kinds ? ` · ${kinds}` : ""}`;
 }
@@ -94,7 +106,11 @@ export function OrdersDesk({
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [sources, setSources] = useState<Record<string, OrderSource>>({});
-  const [refunding, setRefunding] = useState<{ order: Order; requestId?: string; reason?: string } | null>(null);
+  const [refunding, setRefunding] = useState<{
+    order: Order;
+    requestId?: string;
+    reason?: string;
+  } | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [limit, setLimit] = useState(50);
@@ -116,7 +132,10 @@ export function OrdersDesk({
   const pendingRequests = cancellationRequests.filter((request) => request.status === "requested");
   const requestedOrders = new Set(pendingRequests.map((request) => request.orderId));
   const activeRefundOrders = useMemo(
-    () => new Set(refunds.filter((r) => ["requested", "processing"].includes(r.status)).map((r) => r.orderId)),
+    () =>
+      new Set(
+        refunds.filter((r) => ["requested", "processing"].includes(r.status)).map((r) => r.orderId),
+      ),
     [refunds],
   );
 
@@ -154,8 +173,12 @@ export function OrdersDesk({
     { id: "partly", label: "Partly refunded" },
     { id: "refunded", label: "Refunded" },
     { id: "door", label: "Door & comps" },
-    ...(pendingRequests.length ? [{ id: "requests" as Filter, label: `Requests · ${pendingRequests.length}` }] : []),
-    ...(count("problems") ? [{ id: "problems" as Filter, label: `Needs attention · ${count("problems")}` }] : []),
+    ...(pendingRequests.length
+      ? [{ id: "requests" as Filter, label: `Requests · ${pendingRequests.length}` }]
+      : []),
+    ...(count("problems")
+      ? [{ id: "problems" as Filter, label: `Needs attention · ${count("problems")}` }]
+      : []),
   ];
 
   // Selection: "Select all" means every order the filter and search show (not just the loaded page).
@@ -209,17 +232,49 @@ export function OrdersDesk({
 
   const exportOrders = (list: Order[]) => {
     const rows: (string | number)[][] = [
-      ["Order", "Date", "Buyer", "Email", "Phone", ...(showEvent ? ["Event"] : []), "Tickets", "Status", "Payment",
-        "Subtotal", "Discount", "Service fee", "Total", "Refunded", "Channel", "Promo code", "Tracking link"],
+      [
+        "Order",
+        "Date",
+        "Buyer",
+        "Email",
+        "Phone",
+        ...(showEvent ? ["Event"] : []),
+        "Tickets",
+        "Status",
+        "Payment",
+        "Subtotal",
+        "Discount",
+        "Service fee",
+        "Total",
+        "Refunded",
+        "Channel",
+        "Promo code",
+        "Tracking link",
+      ],
       ...list.map((order) => [
-        order.id, new Date(order.createdAt).toISOString(), order.customerName, order.customerEmail, order.customerPhone,
+        order.id,
+        new Date(order.createdAt).toISOString(),
+        order.customerName,
+        order.customerEmail,
+        order.customerPhone,
         ...(showEvent ? [order.eventName] : []),
-        order.ticketIds.length, statusOf(order).label, order.paymentStatus,
-        order.subtotal, order.discount, order.serviceFee, order.total, order.refundedAmount || 0, order.channel,
-        sources[order.id]?.promoCode || "", sources[order.id]?.linkName || "",
+        order.ticketIds.length,
+        statusOf(order).label,
+        order.paymentStatus,
+        order.subtotal,
+        order.discount,
+        order.serviceFee,
+        order.total,
+        order.refundedAmount || 0,
+        order.channel,
+        sources[order.id]?.promoCode || "",
+        sources[order.id]?.linkName || "",
       ]),
     ];
-    downloadBlob(new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }), `orders-${new Date().toISOString().slice(0, 10)}.csv`);
+    downloadBlob(
+      new Blob([toCsv(rows)], { type: "text/csv;charset=utf-8" }),
+      `orders-${new Date().toISOString().slice(0, 10)}.csv`,
+    );
     say(true, `Exported ${list.length} order${list.length === 1 ? "" : "s"}.`);
   };
 
@@ -235,12 +290,20 @@ export function OrdersDesk({
 
   const refundAll = async (list: Order[]) => {
     if (!onRefundOrder) return;
-    const eligible = list.filter((order) => isRefundable(order) && !activeRefundOrders.has(order.id));
+    const eligible = list.filter(
+      (order) => isRefundable(order) && !activeRefundOrders.has(order.id),
+    );
     if (!eligible.length) {
-      say(false, "None of the selected orders can be refunded (already refunded, free, or a refund is in progress).");
+      say(
+        false,
+        "None of the selected orders can be refunded (already refunded, free, or a refund is in progress).",
+      );
       return;
     }
-    const total = eligible.reduce((sum, order) => sum + order.total - (order.refundedAmount || 0), 0);
+    const total = eligible.reduce(
+      (sum, order) => sum + order.total - (order.refundedAmount || 0),
+      0,
+    );
     const ok = window.confirm(
       `Refund ${eligible.length} order${eligible.length === 1 ? "" : "s"} in full (about ${money(total)} back to buyers, service fees included)? Their tickets stop working. This can't be undone.`,
     );
@@ -272,12 +335,20 @@ export function OrdersDesk({
         say(false, "Only an owner or admin can refund paid orders.");
         return;
       }
-      setRefunding({ order, requestId: request.id, reason: request.reason || "Buyer asked to cancel" });
+      setRefunding({
+        order,
+        requestId: request.id,
+        reason: request.reason || "Buyer asked to cancel",
+      });
       return;
     }
     setBusy(request.id);
     try {
-      await onResolveCancellation(request.id, approve, approve ? "Approved by ticket manager" : "Declined by ticket manager");
+      await onResolveCancellation(
+        request.id,
+        approve,
+        approve ? "Approved by ticket manager" : "Declined by ticket manager",
+      );
       say(true, approve ? "Cancellation approved." : "Cancellation declined.");
     } catch (cause) {
       say(false, cause instanceof Error ? cause.message : "That didn't save.");
@@ -293,28 +364,46 @@ export function OrdersDesk({
       {pendingRequests.length > 0 && (
         <section className="space-y-2 rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.06] p-4">
           <div className="flex items-center justify-between gap-2">
-            <p className="text-[13px] font-bold text-white">Cancellation requests · {pendingRequests.length}</p>
+            <p className="text-[13px] font-bold text-white">
+              Cancellation requests · {pendingRequests.length}
+            </p>
             <HelpButton title="Cancellation requests">
-              <p>Fans can ask to cancel from their tickets. Approving a free order cancels it; approving a paid order opens its refund so the buyer gets their money back.</p>
+              <p>
+                Fans can ask to cancel from their tickets. Approving a free order cancels it;
+                approving a paid order opens its refund so the buyer gets their money back.
+              </p>
               <p>Declining keeps the order and its tickets as they are.</p>
             </HelpButton>
           </div>
           {pendingRequests.map((request) => {
             const order = orders.find((o) => o.id === request.orderId);
             return (
-              <div key={request.id} className="flex flex-col gap-2 rounded-xl bg-black/30 p-3 sm:flex-row sm:items-center">
+              <div
+                key={request.id}
+                className="flex flex-col gap-2 rounded-xl bg-black/30 p-3 sm:flex-row sm:items-center"
+              >
                 <div className="min-w-0 flex-1">
-                  <p className="truncate text-[13px] font-semibold text-white">{order?.customerName || `Order ${request.orderId}`}</p>
+                  <p className="truncate text-[13px] font-semibold text-white">
+                    {order?.customerName || `Order ${request.orderId}`}
+                  </p>
                   <p className="text-[12px] text-white/50">{request.reason || "No reason given"}</p>
                   <p className="text-[11px] text-white/35">{dateTime(request.createdAt)}</p>
                 </div>
                 <div className="flex gap-2">
-                  <button type="button" disabled={busy === request.id} onClick={() => void resolveRequest(request, false)}
-                    className="min-h-9 rounded-[10px] co-press border border-white/10 px-3.5 text-[12px] font-semibold text-white/70 disabled:opacity-50">
+                  <button
+                    type="button"
+                    disabled={busy === request.id}
+                    onClick={() => void resolveRequest(request, false)}
+                    className="min-h-9 rounded-[10px] co-press border border-white/10 px-3.5 text-[12px] font-semibold text-white/70 disabled:opacity-50"
+                  >
                     Decline
                   </button>
-                  <button type="button" disabled={busy === request.id} onClick={() => void resolveRequest(request, true)}
-                    className="min-h-9 rounded-[10px] co-press bg-[#F5A524] px-3.5 text-[12px] font-bold text-black disabled:opacity-50">
+                  <button
+                    type="button"
+                    disabled={busy === request.id}
+                    onClick={() => void resolveRequest(request, true)}
+                    className="min-h-9 rounded-[10px] co-press bg-[#F5A524] px-3.5 text-[12px] font-bold text-black disabled:opacity-50"
+                  >
                     Approve
                   </button>
                 </div>
@@ -366,7 +455,10 @@ export function OrdersDesk({
       </div>
 
       {notice && (
-        <p className={`rounded-xl px-3 py-2 text-[12px] ${notice.ok ? "bg-emerald-400/10 text-emerald-300" : "bg-red-500/10 text-red-300"}`} role="status">
+        <p
+          className={`rounded-xl px-3 py-2 text-[12px] ${notice.ok ? "bg-emerald-400/10 text-emerald-300" : "bg-red-500/10 text-red-300"}`}
+          role="status"
+        >
           {notice.text}
         </p>
       )}
@@ -388,19 +480,36 @@ export function OrdersDesk({
           </label>
           {selected.size > 0 && (
             <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
-              <BulkButton icon={<Send size={13} />} disabled={busy !== null} onClick={() => void resend([...selected])}>
+              <BulkButton
+                icon={<Send size={13} />}
+                disabled={busy !== null}
+                onClick={() => void resend([...selected])}
+              >
                 {busy === "resend" ? "Sending…" : "Resend tickets"}
               </BulkButton>
               {onMessageBuyers && (
-                <BulkButton icon={<MessageSquare size={13} />} disabled={busy !== null} onClick={() => messageBuyers(selectedOrders)}>
+                <BulkButton
+                  icon={<MessageSquare size={13} />}
+                  disabled={busy !== null}
+                  onClick={() => messageBuyers(selectedOrders)}
+                >
                   Message buyers
                 </BulkButton>
               )}
-              <BulkButton icon={<Download size={13} />} disabled={busy !== null} onClick={() => exportOrders(selectedOrders)}>
+              <BulkButton
+                icon={<Download size={13} />}
+                disabled={busy !== null}
+                onClick={() => exportOrders(selectedOrders)}
+              >
                 Export
               </BulkButton>
               {refundsEnabled && (
-                <BulkButton icon={<RotateCcw size={13} />} danger disabled={busy !== null} onClick={() => void refundAll(selectedOrders)}>
+                <BulkButton
+                  icon={<RotateCcw size={13} />}
+                  danger
+                  disabled={busy !== null}
+                  onClick={() => void refundAll(selectedOrders)}
+                >
                   {busy === "refund" ? "Refunding…" : "Refund in full"}
                 </BulkButton>
               )}
@@ -411,7 +520,9 @@ export function OrdersDesk({
 
       {shown.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-white/10 bg-[#111] p-8 text-center text-[13px] text-white/45">
-          {orders.length === 0 ? "No orders yet. They appear here as soon as someone buys or RSVPs." : "No orders match."}
+          {orders.length === 0
+            ? "No orders yet. They appear here as soon as someone buys or RSVPs."
+            : "No orders match."}
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
@@ -433,20 +544,31 @@ export function OrdersDesk({
               busy={busy}
               onResend={() => void resend([order.id])}
               onRefund={() => setRefunding({ order })}
-              onMessage={onMessageBuyers && order.customerId ? () => messageBuyers([order]) : undefined}
+              onMessage={
+                onMessageBuyers && order.customerId ? () => messageBuyers([order]) : undefined
+              }
               onCopied={() => say(true, "Order number copied.")}
             />
           ))}
         </div>
       )}
       {shown.length > limit && (
-        <button type="button" onClick={() => setLimit((n) => n + 50)} className="w-full py-2 text-[13px] font-semibold text-[#F5A524]">
+        <button
+          type="button"
+          onClick={() => setLimit((n) => n + 50)}
+          className="w-full py-2 text-[13px] font-semibold text-[#F5A524]"
+        >
           Show {Math.min(50, shown.length - limit)} more
         </button>
       )}
       {!selecting && shown.length > 0 && (
-        <button type="button" onClick={() => exportOrders(shown)} className="flex items-center gap-1.5 text-[12px] font-semibold text-white/50 hover:text-white">
-          <Download size={13} /> Export {shown.length === orders.length ? "all" : "these"} {shown.length} orders
+        <button
+          type="button"
+          onClick={() => exportOrders(shown)}
+          className="flex items-center gap-1.5 text-[12px] font-semibold text-white/50 hover:text-white"
+        >
+          <Download size={13} /> Export {shown.length === orders.length ? "all" : "these"}{" "}
+          {shown.length} orders
         </button>
       )}
 
@@ -464,67 +586,158 @@ export function OrdersDesk({
   );
 }
 
-function BulkButton({ children, icon, onClick, disabled, danger }: {
-  children: React.ReactNode; icon: React.ReactNode; onClick: () => void; disabled?: boolean; danger?: boolean;
+function BulkButton({
+  children,
+  icon,
+  onClick,
+  disabled,
+  danger,
+}: {
+  children: React.ReactNode;
+  icon: React.ReactNode;
+  onClick: () => void;
+  disabled?: boolean;
+  danger?: boolean;
 }) {
   return (
-    <button type="button" disabled={disabled} onClick={onClick}
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
       className={`flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] co-press border px-3.5 text-[12px] font-semibold disabled:opacity-50 ${
         danger ? "border-red-400/30 text-red-300" : "border-white/10 text-white/85"
-      }`}>
+      }`}
+    >
       {icon} {children}
     </button>
   );
 }
 
 function OrderRow({
-  order, source, showEvent, open, onToggleOpen, selecting, selected, onToggleSelected, tickets, requested,
-  refundPending, canRefund, busy, onResend, onRefund, onMessage, onCopied,
+  order,
+  source,
+  showEvent,
+  open,
+  onToggleOpen,
+  selecting,
+  selected,
+  onToggleSelected,
+  tickets,
+  requested,
+  refundPending,
+  canRefund,
+  busy,
+  onResend,
+  onRefund,
+  onMessage,
+  onCopied,
 }: {
-  order: Order; source?: OrderSource; showEvent: boolean; open: boolean; onToggleOpen: () => void;
-  selecting: boolean; selected: boolean; onToggleSelected: () => void; tickets: TicketRecord[];
-  requested: boolean; refundPending: boolean; canRefund: boolean; busy: string | null;
-  onResend: () => void; onRefund: () => void; onMessage?: (() => void) | undefined; onCopied: () => void;
+  order: Order;
+  source?: OrderSource;
+  showEvent: boolean;
+  open: boolean;
+  onToggleOpen: () => void;
+  selecting: boolean;
+  selected: boolean;
+  onToggleSelected: () => void;
+  tickets: TicketRecord[];
+  requested: boolean;
+  refundPending: boolean;
+  canRefund: boolean;
+  busy: string | null;
+  onResend: () => void;
+  onRefund: () => void;
+  onMessage?: (() => void) | undefined;
+  onCopied: () => void;
 }) {
   const status = statusOf(order);
   return (
     <div className="border-b border-white/[0.05] last:border-b-0">
       <div className="flex items-center gap-3 px-4 py-3">
         {selecting && (
-          <input type="checkbox" checked={selected} onChange={onToggleSelected}
-            aria-label={`Select order from ${order.customerName}`} className="size-4 shrink-0 accent-[#F5A524]" />
+          <input
+            type="checkbox"
+            checked={selected}
+            onChange={onToggleSelected}
+            aria-label={`Select order from ${order.customerName}`}
+            className="size-4 shrink-0 accent-[#F5A524]"
+          />
         )}
-        <button type="button" aria-expanded={open} onClick={selecting ? onToggleSelected : onToggleOpen}
-          className="flex min-w-0 flex-1 items-center gap-3 text-left">
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={selecting ? onToggleSelected : onToggleOpen}
+          className="flex min-w-0 flex-1 items-center gap-3 text-left"
+        >
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[14px] font-semibold text-white">
               {order.customerName}
-              {requested && <span className="ml-2 text-[11px] font-semibold text-[#F5A524]">Cancel requested</span>}
+              {requested && (
+                <span className="ml-2 text-[11px] font-semibold text-[#F5A524]">
+                  Cancel requested
+                </span>
+              )}
             </span>
             <span className="block truncate text-[11px] text-white/45">
-              {[itemsText(order), showEvent ? order.eventName : "", sourceText(order, source)].filter(Boolean).join(" · ")}
+              {[itemsText(order), showEvent ? order.eventName : "", sourceText(order, source)]
+                .filter(Boolean)
+                .join(" · ")}
             </span>
           </span>
           <span className="shrink-0 text-right">
-            <span className="block text-[14px] font-bold tabular-nums text-white">{money(order.total)}</span>
+            <span className="block text-[14px] font-bold tabular-nums text-white">
+              {money(order.total)}
+            </span>
             <span className={`block text-[11px] font-semibold ${status.tone}`}>{status.label}</span>
           </span>
-          {!selecting && <ChevronRight size={15} className={`shrink-0 text-white/25 transition-transform ${open ? "rotate-90" : ""}`} />}
+          {!selecting && (
+            <ChevronRight
+              size={15}
+              className={`shrink-0 text-white/25 transition-transform ${open ? "rotate-90" : ""}`}
+            />
+          )}
         </button>
       </div>
       {open && !selecting && (
-        <OrderDetail order={order} source={source} tickets={tickets} refundPending={refundPending} canRefund={canRefund}
-          busy={busy} onResend={onResend} onRefund={onRefund} onMessage={onMessage} onCopied={onCopied} />
+        <OrderDetail
+          order={order}
+          source={source}
+          tickets={tickets}
+          refundPending={refundPending}
+          canRefund={canRefund}
+          busy={busy}
+          onResend={onResend}
+          onRefund={onRefund}
+          onMessage={onMessage}
+          onCopied={onCopied}
+        />
       )}
     </div>
   );
 }
 
 function OrderDetail({
-  order, source, tickets, refundPending, canRefund, busy, onResend, onRefund, onMessage, onCopied,
+  order,
+  source,
+  tickets,
+  refundPending,
+  canRefund,
+  busy,
+  onResend,
+  onRefund,
+  onMessage,
+  onCopied,
 }: {
-  order: Order; source?: OrderSource; tickets: TicketRecord[]; refundPending: boolean; canRefund: boolean;
-  busy: string | null; onResend: () => void; onRefund: () => void; onMessage?: (() => void) | undefined; onCopied: () => void;
+  order: Order;
+  source?: OrderSource;
+  tickets: TicketRecord[];
+  refundPending: boolean;
+  canRefund: boolean;
+  busy: string | null;
+  onResend: () => void;
+  onRefund: () => void;
+  onMessage?: (() => void) | undefined;
+  onCopied: () => void;
 }) {
   const service = getTicketingService();
   const [details, setDetails] = useState<OrderDetails | null>(null);
@@ -534,7 +747,10 @@ function OrderDetail({
     service
       .getOrderDetails(order.id)
       .then((found) => alive && setDetails(found))
-      .catch((cause) => alive && setError(cause instanceof Error ? cause.message : "History couldn't load."));
+      .catch(
+        (cause) =>
+          alive && setError(cause instanceof Error ? cause.message : "History couldn't load."),
+      );
     return () => {
       alive = false;
     };
@@ -543,15 +759,21 @@ function OrderDetail({
   const src = details?.source || source;
   const history: { at: string; text: string; tone?: string }[] = [
     { at: order.createdAt, text: "Order placed" },
-    ...(details?.confirmedAt && details.confirmedAt !== order.createdAt ? [{ at: details.confirmedAt, text: "Payment confirmed" }] : []),
+    ...(details?.confirmedAt && details.confirmedAt !== order.createdAt
+      ? [{ at: details.confirmedAt, text: "Payment confirmed" }]
+      : []),
     ...(details?.deliveries || []).map((d) => ({
       at: d.updatedAt,
       text:
         d.status === "succeeded"
-          ? d.resend ? "Tickets emailed again" : "Tickets emailed"
+          ? d.resend
+            ? "Tickets emailed again"
+            : "Tickets emailed"
           : d.status === "failed" || d.status === "cancelled"
             ? `Tickets email failed${d.lastError ? `: ${d.lastError}` : ""}`
-            : d.resend ? "Resending tickets…" : "Sending tickets…",
+            : d.resend
+              ? "Resending tickets…"
+              : "Sending tickets…",
       tone: d.status === "failed" ? "text-red-300" : undefined,
     })),
     ...(details?.refunds || []).map((r) => ({
@@ -566,21 +788,43 @@ function OrderDetail({
     <div className="space-y-4 px-4 pb-4">
       <div className="grid gap-4 md:grid-cols-2">
         <section className="space-y-1.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/40">Tickets</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/40">
+            Tickets
+          </p>
           {tickets.length === 0 ? (
-            <p className="text-[12px] text-white/40">{order.ticketIds.length} ticket{order.ticketIds.length === 1 ? "" : "s"}</p>
+            <p className="text-[12px] text-white/40">
+              {order.ticketIds.length} ticket{order.ticketIds.length === 1 ? "" : "s"}
+            </p>
           ) : (
             <div className="divide-y divide-white/[0.05] rounded-xl bg-white/[0.03]">
               {tickets.map((t) => (
-                <div key={t.id} className="flex items-center justify-between gap-2 px-3 py-2 text-[12px]">
+                <div
+                  key={t.id}
+                  className="flex items-center justify-between gap-2 px-3 py-2 text-[12px]"
+                >
                   <span className="min-w-0">
                     <span className="block truncate text-white">{t.customerName}</span>
-                    <span className="block text-white/40">{t.tierName}{t.admissionNumber ? ` · #${t.admissionNumber}` : ""}</span>
+                    <span className="block text-white/40">
+                      {t.tierName}
+                      {t.admissionNumber ? ` · #${t.admissionNumber}` : ""}
+                    </span>
                   </span>
-                  <span className={`shrink-0 text-[11px] font-semibold ${
-                    t.status && t.status !== "valid" ? "text-white/40" : t.checkedIn ? "text-emerald-300" : "text-white/55"
-                  }`}>
-                    {t.status === "refunded" ? "Refunded" : t.status === "revoked" ? "Void" : t.checkedIn ? `Checked in${t.checkedInAt ? ` ${dateTime(t.checkedInAt)}` : ""}` : "Not checked in"}
+                  <span
+                    className={`shrink-0 text-[11px] font-semibold ${
+                      t.status && t.status !== "valid"
+                        ? "text-white/40"
+                        : t.checkedIn
+                          ? "text-emerald-300"
+                          : "text-white/55"
+                    }`}
+                  >
+                    {t.status === "refunded"
+                      ? "Refunded"
+                      : t.status === "revoked"
+                        ? "Void"
+                        : t.checkedIn
+                          ? `Checked in${t.checkedInAt ? ` ${dateTime(t.checkedInAt)}` : ""}`
+                          : "Not checked in"}
                   </span>
                 </div>
               ))}
@@ -588,23 +832,36 @@ function OrderDetail({
           )}
         </section>
         <section className="space-y-1.5">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/40">Payment</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/40">
+            Payment
+          </p>
           <dl className="space-y-1 rounded-xl bg-white/[0.03] p-3 text-[12px]">
             <Line label="Tickets" value={money(order.subtotal)} />
-            {order.discount > 0 && <Line label={`Discount${src?.promoCode ? ` (${src.promoCode})` : ""}`} value={`−${money(order.discount)}`} />}
+            {order.discount > 0 && (
+              <Line
+                label={`Discount${src?.promoCode ? ` (${src.promoCode})` : ""}`}
+                value={`−${money(order.discount)}`}
+              />
+            )}
             {order.serviceFee > 0 && <Line label="Service fee" value={money(order.serviceFee)} />}
             <Line label="Buyer paid" value={money(order.total)} strong />
-            {order.refundedAmount ? <Line label="Refunded" value={`−${money(order.refundedAmount)}`} /> : null}
+            {order.refundedAmount ? (
+              <Line label="Refunded" value={`−${money(order.refundedAmount)}`} />
+            ) : null}
             {order.refundedAmount ? <Line label="Kept" value={money(kept)} strong /> : null}
           </dl>
           <p className="text-[11px] text-white/40">
-            {sourceText(order, src || undefined)}{order.customerEmail ? ` · ${order.customerEmail}` : ""}{order.customerPhone ? ` · ${order.customerPhone}` : ""}
+            {sourceText(order, src || undefined)}
+            {order.customerEmail ? ` · ${order.customerEmail}` : ""}
+            {order.customerPhone ? ` · ${order.customerPhone}` : ""}
           </p>
         </section>
       </div>
 
       <section className="space-y-1.5">
-        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/40">History</p>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-white/40">
+          History
+        </p>
         {error ? (
           <p className="text-[12px] text-white/40">{error}</p>
         ) : !details ? (
@@ -622,11 +879,19 @@ function OrderDetail({
       </section>
 
       <div className="no-scrollbar -mx-1 flex gap-2 overflow-x-auto px-1">
-        <BulkButton icon={<Send size={13} />} disabled={busy !== null || order.status === "refunded" || order.status === "cancelled"} onClick={onResend}>
+        <BulkButton
+          icon={<Send size={13} />}
+          disabled={busy !== null || order.status === "refunded" || order.status === "cancelled"}
+          onClick={onResend}
+        >
           Resend tickets
         </BulkButton>
         {canRefund && (
-          <BulkButton icon={<RotateCcw size={13} />} disabled={!isRefundable(order) || refundPending} onClick={onRefund}>
+          <BulkButton
+            icon={<RotateCcw size={13} />}
+            disabled={!isRefundable(order) || refundPending}
+            onClick={onRefund}
+          >
             {refundPending ? "Refund pending" : "Refund"}
           </BulkButton>
         )}
@@ -636,14 +901,20 @@ function OrderDetail({
           </BulkButton>
         )}
         {order.customerEmail && (
-          <a href={`mailto:${order.customerEmail}`} className="flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] co-press border border-white/10 px-3.5 text-[12px] font-semibold text-white/85">
+          <a
+            href={`mailto:${order.customerEmail}`}
+            className="flex min-h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[10px] co-press border border-white/10 px-3.5 text-[12px] font-semibold text-white/85"
+          >
             <Mail size={13} /> Email
           </a>
         )}
-        <BulkButton icon={<Copy size={13} />} onClick={() => {
-          void navigator.clipboard?.writeText(order.id);
-          onCopied();
-        }}>
+        <BulkButton
+          icon={<Copy size={13} />}
+          onClick={() => {
+            void navigator.clipboard?.writeText(order.id);
+            onCopied();
+          }}
+        >
           Copy order number
         </BulkButton>
       </div>
@@ -655,8 +926,9 @@ function Line({ label, value, strong }: { label: string; value: string; strong?:
   return (
     <div className="flex justify-between gap-3">
       <dt className="text-white/50">{label}</dt>
-      <dd className={`tabular-nums ${strong ? "font-bold text-white" : "text-white/80"}`}>{value}</dd>
+      <dd className={`tabular-nums ${strong ? "font-bold text-white" : "text-white/80"}`}>
+        {value}
+      </dd>
     </div>
   );
 }
-

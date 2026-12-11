@@ -300,8 +300,14 @@ export function FinancesView({
           <StickySectionHeader label="Refunds" />
           <HelpButton title="Refunds" label="How refunds work">
             <p>Buyers get back what they paid, service fee included.</p>
-            <p>Refunds come out of your Stripe balance. The platform keeps the service fee it collected, so your balance covers the fee part.</p>
-            <p>Refund a whole order, chosen tickets or a custom amount. Refunded tickets stop working at the door.</p>
+            <p>
+              Refunds come out of your Stripe balance. The platform keeps the service fee it
+              collected, so your balance covers the fee part.
+            </p>
+            <p>
+              Refund a whole order, chosen tickets or a custom amount. Refunded tickets stop working
+              at the door.
+            </p>
           </HelpButton>
 
           {openRequests.length > 0 && (
@@ -442,7 +448,9 @@ export function FinancesView({
                     <p className="text-[11px] text-[#8C92A0]">
                       {formatDay(payout.createdAt)} ·{" "}
                       {payout.method === "instant" ? "Instant" : "Standard"}
-                      {payout.arrivalDate ? ` · arrives ${formatEventDate(payout.arrivalDate)}` : ""}
+                      {payout.arrivalDate
+                        ? ` · arrives ${formatEventDate(payout.arrivalDate)}`
+                        : ""}
                     </p>
                     {payout.failureMessage && (
                       <p className="text-[11px] text-red-300">{payout.failureMessage}</p>
