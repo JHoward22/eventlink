@@ -81,6 +81,18 @@ begin
   insert into public.ticketing_tickets(order_id, order_item_id, event_id, admission_number, attendee_name)
   values (ord, item, pg_temp.v('ev'), 1, 'Fay Fan') returning id into tick;
   insert into t values ('ticket', tick::text);
+  -- And one of Beta's, which must never surface at Alpha's door.
+  insert into public.ticketing_products(event_id, organization_id, name, product_kind, price_minor, status)
+  values (pg_temp.v('bev'), pg_temp.v('beta')::uuid, 'GA', 'admission', 2000, 'on_sale') returning id into prod;
+  insert into public.ticketing_orders(event_id, organization_id, idempotency_key, channel, status, payment_status, currency,
+    subtotal_minor, total_minor, purchaser_snapshot, policy_snapshot)
+  values (pg_temp.v('bev'), pg_temp.v('beta')::uuid, 'door-order-b', 'online', 'confirmed', 'paid', 'USD', 2000, 2249,
+    '{"name":"Bea Private","email":"bea@example.test"}', '{}') returning id into ord;
+  insert into public.ticketing_order_items(order_id, product_id, product_snapshot, quantity, admissions, unit_price_minor, line_total_minor)
+  values (ord, prod, '{"name":"GA"}', 1, 1, 2000, 2000) returning id into item;
+  insert into public.ticketing_tickets(order_id, order_item_id, event_id, admission_number, attendee_name)
+  values (ord, item, pg_temp.v('bev'), 1, 'Bea Private') returning id into tick;
+  insert into t values ('beta_ticket', tick::text);
 end $$;
 
 -- ---------------------------------------------------------------------------------------------
@@ -144,6 +156,11 @@ select pg_temp.expect_true('a Posh order of 3 lets in 3 people by name (manual)'
 select pg_temp.expect_true('the 4th person on that order is a duplicate',
   format($q$pg_temp.scan(%L, null, null, %L::uuid, %L, '00000000-0000-0000-0000-0000000000d1', 'manual') ->> 'result' = 'duplicate'$q$,
          pg_temp.v('ev'), pg_temp.v('posh'), pg_temp.v('dre_device')));
+select pg_temp.expect_true('the offline manifest carries a hash of the barcode, never the barcode',
+  format($q$(select x->>'barcodeHash' = encode(sha256(convert_to('1112223334445556667', 'UTF8')), 'hex')
+      and x::text not like '%%1112223334445556667%%' and (x->>'admissionsLeft')::int = 0
+      from jsonb_array_elements(public.ticketing_external_manifest(%L)) x where x->>'platform' = 'eventbrite' and x->>'status' = 'valid')$q$,
+         pg_temp.v('ev')));
 select pg_temp.expect_true('an undo frees one admission',
   format($q$public.ticketing_reverse_external_scan(%L::uuid, %L::uuid, '00000000-0000-0000-0000-0000000000d1', gen_random_uuid()::text, now()) ->> 'result' = 'reversed'$q$,
          pg_temp.v('posh'), pg_temp.v('dre_device')));
@@ -162,6 +179,15 @@ select pg_temp.expect_true('and only once',
 select pg_temp.expect_true('a ticket for another of the promoter''s events is the wrong event',
   format($q$pg_temp.scan(%L, '1112223334445556667', null, null, %L, '00000000-0000-0000-0000-0000000000d1') ->> 'result' = 'wrong_event'$q$,
          pg_temp.v('ev2'), pg_temp.v('dre_device')));
+select pg_temp.expect_true('another promoter''s EventLink ticket is the wrong event, with nothing about it returned',
+  format($q$(select x->>'result' = 'wrong_event' and x->>'ticketId' is null and x->>'platform' = 'unknown'
+      from (select pg_temp.scan(%L, null, %L::uuid, null, %L, '00000000-0000-0000-0000-0000000000d1') x) s)$q$,
+         pg_temp.v('ev'), pg_temp.v('beta_ticket'), pg_temp.v('dre_device')));
+select pg_temp.expect_true('or kept in this door''s log',
+  format($q$not exists(select 1 from public.ticketing_scan_events where ticket_id = %L::uuid)$q$, pg_temp.v('beta_ticket')));
+select pg_temp.expect_error('and staff can''t pick it from the guest list',
+  format($q$select pg_temp.scan(%L, null, %L::uuid, null, %L, '00000000-0000-0000-0000-0000000000d1', 'manual')$q$,
+         pg_temp.v('ev'), pg_temp.v('beta_ticket'), pg_temp.v('dre_device')), 'ticket not found');
 insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, raw_user_meta_data, created_at, updated_at)
 values ('00000000-0000-0000-0000-0000000000c1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'cy@example.test', now(), '{"display_name":"Cy"}', now(), now());
 insert into public.organization_memberships(organization_id, user_id, role, active, status)

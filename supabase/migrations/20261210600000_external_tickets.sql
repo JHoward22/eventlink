@@ -90,7 +90,7 @@ declare org uuid := public.ticketing_home_org(p_org); i public.ticketing_integra
 begin
   if org is null or not public.ticketing_has_capability(org, 'ticketing.manage') then raise exception 'Access denied'; end if;
   select * into i from public.ticketing_integrations where organization_id = org and channel = 'eventbrite';
-  return jsonb_build_object('connected', i.organization_id is not null,
+  return jsonb_build_object('organizationId', org, 'connected', i.organization_id is not null,
     'account', coalesce(i.config->>'accountName', ''), 'connectedAt', i.verified_at);
 end $$;
 
@@ -191,7 +191,14 @@ begin
     -- An EventLink ticket: by its verified QR credential, or picked by staff (manual check-in).
     platform := 'eventlink';
     select * into t from public.ticketing_tickets where id = p_ticket for update;
-    if t.id is null then raise exception 'Ticket not found';
+    if t.id is not null and t.event_id <> p_event and not exists(select 1 from public.ticketing_events oe
+         where oe.event_id = t.event_id and oe.organization_id = e.organization_id) then
+      -- Another organization's ticket: nothing about it reaches this door or its log.
+      if p_method = 'manual' then raise exception 'Ticket not found'; end if;
+      t := null;
+      platform := 'unknown';
+      result := 'wrong_event';
+    elsif t.id is null then raise exception 'Ticket not found';
     elsif t.event_id <> p_event then result := 'wrong_event';
     elsif t.status <> 'valid' then result := 'revoked';
     elsif exists(select 1 from public.ticketing_scan_events s where s.ticket_id = t.id and s.action = 'check_in' and s.result = 'accepted'
@@ -449,6 +456,11 @@ declare org uuid;
 begin
   select organization_id into org from public.ticketing_capture_tokens where token = p_token;
   if org is null then return false; end if;
+  -- A flood guard: the address is a secret, but it's still open to anyone who has it.
+  if (select count(*) from public.ticketing_webhook_captures c
+       where c.organization_id = org and c.received_at > now() - interval '1 minute') >= 30 then
+    return false;
+  end if;
   insert into public.ticketing_webhook_captures(organization_id, platform, payload, headers)
   values (org, coalesce(nullif(p_platform, ''), 'posh'), p_payload, coalesce(p_headers, '{}'::jsonb));
   -- Keep the latest 50.
@@ -525,6 +537,19 @@ begin
   end if;
 end $$;
 
+-- What an enrolled scanner carries offline for imported tickets: a SHA-256 of each barcode (never the
+-- barcode itself), the admissions still left and the status. Posh guests without a code aren't in it.
+create or replace function public.ticketing_external_manifest(p_event text)
+returns jsonb language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'platform', x.platform,
+           'barcodeHash', encode(sha256(convert_to(x.barcode, 'UTF8')), 'hex'),
+           'barcodeLength', char_length(x.barcode),
+           'admissionsLeft', greatest(0, x.admissions - public.ticketing_external_admitted(x.id)),
+           'status', x.status) order by x.id), '[]'::jsonb)
+    from public.ticketing_external_tickets x
+   where x.event_id = p_event and x.barcode is not null
+$$;
+
 -- ---------------------------------------------------------------------------------------------
 -- Grants
 -- ---------------------------------------------------------------------------------------------
@@ -537,7 +562,8 @@ begin
     'public.ticketing_reverse_external_scan(uuid, uuid, uuid, text, timestamptz)',
     'public.ticketing_record_capture(text, text, jsonb, jsonb)',
     'public.ticketing_enqueue_attendance_reports()',
-    'public.ticketing_attendance_report(text)'] loop
+    'public.ticketing_attendance_report(text)',
+    'public.ticketing_external_manifest(text)'] loop
     execute format('revoke all on function %s from public, anon, authenticated', fn);
     execute format('grant execute on function %s to service_role', fn);
   end loop;
