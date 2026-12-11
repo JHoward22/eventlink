@@ -17,6 +17,7 @@ import type {
   TeamMember,
   TeamInvitation,
   Dispute,
+  SmsUsage,
   AudienceDefinition,
   AudiencePreview,
   FinanceOverview,
@@ -82,6 +83,7 @@ import {
   staffOrderResultSchema,
   teamInvitationsSchema,
   disputeListSchema,
+  smsUsageSchema,
 } from "./supabaseSchemas";
 import { isPastEventDate } from "../eventLifecycle";
 import { friendlySaveError, normalizeSetup, setupProblems, slugify } from "../ticketSetup";
@@ -2297,6 +2299,8 @@ export class SupabaseTicketingService implements TicketingService {
         instantBps: s.instant_payout_fee_bps,
         instantMin: s.instant_payout_fee_min_minor / 100,
         instantPassThrough: s.instant_payout_pass_through,
+        smsIncluded: s.sms_included_segments,
+        smsOverageCents: s.sms_overage_price_centicents / 100,
       },
       configured: data.configured,
       balance: {
@@ -2333,6 +2337,10 @@ export class SupabaseTicketingService implements TicketingService {
               ? "restricted"
               : "onboarding",
         ...(o.feeOverrideBps != null ? { feeOverrideBps: o.feeOverrideBps } : {}),
+        ...(o.smsCapOverride != null ? { smsCapOverride: o.smsCapOverride } : {}),
+        smsUsedThisMonth: o.smsUsedThisMonth,
+        smsPausedThisMonth: o.smsPausedThisMonth,
+        smsOwnAccount: o.smsOwnAccount,
       })),
       webhookFailures: data.overview.webhookFailures,
       payouts: data.overview.payouts.map(toPayoutRecord),
@@ -2367,6 +2375,8 @@ export class SupabaseTicketingService implements TicketingService {
           instantBps: Math.round(settings.instantBps),
           instantMinMinor: Math.round(settings.instantMin * 100),
           instantPassThrough: settings.instantPassThrough,
+          smsIncluded: Math.round(settings.smsIncluded),
+          smsOverageCenticents: Math.round(settings.smsOverageCents * 100),
           version: settings.version,
         },
         platformOverviewSchema,
@@ -2386,6 +2396,24 @@ export class SupabaseTicketingService implements TicketingService {
         platformOverviewSchema,
       ),
     );
+  }
+
+  async setOrganizationSmsCap(
+    organizationId: string,
+    segments: number | null,
+  ): Promise<PlatformOverview> {
+    this.requireSchema(PAYMENTS_SCHEMA_VERSION, "The platform console");
+    return this.toPlatformOverview(
+      await this.invoke(
+        "ticketing-platform-admin",
+        { action: "org-sms-cap", organizationId, segments },
+        platformOverviewSchema,
+      ),
+    );
+  }
+
+  async getSmsUsage(): Promise<SmsUsage> {
+    return this.rpc("ticketing_sms_usage_summary", { p_org: getCurrentOrgId() }, smsUsageSchema);
   }
 
   async requestPlatformPayout(input: {

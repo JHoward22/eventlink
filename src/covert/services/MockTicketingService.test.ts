@@ -179,6 +179,30 @@ describe("MockTicketingService contract", () => {
     ).rejects.toThrow(/share/);
   });
 
+  test("texts this month follow the platform allowance and a per-organization one", async () => {
+    const service = new MockTicketingService();
+    await service.resetDemo();
+    expect(await service.getSmsUsage()).toMatchObject({
+      used: 1240,
+      included: 4000,
+      remaining: 2760,
+      capped: true,
+      overCap: false,
+    });
+    const overview = await service.setOrganizationSmsCap("demo-org", 1000);
+    expect(overview.organizations[0]).toMatchObject({
+      smsCapOverride: 1000,
+      smsUsedThisMonth: 1240,
+    });
+    expect(await service.getSmsUsage()).toMatchObject({
+      included: 1000,
+      remaining: 0,
+      overCap: true,
+    });
+    await service.setOrganizationSmsCap("demo-org", null);
+    expect((await service.getSmsUsage()).included).toBe(4000);
+  });
+
   test("the demo owner has no invitations to answer", async () => {
     const service = new MockTicketingService();
     await service.resetDemo();

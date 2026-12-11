@@ -588,6 +588,8 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
     instantBps: 100,
     instantMin: 0.5,
     instantPassThrough: true,
+    smsIncluded: 4000,
+    smsOverageCents: 1.5,
   } as const;
   const events: Event[] = BLUEPRINTS.map((blueprint, eventIndex) => {
     const eventDate = new Date(anchor.getTime() + blueprint.dayOffset * DAY_MS);
@@ -1130,6 +1132,9 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
   const mockFinance: MockFinanceState = {
     platform: { ...platform },
     feeOverrides: {},
+    // Some blast texts already sent this month.
+    smsUsed: 1240,
+    smsPaused: 0,
     payouts: [
       [6200, "standard", "paid", -45],
       [4800, "instant", "paid", -34],

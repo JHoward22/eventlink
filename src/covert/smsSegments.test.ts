@@ -19,7 +19,11 @@ describe("SMS segments (how Twilio bills)", () => {
     expect(smsSegments("€").units).toBe(2);
     expect(smsSegments("{[x]}").units).toBe(9);
     // 159 letters + one € = 161 units: two segments.
-    expect(smsSegments(`${"a".repeat(159)}€`)).toEqual({ encoding: "GSM-7", units: 161, segments: 2 });
+    expect(smsSegments(`${"a".repeat(159)}€`)).toEqual({
+      encoding: "GSM-7",
+      units: 161,
+      segments: 2,
+    });
   });
 
   it("accented letters in the GSM alphabet stay GSM-7", () => {
@@ -64,7 +68,14 @@ describe("which texts count toward the monthly texts", () => {
     for (const trigger of ["event_published", "inventory_threshold", "after_event"]) {
       expect(isBlastTrigger(trigger)).toBe(true);
     }
-    for (const trigger of ["order_confirmed", "refund_updated", "before_doors", "event_changed", "event_rescheduled", "event_cancelled"]) {
+    for (const trigger of [
+      "order_confirmed",
+      "refund_updated",
+      "before_doors",
+      "event_changed",
+      "event_rescheduled",
+      "event_cancelled",
+    ]) {
       expect(isBlastTrigger(trigger)).toBe(false);
     }
   });
@@ -72,7 +83,16 @@ describe("which texts count toward the monthly texts", () => {
 
 describe("STOP and START replies", () => {
   it("recognises the carrier keywords", () => {
-    for (const word of ["STOP", "stop", " Stop. ", "UNSUBSCRIBE", "cancel", "END", "QUIT", "STOPALL"]) {
+    for (const word of [
+      "STOP",
+      "stop",
+      " Stop. ",
+      "UNSUBSCRIBE",
+      "cancel",
+      "END",
+      "QUIT",
+      "STOPALL",
+    ]) {
       expect(inboundKeyword(word)).toBe("stop");
     }
     for (const word of ["START", "unstop", "Yes"]) expect(inboundKeyword(word)).toBe("start");

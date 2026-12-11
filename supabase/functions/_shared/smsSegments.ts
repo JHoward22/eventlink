@@ -55,14 +55,26 @@ export function isBlastTrigger(trigger: string): boolean {
 }
 
 /** Words that stop or restart texts from a number (carrier standard keywords). */
-const STOP_WORDS = new Set(["STOP", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT", "OPTOUT", "REVOKE"]);
+const STOP_WORDS = new Set([
+  "STOP",
+  "STOPALL",
+  "UNSUBSCRIBE",
+  "CANCEL",
+  "END",
+  "QUIT",
+  "OPTOUT",
+  "REVOKE",
+]);
 const START_WORDS = new Set(["START", "UNSTOP", "YES"]);
 
 export function inboundKeyword(body: string, optOutType?: string | null): "stop" | "start" | null {
   const kind = (optOutType || "").trim().toUpperCase();
   if (kind === "STOP") return "stop";
   if (kind === "START") return "start";
-  const word = body.trim().toUpperCase().replace(/[.!]+$/, "");
+  const word = body
+    .trim()
+    .toUpperCase()
+    .replace(/[.!]+$/, "");
   if (STOP_WORDS.has(word)) return "stop";
   if (START_WORDS.has(word)) return "start";
   return null;

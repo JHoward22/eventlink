@@ -27,6 +27,7 @@ import type {
   StaffAccessChoice,
   TeamMember,
   TeamInvitation,
+  SmsUsage,
   Dispute,
   ConnectEmailInput,
   ConnectSmsInput,
@@ -90,6 +91,11 @@ export interface MockFinanceState {
   feeOverrides: Record<string, number>;
   payouts: PayoutRecord[];
   platformPayouts: PayoutRecord[];
+  /** Per-organization monthly text allowances the platform owner set. */
+  smsCaps?: Record<string, number>;
+  /** This month's blast texts in the demo. */
+  smsUsed?: number;
+  smsPaused?: number;
 }
 
 export interface CheckoutResult {
@@ -233,6 +239,10 @@ export interface TicketingService {
   getPlatformOverview(range: FinanceRange): Promise<PlatformOverview>;
   updatePlatformFees(settings: PlatformFeeSettings): Promise<PlatformOverview>;
   setOrganizationFeeOverride(organizationId: string, bps: number | null): Promise<PlatformOverview>;
+  /** Platform owner: a different monthly text allowance for one organization (null = the default). */
+  setOrganizationSmsCap(organizationId: string, segments: number | null): Promise<PlatformOverview>;
+  /** Campaigns: this month's blast texts and the allowance. */
+  getSmsUsage(): Promise<SmsUsage>;
   requestPlatformPayout(input: {
     amount: number;
     method: "standard" | "instant";

@@ -26,6 +26,8 @@ const overview: PlatformOverview = {
     instantBps: 100,
     instantMin: 0.5,
     instantPassThrough: true,
+    smsIncluded: 4000,
+    smsOverageCents: 1.5,
   },
   configured: true,
   balance: { available: 0, pending: 0, instantAvailable: 0, currency: "USD" },
@@ -82,6 +84,8 @@ describe("Platform › Fees", () => {
         instantBps: 100,
         instantMin: 0.75,
         instantPassThrough: false,
+        smsIncluded: 4000,
+        smsOverageCents: 1.5,
         version: 3,
       }),
     );

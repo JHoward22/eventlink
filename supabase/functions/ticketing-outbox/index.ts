@@ -37,7 +37,12 @@ class MonthlyTextsUsedUp extends Error {
  * Twilio a text past the allowance is refused (paused), through the team's own Twilio it is only
  * counted. Returns the final text and a release function in case the provider rejects it.
  */
-async function reserveBlastText(admin: Admin, organizationId: string, text: string, ownAccount: boolean) {
+async function reserveBlastText(
+  admin: Admin,
+  organizationId: string,
+  text: string,
+  ownAccount: boolean,
+) {
   const message = withOptOut(text);
   const segments = smsSegments(message).segments;
   const reserved = await admin.rpc("ticketing_reserve_sms", {

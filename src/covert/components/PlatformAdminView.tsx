@@ -52,6 +52,8 @@ export function PlatformAdminView({
     instantPercent: string;
     instantMin: string;
     passThrough: boolean;
+    smsIncluded: string;
+    smsOverage: string;
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
@@ -77,6 +79,8 @@ export function PlatformAdminView({
             instantPercent: String(next.settings.instantBps / 100),
             instantMin: next.settings.instantMin.toFixed(2),
             passThrough: next.settings.instantPassThrough,
+            smsIncluded: String(next.settings.smsIncluded),
+            smsOverage: String(next.settings.smsOverageCents),
           },
       );
       setError(null);
@@ -100,6 +104,8 @@ export function PlatformAdminView({
         instantBps: Math.round(Number(form.instantPercent || 0) * 100),
         instantMin: Number(form.instantMin || 0),
         instantPassThrough: form.passThrough,
+        smsIncluded: Math.round(Number(form.smsIncluded || 0)),
+        smsOverageCents: Number(form.smsOverage || 0),
       }
     : null;
   const draftValid =
@@ -119,7 +125,11 @@ export function PlatformAdminView({
     draft.instantBps >= 0 &&
     draft.instantBps <= 1000 &&
     draft.instantMin >= 0 &&
-    draft.instantMin <= 100;
+    draft.instantMin <= 100 &&
+    draft.smsIncluded >= 0 &&
+    draft.smsIncluded <= 10000000 &&
+    draft.smsOverageCents >= 0 &&
+    draft.smsOverageCents <= 1000;
   // The real split (direct charges): the buyer pays ticket + fee on the promoter's account, Stripe
   // takes its fee there, and EventLink's share of what's left of the fee arrives as its fee.
   const fee = draft && draftValid ? serviceFeeFor(draft, example, 1) : 0;
@@ -145,7 +155,9 @@ export function PlatformAdminView({
         toMinor(draft.stripeFixed) !== toMinor(data.settings.stripeFixed) ||
         draft.instantBps !== data.settings.instantBps ||
         toMinor(draft.instantMin) !== toMinor(data.settings.instantMin) ||
-        draft.instantPassThrough !== data.settings.instantPassThrough
+        draft.instantPassThrough !== data.settings.instantPassThrough ||
+        draft.smsIncluded !== data.settings.smsIncluded ||
+        Math.round(draft.smsOverageCents * 100) !== Math.round(data.settings.smsOverageCents * 100)
       : false;
 
   const save = async () => {
@@ -167,6 +179,8 @@ export function PlatformAdminView({
         instantBps: draft.instantBps,
         instantMin: draft.instantMin,
         instantPassThrough: draft.instantPassThrough,
+        smsIncluded: draft.smsIncluded,
+        smsOverageCents: draft.smsOverageCents,
         version: data.settings.version,
       });
       setData(next);
@@ -390,6 +404,45 @@ export function PlatformAdminView({
                   Pass Stripe's instant payout cost on to promoters
                 </label>
 
+                <div className="space-y-1">
+                  <p className="text-[12px] font-semibold text-[#F0F1F5]">Texts</p>
+                  <p className="text-[11px] text-[#676C7A]">
+                    Blast texts each organization gets per month through EventLink's Twilio. Texts
+                    past it are paused until billing for overage is set up; receipts, tickets and
+                    entry texts are always free.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-[#8C92A0]">
+                      Included per month
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="100"
+                      value={form.smsIncluded}
+                      onChange={(e) => setForm({ ...form, smsIncluded: e.target.value })}
+                      className="co-input"
+                      aria-label="Included texts per month"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-[#8C92A0]">
+                      Overage ¢ per text (not billed yet)
+                    </span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.1"
+                      value={form.smsOverage}
+                      onChange={(e) => setForm({ ...form, smsOverage: e.target.value })}
+                      className="co-input"
+                      aria-label="Overage price per text in cents"
+                    />
+                  </label>
+                </div>
+
                 <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[#101218] p-3 text-[12px] tabular-nums">
                   <label className="flex items-center justify-between gap-2 text-[#8C92A0]">
                     <span>Example ticket price</span>
@@ -528,6 +581,21 @@ export function PlatformAdminView({
                     key={org.organizationId}
                     org={org}
                     defaultBps={data.settings.bps}
+                    defaultSms={data.settings.smsIncluded}
+                    onSmsCap={async (segments) => {
+                      try {
+                        setData(await service.setOrganizationSmsCap(org.organizationId, segments));
+                        showToast(
+                          segments == null
+                            ? "Using the standard monthly texts."
+                            : `${org.name} gets ${segments.toLocaleString()} texts a month.`,
+                        );
+                      } catch (cause) {
+                        showToast(
+                          cause instanceof Error ? cause.message : "Couldn't change the texts.",
+                        );
+                      }
+                    }}
                     fees={
                       data.fees.byOrganization.find((o) => o.organizationId === org.organizationId)
                         ?.fees || 0
@@ -630,20 +698,26 @@ function Row({
 function OrgRow({
   org,
   defaultBps,
+  defaultSms,
   fees,
   currency,
   onOverride,
+  onSmsCap,
 }: {
   org: PlatformOverview["organizations"][number];
   defaultBps: number;
+  defaultSms: number;
   fees: number;
   currency: string;
   onOverride: (bps: number | null) => Promise<void>;
+  onSmsCap: (segments: number | null) => Promise<void>;
 }) {
   const [editing, setEditing] = useState(false);
   const [percent, setPercent] = useState(
     org.feeOverrideBps != null ? String(org.feeOverrideBps / 100) : "",
   );
+  const [texts, setTexts] = useState(org.smsCapOverride != null ? String(org.smsCapOverride) : "");
+  const smsCap = org.smsCapOverride ?? defaultSms;
   const status = {
     ready: { label: "Payouts on", tone: "text-emerald-300" },
     onboarding: { label: "Setting up", tone: "text-amber-200" },
@@ -660,7 +734,11 @@ function OrgRow({
             {org.feeOverrideBps != null
               ? `${org.feeOverrideBps / 100}% (custom)`
               : `${defaultBps / 100}% (standard)`}{" "}
-            · {money(fees, currency)} earned
+            · {money(fees, currency)} earned · texts{" "}
+            {org.smsOwnAccount
+              ? `${org.smsUsedThisMonth.toLocaleString()} (own Twilio)`
+              : `${org.smsUsedThisMonth.toLocaleString()} of ${smsCap.toLocaleString()}`}
+            {org.smsPausedThisMonth ? ` · ${org.smsPausedThisMonth.toLocaleString()} paused` : ""}
           </p>
         </div>
         <button
@@ -668,7 +746,7 @@ function OrgRow({
           onClick={() => setEditing((v) => !v)}
           className="text-[11px] font-semibold text-[#F5A524]"
         >
-          {editing ? "Close" : "Custom fee"}
+          {editing ? "Close" : "Custom fee & texts"}
         </button>
       </div>
       {editing && (
@@ -701,6 +779,44 @@ function OrgRow({
               onClick={async () => {
                 await onOverride(null);
                 setPercent("");
+                setEditing(false);
+              }}
+            >
+              Reset
+            </Button>
+          )}
+        </div>
+      )}
+      {editing && (
+        <div className="flex gap-2">
+          <input
+            type="number"
+            min="0"
+            step="100"
+            value={texts}
+            placeholder={`${defaultSms}`}
+            onChange={(e) => setTexts(e.target.value)}
+            className="co-input py-1.5"
+            aria-label={`Monthly texts for ${org.name}`}
+          />
+          <Button
+            variant="secondary"
+            onClick={async () => {
+              const value = texts.trim() === "" ? null : Math.round(Number(texts));
+              if (value != null && (!Number.isFinite(value) || value < 0 || value > 10000000))
+                return;
+              await onSmsCap(value);
+              setEditing(false);
+            }}
+          >
+            Save texts
+          </Button>
+          {org.smsCapOverride != null && (
+            <Button
+              variant="ghost"
+              onClick={async () => {
+                await onSmsCap(null);
+                setTexts("");
                 setEditing(false);
               }}
             >

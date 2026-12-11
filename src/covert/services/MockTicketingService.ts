@@ -42,6 +42,7 @@ import type {
   TeamInvitation,
   TicketRecord,
   Dispute,
+  SmsUsage,
 } from "../types";
 import { clearMockSnapshot, readMockSnapshot, writeMockSnapshot } from "./mockStore";
 import { orderSplit, serviceFeeFor, toMinor } from "../fees";
@@ -68,6 +69,8 @@ const SPLIT_DEFAULTS = {
   instantBps: 100,
   instantMin: 0.5,
   instantPassThrough: true,
+  smsIncluded: 4000,
+  smsOverageCents: 1.5,
 };
 /** The demo platform's money settings (what Platform › Fees saved). */
 const platformOf = (snap: TicketingSnapshot): PlatformFeeSettings => ({
@@ -1485,6 +1488,12 @@ export class MockTicketingService implements TicketingService {
           ...(finance.feeOverrides["demo-org"] != null
             ? { feeOverrideBps: finance.feeOverrides["demo-org"] }
             : {}),
+          ...(finance.smsCaps?.["demo-org"] != null
+            ? { smsCapOverride: finance.smsCaps["demo-org"] }
+            : {}),
+          smsUsedThisMonth: finance.smsUsed ?? 0,
+          smsPausedThisMonth: finance.smsPaused ?? 0,
+          smsOwnAccount: false,
         },
       ],
       webhookFailures: 0,
@@ -1509,6 +1518,34 @@ export class MockTicketingService implements TicketingService {
       draft.mockFinance.platform = { ...settings, version: current.version + 1 };
     });
     return this.platformFor(snapshot);
+  }
+
+  async setOrganizationSmsCap(organizationId: string, segments: number | null) {
+    const snapshot = await this.mutate((draft) => {
+      const caps = (draft.mockFinance.smsCaps ||= {});
+      if (segments == null) delete caps[organizationId];
+      else caps[organizationId] = segments;
+    });
+    return this.platformFor(snapshot);
+  }
+
+  async getSmsUsage(): Promise<SmsUsage> {
+    const snap = await this.current();
+    const finance = snap.mockFinance || defaultFinance();
+    const included = finance.smsCaps?.["demo-org"] ?? platformOf(snap).smsIncluded;
+    const used = finance.smsUsed ?? 0;
+    const now = new Date();
+    const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+    return {
+      month,
+      used,
+      messages: Math.ceil(used / 1.3),
+      paused: finance.smsPaused ?? 0,
+      included,
+      remaining: Math.max(included - used, 0),
+      capped: true,
+      overCap: used >= included,
+    };
   }
 
   async setOrganizationFeeOverride(organizationId: string, bps: number | null) {

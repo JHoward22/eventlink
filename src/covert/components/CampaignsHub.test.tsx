@@ -2,7 +2,23 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Campaign } from "../types";
 
-const service = { previewAudience: vi.fn(), getIntegrations: vi.fn(), sendTestMessage: vi.fn() };
+const service = {
+  previewAudience: vi.fn(),
+  getIntegrations: vi.fn(),
+  sendTestMessage: vi.fn(),
+  getSmsUsage: vi.fn(),
+};
+const usage = (patch = {}) => ({
+  month: "2026-12-01",
+  used: 1240,
+  messages: 950,
+  paused: 0,
+  included: 4000,
+  remaining: 2760,
+  capped: true,
+  overCap: false,
+  ...patch,
+});
 vi.mock("../services", () => ({ getTicketingService: () => service }));
 
 import { AlertsHubView } from "./AlertsCRMViews";
@@ -51,6 +67,7 @@ const renderHub = (campaigns: Campaign[] = []) =>
 beforeEach(() => {
   vi.clearAllMocks();
   service.previewAudience.mockResolvedValue({ email: 0, sms: 0, unique: 0, matched: 0 });
+  service.getSmsUsage.mockResolvedValue(usage());
 });
 
 describe("Campaigns", () => {
@@ -173,6 +190,16 @@ describe("Campaigns", () => {
     const results = screen.getByLabelText("Results");
     expect(within(results).getByText("Texts delivered")).toBeInTheDocument();
     expect(within(results).queryByText("Opened")).not.toBeInTheDocument();
+  });
+
+  it("shows this month's texts and warns before a text blast goes past them", async () => {
+    service.getSmsUsage.mockResolvedValue(usage({ used: 3990, remaining: 10 }));
+    service.previewAudience.mockResolvedValue({ email: 0, sms: 25, unique: 25, matched: 25 });
+    renderHub();
+    fireEvent.click(screen.getByRole("button", { name: "Doors tonight" }));
+    expect(await screen.findByText("Texts this month: 3,990 of 4,000")).toBeInTheDocument();
+    expect(await screen.findByText(/× 25 people/)).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/won't get the text. Emails still go./);
   });
 
   it("sends a test of the message, with sample names filled in", async () => {

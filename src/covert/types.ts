@@ -519,6 +519,22 @@ export interface PlatformFeeSettings {
   instantBps: number;
   instantMin: number;
   instantPassThrough: boolean;
+  /** Blast texts each organization gets per month, and the overage price per text in cents (not billed yet). */
+  smsIncluded: number;
+  smsOverageCents: number;
+}
+
+/** This month's blast texts for the organization (segments, America/New_York calendar month). */
+export interface SmsUsage {
+  month: string;
+  used: number;
+  messages: number;
+  paused: number;
+  included: number;
+  remaining: number;
+  /** False when the team sends through its own Twilio (counted, never capped). */
+  capped: boolean;
+  overCap: boolean;
 }
 
 export interface PlatformOverview {
@@ -537,6 +553,11 @@ export interface PlatformOverview {
     name: string;
     status: PayoutAccount["status"];
     feeOverrideBps?: number;
+    /** A different monthly text allowance for this organization (otherwise the platform's). */
+    smsCapOverride?: number;
+    smsUsedThisMonth: number;
+    smsPausedThisMonth: number;
+    smsOwnAccount: boolean;
   }[];
   webhookFailures: number;
   payouts: PayoutRecord[];

@@ -348,6 +348,8 @@ export const platformOverviewSchema = z.object({
       instant_payout_fee_bps: z.coerce.number().catch(100),
       instant_payout_fee_min_minor: z.coerce.number().catch(50),
       instant_payout_pass_through: z.boolean().catch(true),
+      sms_included_segments: z.coerce.number().catch(4000),
+      sms_overage_price_centicents: z.coerce.number().catch(150),
     }),
     organizations: z.array(
       z.object({
@@ -358,6 +360,10 @@ export const platformOverviewSchema = z.object({
         chargesEnabled: z.boolean(),
         payoutsEnabled: z.boolean(),
         requirementsDue: z.array(z.unknown()).default([]),
+        smsCapOverride: z.coerce.number().nullable().optional(),
+        smsUsedThisMonth: z.coerce.number().catch(0),
+        smsPausedThisMonth: z.coerce.number().catch(0),
+        smsOwnAccount: z.boolean().catch(false),
       }),
     ),
     webhookFailures: z.coerce.number(),
@@ -464,3 +470,14 @@ export const disputeListSchema = z.array(
     createdAt: z.string(),
   }),
 );
+
+export const smsUsageSchema = z.object({
+  month: z.string(),
+  used: z.coerce.number(),
+  messages: z.coerce.number(),
+  paused: z.coerce.number(),
+  included: z.coerce.number(),
+  remaining: z.coerce.number(),
+  capped: z.boolean(),
+  overCap: z.boolean(),
+});

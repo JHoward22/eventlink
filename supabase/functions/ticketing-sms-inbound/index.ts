@@ -42,7 +42,8 @@ Deno.serve(async (request) => {
     const platform = platformSmsAccount();
     const platformNumber =
       platform &&
-      (platform.from === to || (platform.from.startsWith("MG") && platform.from === params.MessagingServiceSid));
+      (platform.from === to ||
+        (platform.from.startsWith("MG") && platform.from === params.MessagingServiceSid));
     let org: string | null = null;
     let authToken = "";
     if (platformNumber) {
@@ -59,10 +60,13 @@ Deno.serve(async (request) => {
 
     const keyword = inboundKeyword(params.Body || "", params.OptOutType);
     if (keyword && from) {
-      const { error } = await admin.rpc(keyword === "stop" ? "ticketing_sms_opt_out" : "ticketing_sms_opt_in", {
-        p_phone: from,
-        p_org: org,
-      });
+      const { error } = await admin.rpc(
+        keyword === "stop" ? "ticketing_sms_opt_out" : "ticketing_sms_opt_in",
+        {
+          p_phone: from,
+          p_org: org,
+        },
+      );
       if (error) throw new Error(error.message);
     }
     return twiml();

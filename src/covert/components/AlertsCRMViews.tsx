@@ -29,6 +29,7 @@ import {
   Campaign,
   Customer,
   Event,
+  SmsUsage,
   TicketRecord,
 } from "../types";
 import {
@@ -45,6 +46,8 @@ import { AutomationSettingsView } from "./AutomationSettingsView";
 import { TrackingLinksPanel } from "./TrackingLinksPanel";
 import { MessageComposer, type MessageChannel } from "./MessageComposer";
 import { audienceLabel, renderTemplate, sampleVariables } from "../messaging";
+import { SmsUsageNote } from "./SmsUsageNote";
+import { smsSegments, withOptOut } from "../../../supabase/functions/_shared/smsSegments";
 import { formatSuggestion, timingSuggestions, toLocalInput } from "../campaignTiming";
 import { getTicketingService } from "../services";
 import { HelpButton } from "./HelpButton";
@@ -269,6 +272,9 @@ export function AlertsHubView({
   const [when, setWhen] = useState<"now" | "later">("now");
   const [scheduledAt, setScheduledAt] = useState(inAnHour);
   const [reachable, setReachable] = useState<number | null>(null);
+  /** People this audience reaches by text, and this month's blast texts (for the estimate). */
+  const [smsReach, setSmsReach] = useState<number | null>(null);
+  const [smsUsage, setSmsUsage] = useState<SmsUsage | null>(null);
   const [sending, setSending] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
 
@@ -286,6 +292,21 @@ export function AlertsHubView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presetAudience?.key]);
   const sampleName = customers[0]?.name.split(" ")[0] || "Jordan";
+
+  useEffect(() => {
+    let active = true;
+    service
+      .getSmsUsage()
+      .then((usage) => active && setSmsUsage(usage))
+      .catch(() => active && setSmsUsage(null));
+    return () => {
+      active = false;
+    };
+  }, [service]);
+  // Segments per text, as sent: the message with a sample name filled in and the STOP line added.
+  const segmentsPerText = message.trim()
+    ? smsSegments(withOptOut(renderTemplate(message, sampleVariables(event, sampleName)))).segments
+    : 0;
   const activeCount = scopedAutomations.filter((a) => a.enabled && !a.systemKey).length;
   const scheduled = scopedCampaigns.filter(
     (c) =>
@@ -888,7 +909,12 @@ export function AlertsHubView({
               }}
               events={selectable}
               channel={channel}
-              onPreview={(def, ch) => service.previewAudience(def, ch)}
+              onPreview={(def, ch) =>
+                service.previewAudience(def, ch).then((preview) => {
+                  if (ch === channel) setSmsReach(preview.sms);
+                  return preview;
+                })
+              }
               onReachable={setReachable}
               hideEventSelect={selectable.length > 0}
               onSuggestChannel={setChannel}
@@ -908,6 +934,9 @@ export function AlertsHubView({
               sampleEvent={event}
               sampleName={sampleName}
             />
+            {channel !== "email" && (
+              <SmsUsageNote usage={smsUsage} segmentsPerText={segmentsPerText} people={smsReach} />
+            )}
             <div className="space-y-1.5 border-t border-white/[0.06] pt-3">
               <span className="block text-[11px] font-semibold text-[#8C92A0]">
                 Send a test to me
