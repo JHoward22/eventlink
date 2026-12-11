@@ -532,7 +532,6 @@ export function DoorStaffLayout({
     );
   }
 
-
   if (doorSubPage === "history") {
     return (
       <MobileScreen
@@ -687,9 +686,14 @@ export function DoorStaffLayout({
           </div>
           <div className="space-y-2.5">
             {filtered.map((tk) => (
-              <div key={tk.id} className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111111] px-4 py-3.5">
+              <div
+                key={tk.id}
+                className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111111] px-4 py-3.5"
+              >
                 <div className="min-w-0 flex items-center gap-3">
-                  <div className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${tk.checkedIn ? "bg-[#56D99F]/15 text-[#56D99F]" : "bg-white/[0.06] text-white/40"}`}>
+                  <div
+                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${tk.checkedIn ? "bg-[#56D99F]/15 text-[#56D99F]" : "bg-white/[0.06] text-white/40"}`}
+                  >
                     <User size={16} />
                   </div>
                   <div className="min-w-0">

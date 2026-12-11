@@ -48,12 +48,21 @@ type EventbriteAttendee = {
   status?: string;
   cancelled?: boolean;
   refunded?: boolean;
-  profile?: { name?: string; first_name?: string; last_name?: string; email?: string; cell_phone?: string };
+  profile?: {
+    name?: string;
+    first_name?: string;
+    last_name?: string;
+    email?: string;
+    cell_phone?: string;
+  };
   barcodes?: { barcode?: string | null; status?: string }[];
 };
 
 /** An Eventbrite attendee as an EventLink door ticket (read-only import). */
-export function eventbriteTicket(attendee: EventbriteAttendee, eventRef: string): ExternalTicketInput | null {
+export function eventbriteTicket(
+  attendee: EventbriteAttendee,
+  eventRef: string,
+): ExternalTicketInput | null {
   if (!attendee.id) return null;
   const profile = attendee.profile || {};
   const barcode = (attendee.barcodes || []).find((b) => b.barcode)?.barcode || null;
@@ -61,9 +70,11 @@ export function eventbriteTicket(attendee: EventbriteAttendee, eventRef: string)
     attendee.refunded === true ||
     /refund/i.test(attendee.status || "") ||
     (attendee.barcodes || []).some((b) => b.status === "refunded");
-  const cancelled = attendee.cancelled === true || /not attending|cancel/i.test(attendee.status || "");
+  const cancelled =
+    attendee.cancelled === true || /not attending|cancel/i.test(attendee.status || "");
   const name =
-    (profile.name || "").trim() || [profile.first_name, profile.last_name].filter(Boolean).join(" ").trim();
+    (profile.name || "").trim() ||
+    [profile.first_name, profile.last_name].filter(Boolean).join(" ").trim();
   return {
     platform: "eventbrite",
     externalEventRef: attendee.event_id || eventRef,
@@ -159,7 +170,8 @@ export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
 
   const byOrder = new Map<string, ExternalTicketInput>();
   body.forEach((cells, i) => {
-    const cell = (key: string) => (index[key] === undefined ? "" : (cells[index[key]!] || "").trim());
+    const cell = (key: string) =>
+      index[key] === undefined ? "" : (cells[index[key]!] || "").trim();
     const order = cell("order");
     if (!order) {
       warnings.push(`Row ${i + 2} has no order number, so it was skipped.`);
@@ -168,7 +180,8 @@ export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
     const tickets = Number.parseInt(cell("tickets") || "1", 10);
     const status = cell("status").toLowerCase();
     const name = cell("name") || [cell("first"), cell("last")].filter(Boolean).join(" ");
-    if (byOrder.has(order)) warnings.push(`Order ${order} appears more than once; the last row was used.`);
+    if (byOrder.has(order))
+      warnings.push(`Order ${order} appears more than once; the last row was used.`);
     byOrder.set(order, {
       platform: "posh",
       externalEventRef: eventRef,

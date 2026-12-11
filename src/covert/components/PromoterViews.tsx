@@ -99,7 +99,6 @@ const compactMoney = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
-
 export function PromoterLayout({
   activeTab,
   setActiveTab,
@@ -221,7 +220,10 @@ export function PromoterLayout({
           return t >= dayStart && t < dayEnd;
         });
         return {
-          name: new Date(dayStart).toLocaleDateString("en-US", { month: "numeric", day: "numeric" }),
+          name: new Date(dayStart).toLocaleDateString("en-US", {
+            month: "numeric",
+            day: "numeric",
+          }),
           revenue: dayOrders.reduce((s, o) => s + o.total, 0),
           tickets: dayOrders.length,
         };
@@ -264,7 +266,10 @@ export function PromoterLayout({
     }));
   }, [orders, liveEvents, overviewRange]);
 
-  const greeting = (() => { const h = new Date().getHours(); return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening"; })();
+  const greeting = (() => {
+    const h = new Date().getHours();
+    return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+  })();
   const totalGross = liveEvents.reduce((sum, e) => sum + (e.revenue || 0), 0);
   const totalSold = liveEvents.reduce((sum, e) => sum + (e.ticketsSold || 0), 0);
   const nextEvent =
@@ -274,7 +279,11 @@ export function PromoterLayout({
   const viewingEvent = events.find((e) => e.id === viewingEventId) || null;
   const viewingCustomer = customers.find((c) => c.id === viewingCustomerId) || null;
   // Orders › Message buyers opens Campaigns › New with those buyers.
-  const [campaignPreset, setCampaignPreset] = useState<{ fanIds: string[]; label: string; key: number } | null>(null);
+  const [campaignPreset, setCampaignPreset] = useState<{
+    fanIds: string[];
+    label: string;
+    key: number;
+  } | null>(null);
   // Managers create the canonical event here with the same wizard as Covert OS.
   const canCreateEvents = access.canManageTeam;
   const openNewEvent = () => {
@@ -302,7 +311,9 @@ export function PromoterLayout({
     }
   }, [activeTab]);
   const goBack = () => {
-    const depth = Number((window.history.state as { covertDepth?: number } | null)?.covertDepth ?? 0);
+    const depth = Number(
+      (window.history.state as { covertDepth?: number } | null)?.covertDepth ?? 0,
+    );
     if (depth > 0) window.history.back();
     else setActiveTab("ops");
   };
@@ -548,7 +559,6 @@ export function PromoterLayout({
             );
           })}
         </nav>
-
       </div>
 
       <div className="space-y-2.5 pt-5 border-t border-white/[0.08]">
@@ -588,7 +598,11 @@ export function PromoterLayout({
       return (
         <EventEditor
           key={editingEvent?.id ?? "new"}
-          event={editingEvent ? events.find((e) => e.id === editingEvent.id) ?? editingEvent : undefined}
+          event={
+            editingEvent
+              ? (events.find((e) => e.id === editingEvent.id) ?? editingEvent)
+              : undefined
+          }
           canEditBasics={access.canManageTeam}
           onSave={onSaveEventScreen}
           onUploadFlyer={onUploadFlyer}
@@ -647,7 +661,10 @@ export function PromoterLayout({
           onResolveCancellation={onResolveCancellation}
           onRefundOrder={access.finance ? onRefundOrder : undefined}
           {...(access.canManageTeam
-            ? { onManageTeam: () => setActiveTab("team"), onOpenIntegrations: () => setActiveTab("integrations") }
+            ? {
+                onManageTeam: () => setActiveTab("team"),
+                onOpenIntegrations: () => setActiveTab("integrations"),
+              }
             : {})}
           covertOsBaseUrl={covertOsBaseUrl}
           onOpenScanner={() => onEnterDoorMode(viewingEvent.id)}
@@ -674,7 +691,9 @@ export function PromoterLayout({
       return (
         <AlertsHubView
           presetAudience={campaignPreset}
-          {...(access.canManageTeam ? { onOpenIntegrations: () => setActiveTab("integrations") } : {})}
+          {...(access.canManageTeam
+            ? { onOpenIntegrations: () => setActiveTab("integrations") }
+            : {})}
           customers={customers}
           events={liveEvents}
           tickets={tickets}
@@ -716,7 +735,10 @@ export function PromoterLayout({
     if (activeTab === "finances") {
       if (!access.finance) {
         return (
-          <MobileScreen header={<MobileHeader title="Finances" onBack={goBack} />} bottomBar={bottomNav}>
+          <MobileScreen
+            header={<MobileHeader title="Finances" onBack={goBack} />}
+            bottomBar={bottomNav}
+          >
             <p className="mx-auto max-w-[480px] py-16 text-center text-[14px] text-white/50">
               Ask a manager for full access to see balances, withdraw or refund.
             </p>
@@ -750,7 +772,9 @@ export function PromoterLayout({
     }
 
     if (activeTab === "integrations" && access.canManageTeam) {
-      return <IntegrationsView bottomNav={bottomNav} onBack={goBack} canManageMoney={access.finance} />;
+      return (
+        <IntegrationsView bottomNav={bottomNav} onBack={goBack} canManageMoney={access.finance} />
+      );
     }
 
     if (activeTab === "platform" && access.platformAdmin) {
@@ -864,7 +888,10 @@ export function PromoterLayout({
                 ))}
               </div>
               <div className="relative w-full">
-                <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/35" />
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/35"
+                />
                 <input
                   value={eventQuery}
                   onChange={(e) => setEventQuery(e.target.value)}
@@ -881,47 +908,78 @@ export function PromoterLayout({
                 return (
                   <div
                     key={ev.id}
-                    onClick={() => { setViewingEventId(ev.id); setSubPage("event-stats"); }}
+                    onClick={() => {
+                      setViewingEventId(ev.id);
+                      setSubPage("event-stats");
+                    }}
                     // Phones: picture on top. Tablets and computers: one compact row, picture left.
                     className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform md:flex md:items-stretch"
                   >
                     <div className="aspect-video w-full overflow-hidden bg-[#1A1A1A] md:aspect-auto md:min-h-[132px] md:w-[220px] md:shrink-0">
-                      <EventImage src={resolveEventImage(ev.image)} alt={ev.name} className="w-full h-full object-cover" />
+                      <EventImage
+                        src={resolveEventImage(ev.image)}
+                        alt={ev.name}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
                     <div className="p-4 space-y-2.5 md:flex md:min-w-0 md:flex-1 md:flex-col md:justify-center">
                       <div className="flex items-start justify-between gap-2">
                         <p className="text-[17px] font-bold text-white tracking-[-0.02em] leading-tight">
                           {ev.name}
                         </p>
-                        <span className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : ev.isPast ? "text-white/35" : ev.pausedForReview ? "text-[#F5A524]" : "text-[#C4B5FD]"}`}>
-                          <span className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : ev.isPast ? "bg-white/25" : ev.pausedForReview ? "bg-[#F5A524]" : "bg-[#C4B5FD]"}`} />
-                          {ev.isPast ? "Past" : ev.status === "Live" ? "Live" : ev.pausedForReview ? "Paused · review" : "Upcoming"}
+                        <span
+                          className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : ev.isPast ? "text-white/35" : ev.pausedForReview ? "text-[#F5A524]" : "text-[#C4B5FD]"}`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : ev.isPast ? "bg-white/25" : ev.pausedForReview ? "bg-[#F5A524]" : "bg-[#C4B5FD]"}`}
+                          />
+                          {ev.isPast
+                            ? "Past"
+                            : ev.status === "Live"
+                              ? "Live"
+                              : ev.pausedForReview
+                                ? "Paused · review"
+                                : "Upcoming"}
                         </span>
                       </div>
                       <p className="text-[12px] text-white/65">
-                        {formatEventWhen(ev)}{ev.venue ? ` · ${ev.venue}` : ""}{ev.city ? `, ${ev.city}` : ""}
+                        {formatEventWhen(ev)}
+                        {ev.venue ? ` · ${ev.venue}` : ""}
+                        {ev.city ? `, ${ev.city}` : ""}
                       </p>
                       <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
                         <div>
                           <p className="text-[10px] text-white/35 font-medium">RSVPs</p>
-                          <p className="text-[13px] font-bold tabular-nums text-white">{ev.ticketsSold.toLocaleString()}</p>
+                          <p className="text-[13px] font-bold tabular-nums text-white">
+                            {ev.ticketsSold.toLocaleString()}
+                          </p>
                         </div>
                         <div>
                           <p className="text-[10px] text-white/35 font-medium">Tickets Sold</p>
-                          <p className="text-[13px] font-bold tabular-nums text-white">{ev.ticketsSold.toLocaleString()}</p>
+                          <p className="text-[13px] font-bold tabular-nums text-white">
+                            {ev.ticketsSold.toLocaleString()}
+                          </p>
                         </div>
                         <div>
                           <p className="text-[10px] text-white/35 font-medium">Gross</p>
-                          <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">{compactMoney.format(ev.revenue)}</p>
+                          <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">
+                            {compactMoney.format(ev.revenue)}
+                          </p>
                         </div>
                         <div>
                           <p className="text-[10px] text-white/35 font-medium">Checked In</p>
-                          <p className="text-[13px] font-bold tabular-nums text-[#56D99F]">{ev.checkedIn.toLocaleString()}</p>
+                          <p className="text-[13px] font-bold tabular-nums text-[#56D99F]">
+                            {ev.checkedIn.toLocaleString()}
+                          </p>
                         </div>
                         <div className="flex-1" />
                         <button
                           type="button"
-                          onClick={(e) => { e.stopPropagation(); setViewingEventId(ev.id); setSubPage("event-stats"); }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setViewingEventId(ev.id);
+                            setSubPage("event-stats");
+                          }}
                           className="text-[13px] font-semibold text-[#F5A524]"
                         >
                           Manage ›
@@ -944,7 +1002,9 @@ export function PromoterLayout({
                     Create Event
                   </Button>
                 ) : (
-                  <p className="text-xs text-muted-foreground">A manager creates events here or in Covert OS.</p>
+                  <p className="text-xs text-muted-foreground">
+                    A manager creates events here or in Covert OS.
+                  </p>
                 )}
               </Card>
             )}
@@ -995,57 +1055,86 @@ export function PromoterLayout({
         <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-12 lg:gap-5">
           {/* Left Column: Next Event Hero + Copy Ticket Link + Desktop Roster */}
           <div className="md:col-span-7 space-y-5">
-            {nextEvent && (() => {
-              const isLive = nextEvent.status === "Live" && !nextEvent.isPast;
-              return (
-                <div
-                  onClick={() => { hapticFeedback("medium"); setViewingEventId(nextEvent.id); setSubPage("event-stats"); }}
-                  className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform"
-                >
-                  <div className="aspect-video w-full overflow-hidden bg-[#1A1A1A]">
-                    <EventImage src={resolveEventImage(nextEvent.image)} alt={nextEvent.name} className="w-full h-full object-cover" />
-                  </div>
-                  <div className="p-4 space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-[17px] font-bold text-white tracking-[-0.02em] leading-tight">{nextEvent.name}</p>
-                      <span className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : nextEvent.isPast ? "text-white/35" : "text-[#C4B5FD]"}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : nextEvent.isPast ? "bg-white/25" : "bg-[#C4B5FD]"}`} />
-                        {nextEvent.isPast ? "Past" : isLive ? "Live" : "Upcoming"}
-                      </span>
+            {nextEvent &&
+              (() => {
+                const isLive = nextEvent.status === "Live" && !nextEvent.isPast;
+                return (
+                  <div
+                    onClick={() => {
+                      hapticFeedback("medium");
+                      setViewingEventId(nextEvent.id);
+                      setSubPage("event-stats");
+                    }}
+                    className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform"
+                  >
+                    <div className="aspect-video w-full overflow-hidden bg-[#1A1A1A]">
+                      <EventImage
+                        src={resolveEventImage(nextEvent.image)}
+                        alt={nextEvent.name}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
-                    <p className="text-[12px] text-white/65">
-                      {formatEventWhen(nextEvent)}{nextEvent.venue ? ` · ${nextEvent.venue}` : ""}{nextEvent.city ? `, ${nextEvent.city}` : ""}
-                    </p>
-                    <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
-                      <div>
-                        <p className="text-[10px] text-white/35 font-medium">RSVPs</p>
-                        <p className="text-[13px] font-bold tabular-nums text-white">{nextEvent.ticketsSold.toLocaleString()}</p>
+                    <div className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-[17px] font-bold text-white tracking-[-0.02em] leading-tight">
+                          {nextEvent.name}
+                        </p>
+                        <span
+                          className={`shrink-0 flex items-center gap-1.5 text-[11px] font-bold mt-0.5 ${isLive ? "text-[#56D99F]" : nextEvent.isPast ? "text-white/35" : "text-[#C4B5FD]"}`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${isLive ? "bg-[#56D99F]" : nextEvent.isPast ? "bg-white/25" : "bg-[#C4B5FD]"}`}
+                          />
+                          {nextEvent.isPast ? "Past" : isLive ? "Live" : "Upcoming"}
+                        </span>
                       </div>
-                      <div>
-                        <p className="text-[10px] text-white/35 font-medium">Tickets Sold</p>
-                        <p className="text-[13px] font-bold tabular-nums text-white">{nextEvent.ticketsSold.toLocaleString()}</p>
+                      <p className="text-[12px] text-white/65">
+                        {formatEventWhen(nextEvent)}
+                        {nextEvent.venue ? ` · ${nextEvent.venue}` : ""}
+                        {nextEvent.city ? `, ${nextEvent.city}` : ""}
+                      </p>
+                      <div className="flex items-center gap-6 pt-1 border-t border-white/[0.06]">
+                        <div>
+                          <p className="text-[10px] text-white/35 font-medium">RSVPs</p>
+                          <p className="text-[13px] font-bold tabular-nums text-white">
+                            {nextEvent.ticketsSold.toLocaleString()}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-white/35 font-medium">Tickets Sold</p>
+                          <p className="text-[13px] font-bold tabular-nums text-white">
+                            {nextEvent.ticketsSold.toLocaleString()}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-white/35 font-medium">Gross</p>
+                          <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">
+                            {compactMoney.format(nextEvent.revenue)}
+                          </p>
+                        </div>
+                        <div>
+                          <p className="text-[10px] text-white/35 font-medium">Checked In</p>
+                          <p className="text-[13px] font-bold tabular-nums text-[#56D99F]">
+                            {nextEvent.checkedIn.toLocaleString()}
+                          </p>
+                        </div>
+                        <div className="flex-1" />
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setViewingEventId(nextEvent.id);
+                            setSubPage("event-stats");
+                          }}
+                          className="text-[13px] font-semibold text-[#F5A524]"
+                        >
+                          Manage ›
+                        </button>
                       </div>
-                      <div>
-                        <p className="text-[10px] text-white/35 font-medium">Gross</p>
-                        <p className="text-[13px] font-bold tabular-nums text-[#F5A524]">{compactMoney.format(nextEvent.revenue)}</p>
-                      </div>
-                      <div>
-                        <p className="text-[10px] text-white/35 font-medium">Checked In</p>
-                        <p className="text-[13px] font-bold tabular-nums text-[#56D99F]">{nextEvent.checkedIn.toLocaleString()}</p>
-                      </div>
-                      <div className="flex-1" />
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); setViewingEventId(nextEvent.id); setSubPage("event-stats"); }}
-                        className="text-[13px] font-semibold text-[#F5A524]"
-                      >
-                        Manage ›
-                      </button>
                     </div>
                   </div>
-                </div>
-              );
-            })()}
+                );
+              })()}
           </div>
 
           {/* Right Column: Quick Actions + Posh Metric Tiles */}
@@ -1058,7 +1147,11 @@ export function PromoterLayout({
                 {[
                   canCreateEvents
                     ? { label: "New Event", icon: Plus, action: openNewEvent }
-                    : { label: "Events & tickets", icon: Calendar, action: () => setActiveTab("events") },
+                    : {
+                        label: "Events & tickets",
+                        icon: Calendar,
+                        action: () => setActiveTab("events"),
+                      },
                   { label: "Door Scanner", icon: Scan, action: onEnterDoorMode },
                   { label: "Campaigns", icon: Megaphone, action: () => setActiveTab("alerts") },
                   { label: "Reports", icon: BarChart3, action: () => setActiveTab("reports") },
@@ -1067,7 +1160,9 @@ export function PromoterLayout({
                     key={label}
                     type="button"
                     onClick={action}
-                    className="reveal flex min-h-[100px] flex-col justify-between rounded-2xl border border-white/[0.07] bg-[#111111] p-4 text-left transition-colors hover:bg-white/[0.04] active:scale-[0.98]" style={{ "--reveal-i": Math.min(i, 4) } as React.CSSProperties}>
+                    className="reveal flex min-h-[100px] flex-col justify-between rounded-2xl border border-white/[0.07] bg-[#111111] p-4 text-left transition-colors hover:bg-white/[0.04] active:scale-[0.98]"
+                    style={{ "--reveal-i": Math.min(i, 4) } as React.CSSProperties}
+                  >
                     <div className="grid h-9 w-9 place-items-center rounded-xl bg-[#F5A524]/12 text-[#F5A524]">
                       <Icon size={18} />
                     </div>
@@ -1097,7 +1192,9 @@ export function PromoterLayout({
               </div>
               <div className="grid grid-cols-3 gap-2.5">
                 <div
-                  className="reveal posh-metric-tile" style={{ "--reveal-i": 1 } as React.CSSProperties}>
+                  className="reveal posh-metric-tile"
+                  style={{ "--reveal-i": 1 } as React.CSSProperties}
+                >
                   <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">
                     Gross
                   </p>
@@ -1106,8 +1203,12 @@ export function PromoterLayout({
                   </p>
                 </div>
                 <div
-                  className="reveal posh-metric-tile" style={{ "--reveal-i": 2 } as React.CSSProperties}>
-                  <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">Tickets</p>
+                  className="reveal posh-metric-tile"
+                  style={{ "--reveal-i": 2 } as React.CSSProperties}
+                >
+                  <p className="text-[10px] font-medium text-white/35 uppercase tracking-[0.08em]">
+                    Tickets
+                  </p>
                   <p className="mt-2 text-[18px] font-bold text-white tabular-nums leading-none">
                     {totalSold.toLocaleString()}
                   </p>
@@ -1137,13 +1238,34 @@ export function PromoterLayout({
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#8C8C8C" }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10, fill: "#8C8C8C" }} axisLine={false} tickLine={false} tickFormatter={(v: number) => `$${v}`} />
+                    <XAxis
+                      dataKey="name"
+                      tick={{ fontSize: 10, fill: "#8C8C8C" }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 10, fill: "#8C8C8C" }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(v: number) => `$${v}`}
+                    />
                     <Tooltip
-                      contentStyle={{ background: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, fontSize: 12 }}
+                      contentStyle={{
+                        background: "#111",
+                        border: "1px solid rgba(255,255,255,0.1)",
+                        borderRadius: 12,
+                        fontSize: 12,
+                      }}
                       formatter={(v: number) => [`$${v.toLocaleString()}`, "Revenue"]}
                     />
-                    <Area type="monotone" dataKey="revenue" stroke="#F5A524" strokeWidth={2} fill="url(#ovRev)" />
+                    <Area
+                      type="monotone"
+                      dataKey="revenue"
+                      stroke="#F5A524"
+                      strokeWidth={2}
+                      fill="url(#ovRev)"
+                    />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -1158,13 +1280,33 @@ export function PromoterLayout({
                       </linearGradient>
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.05)" />
-                    <XAxis dataKey="name" tick={{ fontSize: 10, fill: "#8C8C8C" }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10, fill: "#8C8C8C" }} axisLine={false} tickLine={false} />
+                    <XAxis
+                      dataKey="name"
+                      tick={{ fontSize: 10, fill: "#8C8C8C" }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
+                    <YAxis
+                      tick={{ fontSize: 10, fill: "#8C8C8C" }}
+                      axisLine={false}
+                      tickLine={false}
+                    />
                     <Tooltip
-                      contentStyle={{ background: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 12, fontSize: 12 }}
+                      contentStyle={{
+                        background: "#111",
+                        border: "1px solid rgba(255,255,255,0.1)",
+                        borderRadius: 12,
+                        fontSize: 12,
+                      }}
                       formatter={(v: number) => [v.toLocaleString(), "Tickets"]}
                     />
-                    <Area type="monotone" dataKey="tickets" stroke="#C4B5FD" strokeWidth={2} fill="url(#ovTix)" />
+                    <Area
+                      type="monotone"
+                      dataKey="tickets"
+                      stroke="#C4B5FD"
+                      strokeWidth={2}
+                      fill="url(#ovTix)"
+                    />
                   </AreaChart>
                 </ResponsiveContainer>
               </div>
@@ -1173,7 +1315,9 @@ export function PromoterLayout({
             {/* Desktop Live Feed */}
             <section className="hidden lg:block space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35">Recent Activity</span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35">
+                  Recent Activity
+                </span>
                 <button
                   type="button"
                   onClick={() => {
@@ -1189,7 +1333,9 @@ export function PromoterLayout({
                 {notifications.slice(0, 3).map((n, i) => (
                   <div
                     key={n.id}
-                    className="reveal p-3.5 space-y-0.5" style={{ "--reveal-i": Math.min(i, 4) } as React.CSSProperties}>
+                    className="reveal p-3.5 space-y-0.5"
+                    style={{ "--reveal-i": Math.min(i, 4) } as React.CSSProperties}
+                  >
                     <div className="flex items-center justify-between gap-2 text-[12px]">
                       <span className="font-semibold text-[#F0F1F5] truncate">{n.title}</span>
                       <span className="text-[11px] text-[#676C7A] shrink-0">{n.timestamp}</span>
@@ -1204,73 +1350,113 @@ export function PromoterLayout({
 
         {/* Notifications Drawer */}
         <AnimatePresence>
-          {isNotificationsOpen && (() => {
-            const now = Date.now();
-            const startOfToday = new Date(); startOfToday.setHours(0,0,0,0);
-            const startOfWeek = new Date(now - 7 * 86400000);
-            const groups: Array<{ label: string; items: Notification[] }> = [
-              { label: "New", items: notifications.filter((n) => !n.isRead) },
-              { label: "Today", items: notifications.filter((n) => n.isRead && new Date(n.timestamp) >= startOfToday) },
-              { label: "This week", items: notifications.filter((n) => n.isRead && new Date(n.timestamp) >= startOfWeek && new Date(n.timestamp) < startOfToday) },
-              { label: "Earlier", items: notifications.filter((n) => n.isRead && new Date(n.timestamp) < startOfWeek) },
-            ].filter((g) => g.items.length > 0);
-            const typeColor = (t: string) => t === "success" ? "text-[#34D399]" : t === "alert" ? "text-[#F87171]" : "text-[#F5A524]";
-            const relTime = (ts: string) => {
-              const diff = now - new Date(ts).getTime();
-              if (diff < 60000) return "just now";
-              if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
-              if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
-              return new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-            };
-            return (
-              <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex justify-end">
-                <motion.div
-                  initial={{ x: "100%" }}
-                  animate={{ x: 0 }}
-                  exit={{ x: "100%" }}
-                  className="w-full max-w-[430px] bg-[#0B0C10] border-l border-white/[0.08] h-full flex flex-col"
-                >
-                  <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.08]">
-                    <h2 className="text-lg font-bold text-[#F0F1F5]">Activity</h2>
-                    <button
-                      type="button"
-                      aria-label="Close notifications"
-                      onClick={() => setIsNotificationsOpen(false)}
-                      className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#8C92A0]"
-                    >
-                      <X size={20} />
-                    </button>
-                  </div>
-                  <div className="overflow-y-auto flex-1 px-5 pb-5">
-                    {notifications.length === 0 ? (
-                      <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
-                        <Bell size={32} className="text-white/20" />
-                        <p className="text-[15px] font-semibold text-white/40">You're all caught up</p>
-                        <p className="text-[13px] text-white/25">New sales, refunds, and inventory alerts appear here</p>
-                      </div>
-                    ) : (
-                      groups.map((group) => (
-                        <div key={group.label}>
-                          <p className="sticky top-0 bg-[#0B0C10] py-2.5 text-[11px] font-bold uppercase tracking-wider text-[#676C7A]">{group.label}</p>
-                          <div className="space-y-2 pb-2">
-                            {group.items.map((n) => (
-                              <Card key={n.id} className={`space-y-1 ${!n.isRead ? "border-[#F5A524]/20 bg-[#F5A524]/[0.03]" : ""}`}>
-                                <div className="flex justify-between items-start gap-2">
-                                  <span className={`text-[13px] font-bold ${typeColor(n.type)}`}>{n.title}</span>
-                                  <span className="text-[11px] text-[#676C7A] shrink-0">{relTime(n.timestamp)}</span>
-                                </div>
-                                <p className="text-[13px] text-[#8C92A0] leading-relaxed">{n.message}</p>
-                              </Card>
-                            ))}
-                          </div>
+          {isNotificationsOpen &&
+            (() => {
+              const now = Date.now();
+              const startOfToday = new Date();
+              startOfToday.setHours(0, 0, 0, 0);
+              const startOfWeek = new Date(now - 7 * 86400000);
+              const groups: Array<{ label: string; items: Notification[] }> = [
+                { label: "New", items: notifications.filter((n) => !n.isRead) },
+                {
+                  label: "Today",
+                  items: notifications.filter(
+                    (n) => n.isRead && new Date(n.timestamp) >= startOfToday,
+                  ),
+                },
+                {
+                  label: "This week",
+                  items: notifications.filter(
+                    (n) =>
+                      n.isRead &&
+                      new Date(n.timestamp) >= startOfWeek &&
+                      new Date(n.timestamp) < startOfToday,
+                  ),
+                },
+                {
+                  label: "Earlier",
+                  items: notifications.filter(
+                    (n) => n.isRead && new Date(n.timestamp) < startOfWeek,
+                  ),
+                },
+              ].filter((g) => g.items.length > 0);
+              const typeColor = (t: string) =>
+                t === "success"
+                  ? "text-[#34D399]"
+                  : t === "alert"
+                    ? "text-[#F87171]"
+                    : "text-[#F5A524]";
+              const relTime = (ts: string) => {
+                const diff = now - new Date(ts).getTime();
+                if (diff < 60000) return "just now";
+                if (diff < 3600000) return `${Math.floor(diff / 60000)}m ago`;
+                if (diff < 86400000) return `${Math.floor(diff / 3600000)}h ago`;
+                return new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+              };
+              return (
+                <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex justify-end">
+                  <motion.div
+                    initial={{ x: "100%" }}
+                    animate={{ x: 0 }}
+                    exit={{ x: "100%" }}
+                    className="w-full max-w-[430px] bg-[#0B0C10] border-l border-white/[0.08] h-full flex flex-col"
+                  >
+                    <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.08]">
+                      <h2 className="text-lg font-bold text-[#F0F1F5]">Activity</h2>
+                      <button
+                        type="button"
+                        aria-label="Close notifications"
+                        onClick={() => setIsNotificationsOpen(false)}
+                        className="min-w-[44px] min-h-[44px] flex items-center justify-center text-[#8C92A0]"
+                      >
+                        <X size={20} />
+                      </button>
+                    </div>
+                    <div className="overflow-y-auto flex-1 px-5 pb-5">
+                      {notifications.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center h-full gap-3 text-center">
+                          <Bell size={32} className="text-white/20" />
+                          <p className="text-[15px] font-semibold text-white/40">
+                            You're all caught up
+                          </p>
+                          <p className="text-[13px] text-white/25">
+                            New sales, refunds, and inventory alerts appear here
+                          </p>
                         </div>
-                      ))
-                    )}
-                  </div>
-                </motion.div>
-              </div>
-            );
-          })()}
+                      ) : (
+                        groups.map((group) => (
+                          <div key={group.label}>
+                            <p className="sticky top-0 bg-[#0B0C10] py-2.5 text-[11px] font-bold uppercase tracking-wider text-[#676C7A]">
+                              {group.label}
+                            </p>
+                            <div className="space-y-2 pb-2">
+                              {group.items.map((n) => (
+                                <Card
+                                  key={n.id}
+                                  className={`space-y-1 ${!n.isRead ? "border-[#F5A524]/20 bg-[#F5A524]/[0.03]" : ""}`}
+                                >
+                                  <div className="flex justify-between items-start gap-2">
+                                    <span className={`text-[13px] font-bold ${typeColor(n.type)}`}>
+                                      {n.title}
+                                    </span>
+                                    <span className="text-[11px] text-[#676C7A] shrink-0">
+                                      {relTime(n.timestamp)}
+                                    </span>
+                                  </div>
+                                  <p className="text-[13px] text-[#8C92A0] leading-relaxed">
+                                    {n.message}
+                                  </p>
+                                </Card>
+                              ))}
+                            </div>
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  </motion.div>
+                </div>
+              );
+            })()}
         </AnimatePresence>
       </MobileScreen>
     );
@@ -1348,20 +1534,43 @@ function EventManagementView({
   onOpenIntegrations?: () => void;
   covertOsBaseUrl?: string | undefined;
 }) {
-  type MgmtTab = "overview" | "analytics" | "attendees" | "tickets" | "orders" | "marketing" | "team" | "settings";
+  type MgmtTab =
+    | "overview"
+    | "analytics"
+    | "attendees"
+    | "tickets"
+    | "orders"
+    | "marketing"
+    | "team"
+    | "settings";
   const [tab, setTab] = useState<MgmtTab>("overview");
 
-  const [newPromo, setNewPromo] = useState({ code: "", value: 10, type: "percent" as "percent" | "fixed", maxUsage: "" });
+  const [newPromo, setNewPromo] = useState({
+    code: "",
+    value: 10,
+    type: "percent" as "percent" | "fixed",
+    maxUsage: "",
+  });
   const [showPromoForm, setShowPromoForm] = useState(false);
 
-  const [attendeeFilter, setAttendeeFilter] = useState<"all" | "checked-in" | "not-checked-in">("all");
+  const [attendeeFilter, setAttendeeFilter] = useState<"all" | "checked-in" | "not-checked-in">(
+    "all",
+  );
   // Orders › Message buyers: opens Marketing › New with those buyers.
-  const [marketingPreset, setMarketingPreset] = useState<{ fanIds: string[]; label: string; key: number } | null>(null);
+  const [marketingPreset, setMarketingPreset] = useState<{
+    fanIds: string[];
+    label: string;
+    key: number;
+  } | null>(null);
   const [attendeeQuery, setAttendeeQuery] = useState("");
 
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [guestList, setGuestList] = useState<Array<{ name: string; note: string }>>(() => {
-    try { return JSON.parse(localStorage.getItem(`guestlist-${event.id}`) ?? "[]"); } catch { return []; }
+    try {
+      return JSON.parse(localStorage.getItem(`guestlist-${event.id}`) ?? "[]");
+    } catch {
+      return [];
+    }
   });
   const [guestDrawerOpen, setGuestDrawerOpen] = useState(false);
   const [guestName, setGuestName] = useState("");
@@ -1376,7 +1585,9 @@ function EventManagementView({
     const sentinel = sentinelRef.current;
     if (!sentinel) return;
     const observer = new IntersectionObserver(
-      ([entry]) => { if (entry) setHeroCollapsed(!entry.isIntersecting); },
+      ([entry]) => {
+        if (entry) setHeroCollapsed(!entry.isIntersecting);
+      },
       { threshold: 0 },
     );
     observer.observe(sentinel);
@@ -1403,7 +1614,10 @@ function EventManagementView({
       ws.setDate(d.getDate() - d.getDay());
       const key = ws.toLocaleDateString("en-US", { month: "short", day: "numeric" });
       const prev = weekMap.get(key) ?? { sales: 0, tickets: 0 };
-      weekMap.set(key, { sales: prev.sales + o.total, tickets: prev.tickets + (o.lineItems?.reduce((sum, item) => sum + item.quantity, 0) || 1) });
+      weekMap.set(key, {
+        sales: prev.sales + o.total,
+        tickets: prev.tickets + (o.lineItems?.reduce((sum, item) => sum + item.quantity, 0) || 1),
+      });
     });
     return [...weekMap.entries()].slice(-8).map(([name, v]) => ({ name, ...v }));
   })();
@@ -1414,7 +1628,10 @@ function EventManagementView({
 
   // Only this event's buyers (Marketing uses them for sample names in previews).
   const eventCustomers = customers.filter((c) =>
-    eventOrders.some((o) => (o.customerId && o.customerId === c.id) || (o.customerEmail && o.customerEmail === c.email)),
+    eventOrders.some(
+      (o) =>
+        (o.customerId && o.customerId === c.id) || (o.customerEmail && o.customerEmail === c.email),
+    ),
   );
   const attendeeCities = (() => {
     const counts = new Map<string, number>();
@@ -1422,7 +1639,8 @@ function EventManagementView({
       const customer = customers.find(
         (candidate) =>
           (order.customerId && candidate.id === order.customerId) ||
-          (order.customerEmail && candidate.email.toLowerCase() === order.customerEmail.toLowerCase()),
+          (order.customerEmail &&
+            candidate.email.toLowerCase() === order.customerEmail.toLowerCase()),
       );
       const city = customer?.city?.trim();
       if (!city) return;
@@ -1437,7 +1655,11 @@ function EventManagementView({
 
   const filteredAttendees = tickets.filter((t) => {
     const q = attendeeQuery.trim().toLowerCase();
-    const matchesQ = !q || t.customerName.toLowerCase().includes(q) || t.tierName.toLowerCase().includes(q) || t.code.toLowerCase().includes(q);
+    const matchesQ =
+      !q ||
+      t.customerName.toLowerCase().includes(q) ||
+      t.tierName.toLowerCase().includes(q) ||
+      t.code.toLowerCase().includes(q);
     if (!matchesQ) return false;
     if (attendeeFilter === "checked-in") return t.checkedIn;
     if (attendeeFilter === "not-checked-in") return !t.checkedIn;
@@ -1465,8 +1687,12 @@ function EventManagementView({
     const rows = [
       ["Name", "Tier", "Code", "Price Paid", "Checked In", "Admission #"],
       ...tickets.map((t) => [
-        `"${t.customerName}"`, `"${t.tierName}"`, t.code,
-        `$${t.pricePaid ?? 0}`, t.checkedIn ? "Yes" : "No", String(t.admissionNumber ?? ""),
+        `"${t.customerName}"`,
+        `"${t.tierName}"`,
+        t.code,
+        `$${t.pricePaid ?? 0}`,
+        t.checkedIn ? "Yes" : "No",
+        String(t.admissionNumber ?? ""),
       ]),
     ];
     const csv = rows.map((r) => r.join(",")).join("\n");
@@ -1501,7 +1727,12 @@ function EventManagementView({
             rightAction={
               <div className="flex items-center gap-1.5">
                 {onOpenScanner && (
-                  <Button variant="primary" size="sm" onClick={onOpenScanner} aria-label={`Scan tickets for ${event.name}`}>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    onClick={onOpenScanner}
+                    aria-label={`Scan tickets for ${event.name}`}
+                  >
                     <ScanLine size={15} />
                     Scan
                   </Button>
@@ -1517,19 +1748,30 @@ function EventManagementView({
         {/* Collapsing hero */}
         <div className={`posh-mgmt-hero -mx-4${heroCollapsed ? " is-collapsed" : ""}`}>
           <div className="relative h-[200px] overflow-hidden">
-            <EventImage src={resolveEventImage(event.image)} alt={event.name} className="w-full h-full object-cover" />
+            <EventImage
+              src={resolveEventImage(event.image)}
+              alt={event.name}
+              className="w-full h-full object-cover"
+            />
             <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
             <div className="absolute bottom-3 left-4 right-4">
-              <span className={`inline-flex items-center gap-1.5 text-[11px] font-bold mb-1 ${
-                event.status === "Live" && !event.isPast ? "text-[#56D99F]" : "text-white/50"
-              }`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${event.status === "Live" && !event.isPast ? "bg-[#56D99F]" : "bg-white/30"}`} />
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-bold mb-1 ${
+                  event.status === "Live" && !event.isPast ? "text-[#56D99F]" : "text-white/50"
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${event.status === "Live" && !event.isPast ? "bg-[#56D99F]" : "bg-white/30"}`}
+                />
                 {event.isPast ? "Past" : event.status}
               </span>
-              <h2 className="font-display-title text-2xl font-extrabold text-white leading-tight">{event.name}</h2>
+              <h2 className="font-display-title text-2xl font-extrabold text-white leading-tight">
+                {event.name}
+              </h2>
               {(event.date || event.venue) && (
                 <p className="text-[12px] text-white/50 mt-0.5">
-                  {formatEventWhen(event)}{event.venue ? ` · ${event.venue}` : ""}
+                  {formatEventWhen(event)}
+                  {event.venue ? ` · ${event.venue}` : ""}
                 </p>
               )}
             </div>
@@ -1546,7 +1788,12 @@ function EventManagementView({
         >
           <div className="posh-tab-bar">
             {mgmtTabs.map((t) => (
-              <button key={t.id} type="button" onClick={() => setTab(t.id)} className={tab === t.id ? "is-active" : ""}>
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setTab(t.id)}
+                className={tab === t.id ? "is-active" : ""}
+              >
                 {t.label}
               </button>
             ))}
@@ -1555,27 +1802,39 @@ function EventManagementView({
 
         {/* Tab content */}
         <div className="pt-4 space-y-5">
-
           {/* Overview */}
           {tab === "overview" && (
             <div className="space-y-5">
               <div className="grid grid-cols-2 gap-3">
                 <div className="posh-metric-tile">
-                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">Gross Revenue</p>
-                  <p className="text-[22px] font-bold tabular-nums text-[#F5A524] mt-1">{compactMoney.format(event.revenue)}</p>
-                </div>
-                <div className="posh-metric-tile">
-                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">Tickets Sold</p>
-                  <p className="whitespace-nowrap text-[22px] font-bold tabular-nums text-white mt-1">
-                    {event.ticketsSold} <span className="text-[12px] text-white/35 font-normal">({capPct}%)</span>
+                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">
+                    Gross Revenue
+                  </p>
+                  <p className="text-[22px] font-bold tabular-nums text-[#F5A524] mt-1">
+                    {compactMoney.format(event.revenue)}
                   </p>
                 </div>
                 <div className="posh-metric-tile">
-                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">Checked In</p>
-                  <p className="text-[22px] font-bold tabular-nums text-white mt-1">{event.checkedIn}</p>
+                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">
+                    Tickets Sold
+                  </p>
+                  <p className="whitespace-nowrap text-[22px] font-bold tabular-nums text-white mt-1">
+                    {event.ticketsSold}{" "}
+                    <span className="text-[12px] text-white/35 font-normal">({capPct}%)</span>
+                  </p>
                 </div>
                 <div className="posh-metric-tile">
-                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">Conversion</p>
+                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">
+                    Checked In
+                  </p>
+                  <p className="text-[22px] font-bold tabular-nums text-white mt-1">
+                    {event.checkedIn}
+                  </p>
+                </div>
+                <div className="posh-metric-tile">
+                  <p className="whitespace-nowrap text-[11px] text-white/40 font-medium">
+                    Conversion
+                  </p>
                   <p className="text-[22px] font-bold tabular-nums text-white mt-1">{convLabel}</p>
                 </div>
               </div>
@@ -1600,10 +1859,30 @@ function EventManagementView({
                           </linearGradient>
                         </defs>
                         <CartesianGrid strokeDasharray="3 3" stroke="#1E1E1E" vertical={false} />
-                        <XAxis dataKey="name" stroke="#555" fontSize={11} tickLine={false} axisLine={false} />
+                        <XAxis
+                          dataKey="name"
+                          stroke="#555"
+                          fontSize={11}
+                          tickLine={false}
+                          axisLine={false}
+                        />
                         <YAxis hide />
-                        <Tooltip contentStyle={{ backgroundColor: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, fontSize: 12 }} />
-                        <Area type="monotone" dataKey="sales" stroke="#F5A524" strokeWidth={2.5} fillOpacity={1} fill="url(#coGoldOv)" />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: "#111",
+                            border: "1px solid rgba(255,255,255,0.1)",
+                            borderRadius: 10,
+                            fontSize: 12,
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="sales"
+                          stroke="#F5A524"
+                          strokeWidth={2.5}
+                          fillOpacity={1}
+                          fill="url(#coGoldOv)"
+                        />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
@@ -1614,20 +1893,41 @@ function EventManagementView({
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <span className="text-[12px] font-semibold text-white/50">Recent Orders</span>
-                    <button type="button" onClick={() => setTab("orders")} className="text-[12px] font-semibold text-[#F5A524]">View all</button>
+                    <button
+                      type="button"
+                      onClick={() => setTab("orders")}
+                      className="text-[12px] font-semibold text-[#F5A524]"
+                    >
+                      View all
+                    </button>
                   </div>
                   <div className="space-y-2">
                     {recentOrders.map((o) => (
-                      <div key={o.id} className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3">
+                      <div
+                        key={o.id}
+                        className="flex items-center justify-between gap-3 rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3"
+                      >
                         <div className="min-w-0">
-                          <p className="text-[13px] font-semibold text-white truncate">{o.customerName}</p>
-                          <p className="text-[11px] text-white/35 mt-0.5">{formatDateTime(o.createdAt)}</p>
+                          <p className="text-[13px] font-semibold text-white truncate">
+                            {o.customerName}
+                          </p>
+                          <p className="text-[11px] text-white/35 mt-0.5">
+                            {formatDateTime(o.createdAt)}
+                          </p>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[13px] font-bold tabular-nums text-[#F5A524]">${o.total}</span>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            o.status === "confirmed" ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-white/[0.06] text-white/35"
-                          }`}>{o.status}</span>
+                          <span className="text-[13px] font-bold tabular-nums text-[#F5A524]">
+                            ${o.total}
+                          </span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              o.status === "confirmed"
+                                ? "bg-[#56D99F]/12 text-[#56D99F]"
+                                : "bg-white/[0.06] text-white/35"
+                            }`}
+                          >
+                            {o.status}
+                          </span>
                         </div>
                       </div>
                     ))}
@@ -1644,7 +1944,9 @@ function EventManagementView({
               <div className="grid grid-cols-2 gap-3">
                 <div className="posh-metric-tile">
                   <p className="text-[11px] text-white/40 font-medium">Total orders</p>
-                  <p className="text-[28px] font-bold tabular-nums text-white mt-1">{orders.length}</p>
+                  <p className="text-[28px] font-bold tabular-nums text-white mt-1">
+                    {orders.length}
+                  </p>
                 </div>
                 <div className="posh-metric-tile">
                   <p className="text-[11px] text-white/40 font-medium">Conversion rate</p>
@@ -1656,15 +1958,26 @@ function EventManagementView({
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
                 <p className="text-[13px] font-semibold text-white mb-1">Conversion funnel</p>
                 {[
-                  { label: "Event page visits", value: pageVisits === null ? "—" : pageVisits.toLocaleString() },
+                  {
+                    label: "Event page visits",
+                    value: pageVisits === null ? "—" : pageVisits.toLocaleString(),
+                  },
                   { label: "Conversion rate", value: convLabel },
                   { label: "Orders", value: orders.length },
                   { label: "Tickets sold (net)", value: event.ticketsSold },
-                  { label: "Avg tickets per order", value: orders.length > 0 ? (event.ticketsSold / orders.length).toFixed(1) : "0" },
+                  {
+                    label: "Avg tickets per order",
+                    value: orders.length > 0 ? (event.ticketsSold / orders.length).toFixed(1) : "0",
+                  },
                 ].map(({ label, value }) => (
-                  <div key={label} className="flex items-center justify-between py-2.5 border-t border-white/[0.05]">
+                  <div
+                    key={label}
+                    className="flex items-center justify-between py-2.5 border-t border-white/[0.05]"
+                  >
                     <span className="text-[13px] text-white/60">{label}</span>
-                    <span className="text-[13px] font-semibold text-white tabular-nums">{String(value)}</span>
+                    <span className="text-[13px] font-semibold text-white tabular-nums">
+                      {String(value)}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -1673,7 +1986,8 @@ function EventManagementView({
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4">
                 <div className="flex items-center justify-between mb-3">
                   <p className="text-[13px] font-semibold text-white">
-                    Gross tickets sold <span className="text-white/35 ml-1">{event.ticketsSold}</span>
+                    Gross tickets sold{" "}
+                    <span className="text-white/35 ml-1">{event.ticketsSold}</span>
                   </p>
                 </div>
                 {chartData.length === 0 ? (
@@ -1690,10 +2004,31 @@ function EventManagementView({
                             <stop offset="95%" stopColor="#F5A524" stopOpacity={0} />
                           </linearGradient>
                         </defs>
-                        <XAxis dataKey="name" stroke="#555" fontSize={10} tickLine={false} axisLine={false} />
+                        <XAxis
+                          dataKey="name"
+                          stroke="#555"
+                          fontSize={10}
+                          tickLine={false}
+                          axisLine={false}
+                        />
                         <YAxis hide />
-                        <Tooltip contentStyle={{ backgroundColor: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, fontSize: 12 }} />
-                        <Area type="monotone" dataKey="tickets" stroke="#F5A524" strokeWidth={2} fillOpacity={1} fill="url(#coGoldArea)" dot={{ fill: "#F5A524", r: 3 }} />
+                        <Tooltip
+                          contentStyle={{
+                            backgroundColor: "#111",
+                            border: "1px solid rgba(255,255,255,0.1)",
+                            borderRadius: 10,
+                            fontSize: 12,
+                          }}
+                        />
+                        <Area
+                          type="monotone"
+                          dataKey="tickets"
+                          stroke="#F5A524"
+                          strokeWidth={2}
+                          fillOpacity={1}
+                          fill="url(#coGoldArea)"
+                          dot={{ fill: "#F5A524", r: 3 }}
+                        />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
@@ -1707,7 +2042,11 @@ function EventManagementView({
                   <ResponsiveContainer width="100%" height={180}>
                     <PieChart>
                       <Pie
-                        data={event.tiers.map((t, i) => ({ name: t.name, value: t.sold * t.price, fill: ["#F5A524","#56D99F","#C4B5FD","#F87171","#60A5FA"][i % 5] }))}
+                        data={event.tiers.map((t, i) => ({
+                          name: t.name,
+                          value: t.sold * t.price,
+                          fill: ["#F5A524", "#56D99F", "#C4B5FD", "#F87171", "#60A5FA"][i % 5],
+                        }))}
                         cx="50%"
                         cy="50%"
                         innerRadius={48}
@@ -1716,11 +2055,19 @@ function EventManagementView({
                         dataKey="value"
                       >
                         {event.tiers.map((_, i) => (
-                          <Cell key={i} fill={["#F5A524","#56D99F","#C4B5FD","#F87171","#60A5FA"][i % 5]} />
+                          <Cell
+                            key={i}
+                            fill={["#F5A524", "#56D99F", "#C4B5FD", "#F87171", "#60A5FA"][i % 5]}
+                          />
                         ))}
                       </Pie>
                       <Tooltip
-                        contentStyle={{ background: "#111", border: "1px solid rgba(255,255,255,0.1)", borderRadius: 10, fontSize: 12 }}
+                        contentStyle={{
+                          background: "#111",
+                          border: "1px solid rgba(255,255,255,0.1)",
+                          borderRadius: 10,
+                          fontSize: 12,
+                        }}
                         formatter={(v: number) => [`$${v.toLocaleString()}`, "Revenue"]}
                       />
                     </PieChart>
@@ -1728,7 +2075,14 @@ function EventManagementView({
                   <div className="flex flex-wrap justify-center gap-x-4 gap-y-1.5 mt-2">
                     {event.tiers.map((t, i) => (
                       <div key={t.id} className="flex items-center gap-1.5">
-                        <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: ["#F5A524","#56D99F","#C4B5FD","#F87171","#60A5FA"][i % 5] }} />
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{
+                            background: ["#F5A524", "#56D99F", "#C4B5FD", "#F87171", "#60A5FA"][
+                              i % 5
+                            ],
+                          }}
+                        />
                         <span className="text-[11px] text-white/50">{t.name}</span>
                       </div>
                     ))}
@@ -1752,8 +2106,12 @@ function EventManagementView({
                       {event.tiers.map((tier) => (
                         <tr key={tier.id}>
                           <td className="px-4 py-3 font-semibold text-white">{tier.name}</td>
-                          <td className="px-3 py-3 text-right tabular-nums text-white">{tier.sold}</td>
-                          <td className="px-4 py-3 text-right tabular-nums text-[#F5A524] font-bold">{compactMoney.format(tier.sold * tier.price)}</td>
+                          <td className="px-3 py-3 text-right tabular-nums text-white">
+                            {tier.sold}
+                          </td>
+                          <td className="px-4 py-3 text-right tabular-nums text-[#F5A524] font-bold">
+                            {compactMoney.format(tier.sold * tier.price)}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -1763,7 +2121,9 @@ function EventManagementView({
 
               {/* Tickets scanned by type */}
               <div>
-                <p className="text-[12px] font-semibold text-white/40 mb-2">Tickets scanned by type</p>
+                <p className="text-[12px] font-semibold text-white/40 mb-2">
+                  Tickets scanned by type
+                </p>
                 <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
                   <table className="w-full text-left text-[13px]">
                     <thead className="border-b border-white/[0.07] text-[11px] font-bold uppercase tracking-[0.08em] text-white/35">
@@ -1780,8 +2140,12 @@ function EventManagementView({
                         return (
                           <tr key={tier.id}>
                             <td className="px-4 py-3 font-semibold text-white">{tier.name}</td>
-                            <td className="px-3 py-3 text-right tabular-nums text-white">{tier.sold}</td>
-                            <td className="px-4 py-3 text-right tabular-nums text-[#56D99F] font-bold">{scanned}</td>
+                            <td className="px-3 py-3 text-right tabular-nums text-white">
+                              {tier.sold}
+                            </td>
+                            <td className="px-4 py-3 text-right tabular-nums text-[#56D99F] font-bold">
+                              {scanned}
+                            </td>
                           </tr>
                         );
                       })}
@@ -1804,7 +2168,12 @@ function EventManagementView({
                             <span className="tabular-nums text-white/40">{entry.count}</span>
                           </div>
                           <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.06]">
-                            <div className="h-full rounded-full bg-[#F5A524]" style={{ width: `${Math.max(8, Math.round((entry.count / max) * 100))}%` }} />
+                            <div
+                              className="h-full rounded-full bg-[#F5A524]"
+                              style={{
+                                width: `${Math.max(8, Math.round((entry.count / max) * 100))}%`,
+                              }}
+                            />
                           </div>
                         </div>
                       );
@@ -1812,7 +2181,9 @@ function EventManagementView({
                   </div>
                 ) : (
                   <div className="py-6 text-center">
-                    <p className="text-[13px] text-white/35">No attendee locations for this range yet</p>
+                    <p className="text-[13px] text-white/35">
+                      No attendee locations for this range yet
+                    </p>
                   </div>
                 )}
               </div>
@@ -1823,17 +2194,32 @@ function EventManagementView({
           {tab === "attendees" && (
             <div className="space-y-3">
               <div className="posh-tab-bar">
-                {([
+                {[
                   { id: "all" as const, label: "All" },
                   { id: "checked-in" as const, label: "Checked In" },
                   { id: "not-checked-in" as const, label: "Not Checked In" },
-                ]).map((f) => (
-                  <button key={f.id} type="button" onClick={() => setAttendeeFilter(f.id)} className={attendeeFilter === f.id ? "is-active" : ""}>{f.label}</button>
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setAttendeeFilter(f.id)}
+                    className={attendeeFilter === f.id ? "is-active" : ""}
+                  >
+                    {f.label}
+                  </button>
                 ))}
               </div>
               <div className="relative">
-                <Search size={15} className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/35" />
-                <input value={attendeeQuery} onChange={(e) => setAttendeeQuery(e.target.value)} placeholder="Search attendees..." className="co-input pl-10 text-[14px]" />
+                <Search
+                  size={15}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/35"
+                />
+                <input
+                  value={attendeeQuery}
+                  onChange={(e) => setAttendeeQuery(e.target.value)}
+                  placeholder="Search attendees..."
+                  className="co-input pl-10 text-[14px]"
+                />
               </div>
               {filteredAttendees.length === 0 ? (
                 <Card className="py-10 text-center space-y-2">
@@ -1843,17 +2229,32 @@ function EventManagementView({
               ) : (
                 <div className="space-y-2">
                   {filteredAttendees.map((tk, i) => (
-                    <div key={tk.id} className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3">
+                    <div
+                      key={tk.id}
+                      className="flex items-center gap-3 rounded-xl border border-white/[0.07] bg-[#111] px-4 py-3"
+                    >
                       <div className="h-9 w-9 shrink-0 rounded-full bg-[#F5A524]/15 flex items-center justify-center">
-                        <span className="text-[12px] font-bold text-[#F5A524]">{tk.customerName.charAt(0).toUpperCase()}</span>
+                        <span className="text-[12px] font-bold text-[#F5A524]">
+                          {tk.customerName.charAt(0).toUpperCase()}
+                        </span>
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-[13px] font-semibold text-white truncate">{tk.customerName}</p>
-                        <p className="text-[11px] text-white/35">{tk.tierName} · #{tk.admissionNumber ?? i + 1}</p>
+                        <p className="text-[13px] font-semibold text-white truncate">
+                          {tk.customerName}
+                        </p>
+                        <p className="text-[11px] text-white/35">
+                          {tk.tierName} · #{tk.admissionNumber ?? i + 1}
+                        </p>
                       </div>
-                      <span className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ${
-                        tk.checkedIn ? "bg-[#56D99F]/12 text-[#56D99F]" : "bg-white/[0.06] text-white/40"
-                      }`}>{tk.checkedIn ? "Scanned" : "Valid"}</span>
+                      <span
+                        className={`shrink-0 text-[11px] font-bold px-2.5 py-1 rounded-full ${
+                          tk.checkedIn
+                            ? "bg-[#56D99F]/12 text-[#56D99F]"
+                            : "bg-white/[0.06] text-white/40"
+                        }`}
+                      >
+                        {tk.checkedIn ? "Scanned" : "Valid"}
+                      </span>
                     </div>
                   ))}
                 </div>
@@ -1868,7 +2269,8 @@ function EventManagementView({
               <div>
                 <div className="flex items-center justify-between mb-3">
                   <span className="text-[15px] font-bold text-white">
-                    Promo codes <span className="text-white/35">{(event.promoCodes || []).length}</span>
+                    Promo codes{" "}
+                    <span className="text-white/35">{(event.promoCodes || []).length}</span>
                   </span>
                   <button
                     type="button"
@@ -1880,16 +2282,47 @@ function EventManagementView({
                 </div>
                 {showPromoForm && (
                   <Card className="space-y-3 mb-3">
-                    <input value={newPromo.code} onChange={(e) => setNewPromo({ ...newPromo, code: e.target.value.toUpperCase() })} placeholder="Code (e.g. COVERT15)" className="co-input py-2.5" />
+                    <input
+                      value={newPromo.code}
+                      onChange={(e) =>
+                        setNewPromo({ ...newPromo, code: e.target.value.toUpperCase() })
+                      }
+                      placeholder="Code (e.g. COVERT15)"
+                      className="co-input py-2.5"
+                    />
                     <div className="grid grid-cols-3 gap-2">
-                      <input type="number" min={1} value={newPromo.value} onChange={(e) => setNewPromo({ ...newPromo, value: Number(e.target.value) })} placeholder="Amount" className="co-input py-2.5 tabular-nums" />
-                      <select value={newPromo.type} onChange={(e) => setNewPromo({ ...newPromo, type: e.target.value as "percent" | "fixed" })} className="co-input py-2.5">
+                      <input
+                        type="number"
+                        min={1}
+                        value={newPromo.value}
+                        onChange={(e) =>
+                          setNewPromo({ ...newPromo, value: Number(e.target.value) })
+                        }
+                        placeholder="Amount"
+                        className="co-input py-2.5 tabular-nums"
+                      />
+                      <select
+                        value={newPromo.type}
+                        onChange={(e) =>
+                          setNewPromo({ ...newPromo, type: e.target.value as "percent" | "fixed" })
+                        }
+                        className="co-input py-2.5"
+                      >
                         <option value="percent">% Off</option>
                         <option value="fixed">$ Off</option>
                       </select>
-                      <input type="number" min={1} value={newPromo.maxUsage} onChange={(e) => setNewPromo({ ...newPromo, maxUsage: e.target.value })} placeholder="Max uses" className="co-input py-2.5 tabular-nums" />
+                      <input
+                        type="number"
+                        min={1}
+                        value={newPromo.maxUsage}
+                        onChange={(e) => setNewPromo({ ...newPromo, maxUsage: e.target.value })}
+                        placeholder="Max uses"
+                        className="co-input py-2.5 tabular-nums"
+                      />
                     </div>
-                    <Button variant="primary" className="w-full" onClick={handleAddPromo}>Save Code</Button>
+                    <Button variant="primary" className="w-full" onClick={handleAddPromo}>
+                      Save Code
+                    </Button>
                   </Card>
                 )}
                 <div className="overflow-hidden rounded-xl border border-white/[0.07] bg-[#111]">
@@ -1910,13 +2343,22 @@ function EventManagementView({
                             {pc.discountType === "percent" ? `${pc.value}%` : `$${pc.value}`}
                           </td>
                           <td className="px-3 py-3 text-right tabular-nums text-white">
-                            {pc.usageCount}{pc.maxUsage ? `/${pc.maxUsage}` : ""}
+                            {pc.usageCount}
+                            {pc.maxUsage ? `/${pc.maxUsage}` : ""}
                           </td>
                           <td className="px-4 py-3 text-right">
                             <button
                               type="button"
                               aria-label={`Delete ${pc.code}`}
-                              onClick={() => { onUpdateEvent({ ...event, promoCodes: (event.promoCodes || []).filter((x) => x.id !== pc.id) }); showToast(`Promo ${pc.code} deleted.`); }}
+                              onClick={() => {
+                                onUpdateEvent({
+                                  ...event,
+                                  promoCodes: (event.promoCodes || []).filter(
+                                    (x) => x.id !== pc.id,
+                                  ),
+                                });
+                                showToast(`Promo ${pc.code} deleted.`);
+                              }}
                               className="text-[#F87171] opacity-60 hover:opacity-100"
                             >
                               <Trash2 size={14} />
@@ -1970,7 +2412,11 @@ function EventManagementView({
                   </span>
                   <button
                     type="button"
-                    onClick={() => { setGuestName(""); setGuestNote(""); setGuestDrawerOpen(true); }}
+                    onClick={() => {
+                      setGuestName("");
+                      setGuestNote("");
+                      setGuestDrawerOpen(true);
+                    }}
                     className="flex items-center gap-1.5 min-h-[34px] px-3 rounded-full bg-white/[0.07] border border-white/10 text-[12px] font-semibold text-white"
                   >
                     <Plus size={13} /> Add guest
@@ -2001,7 +2447,14 @@ function EventManagementView({
                                 onClick={() => {
                                   const next = guestList.filter((_, j) => j !== i);
                                   setGuestList(next);
-                                  try { localStorage.setItem(`guestlist-${event.id}`, JSON.stringify(next)); } catch { /* storage unavailable */ }
+                                  try {
+                                    localStorage.setItem(
+                                      `guestlist-${event.id}`,
+                                      JSON.stringify(next),
+                                    );
+                                  } catch {
+                                    /* storage unavailable */
+                                  }
                                 }}
                                 className="text-[11px] text-white/30 hover:text-[#F87171] transition-colors"
                               >
@@ -2018,12 +2471,29 @@ function EventManagementView({
 
               {/* Add guest drawer */}
               {guestDrawerOpen && (
-                <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/60" onClick={() => setGuestDrawerOpen(false)}>
-                  <div className="w-full max-w-[480px] bg-[#111] rounded-t-2xl p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+                <div
+                  className="fixed inset-0 z-50 flex items-end justify-center bg-black/60"
+                  onClick={() => setGuestDrawerOpen(false)}
+                >
+                  <div
+                    className="w-full max-w-[480px] bg-[#111] rounded-t-2xl p-5 space-y-4"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <div className="flex items-center justify-between">
                       <span className="text-[15px] font-bold text-white">Add to guestlist</span>
-                      <button type="button" onClick={() => setGuestDrawerOpen(false)} className="text-white/40 hover:text-white transition-colors">
-                        <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M14 4L4 14M4 4l10 10" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round"/></svg>
+                      <button
+                        type="button"
+                        onClick={() => setGuestDrawerOpen(false)}
+                        className="text-white/40 hover:text-white transition-colors"
+                      >
+                        <svg width="18" height="18" viewBox="0 0 18 18" fill="none">
+                          <path
+                            d="M14 4L4 14M4 4l10 10"
+                            stroke="currentColor"
+                            strokeWidth="1.5"
+                            strokeLinecap="round"
+                          />
+                        </svg>
                       </button>
                     </div>
                     <div className="space-y-3">
@@ -2038,7 +2508,9 @@ function EventManagementView({
                         />
                       </div>
                       <div>
-                        <p className="text-[12px] font-semibold text-white/50 mb-1.5">Note (optional)</p>
+                        <p className="text-[12px] font-semibold text-white/50 mb-1.5">
+                          Note (optional)
+                        </p>
                         <input
                           className="co-input text-[14px]"
                           placeholder="e.g. +1, VIP table 4"
@@ -2052,9 +2524,16 @@ function EventManagementView({
                       disabled={!guestName.trim()}
                       onClick={() => {
                         if (!guestName.trim()) return;
-                        const next = [...guestList, { name: guestName.trim(), note: guestNote.trim() }];
+                        const next = [
+                          ...guestList,
+                          { name: guestName.trim(), note: guestNote.trim() },
+                        ];
                         setGuestList(next);
-                        try { localStorage.setItem(`guestlist-${event.id}`, JSON.stringify(next)); } catch { /* storage unavailable */ }
+                        try {
+                          localStorage.setItem(`guestlist-${event.id}`, JSON.stringify(next));
+                        } catch {
+                          /* storage unavailable */
+                        }
                         setGuestDrawerOpen(false);
                       }}
                       className="w-full py-3 rounded-xl bg-[#F5A524] text-black text-[14px] font-bold disabled:opacity-40 transition-opacity"
@@ -2111,7 +2590,13 @@ function EventManagementView({
 
           {/* Team */}
           {tab === "team" && (
-            <EventTeamPanel event={event} tickets={tickets} onManageTeam={onManageTeam} showToast={showToast} covertOsBaseUrl={covertOsBaseUrl} />
+            <EventTeamPanel
+              event={event}
+              tickets={tickets}
+              onManageTeam={onManageTeam}
+              showToast={showToast}
+              covertOsBaseUrl={covertOsBaseUrl}
+            />
           )}
 
           {/* Settings */}
@@ -2119,8 +2604,20 @@ function EventManagementView({
             <div className="space-y-3">
               <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[14px] font-bold text-white">{event.status === "Live" ? "Published" : event.pausedForReview ? "Paused" : "Draft"}</p>
-                  <p className="text-[12px] text-white/40 mt-0.5">{event.status === "Live" ? "Visible to ticket buyers" : event.pausedForReview ? "The date, time or venue changed in Covert OS. Review it, then publish again." : "Hidden from public"}</p>
+                  <p className="text-[14px] font-bold text-white">
+                    {event.status === "Live"
+                      ? "Published"
+                      : event.pausedForReview
+                        ? "Paused"
+                        : "Draft"}
+                  </p>
+                  <p className="text-[12px] text-white/40 mt-0.5">
+                    {event.status === "Live"
+                      ? "Visible to ticket buyers"
+                      : event.pausedForReview
+                        ? "The date, time or venue changed in Covert OS. Review it, then publish again."
+                        : "Hidden from public"}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -2132,10 +2629,18 @@ function EventManagementView({
                     try {
                       await onUpdateEvent({ ...event, status: next });
                       hapticFeedback("success");
-                      showToast(next === "Live" ? "Published. Tickets are on sale." : "Unpublished. The ticket page is hidden from fans.");
+                      showToast(
+                        next === "Live"
+                          ? "Published. Tickets are on sale."
+                          : "Unpublished. The ticket page is hidden from fans.",
+                      );
                     } catch (error) {
                       hapticFeedback("error");
-                      showToast(error instanceof Error ? error.message : "Couldn't change the event. Try again.");
+                      showToast(
+                        error instanceof Error
+                          ? error.message
+                          : "Couldn't change the event. Try again.",
+                      );
                     } finally {
                       setPublishBusy(false);
                     }
@@ -2171,42 +2676,72 @@ function EventManagementView({
               >
                 <div>
                   <p className="text-[14px] font-semibold text-white text-left">View Event Page</p>
-                  <p className="text-[12px] text-white/35 mt-0.5 text-left">Preview the fan-facing ticket store</p>
+                  <p className="text-[12px] text-white/35 mt-0.5 text-left">
+                    Preview the fan-facing ticket store
+                  </p>
                 </div>
                 <Eye size={15} className="text-white/25 shrink-0" />
               </button>
 
-              <button type="button" onClick={onEditEvent} className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4">
+              <button
+                type="button"
+                onClick={onEditEvent}
+                className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4"
+              >
                 <p className="text-[14px] font-semibold text-white">Edit Event Details</p>
                 <ChevronRight size={16} className="text-white/35" />
               </button>
 
-              <button type="button" onClick={handleExportCsv} className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4">
+              <button
+                type="button"
+                onClick={handleExportCsv}
+                className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4"
+              >
                 <p className="text-[14px] font-semibold text-white">Export Attendee List</p>
                 <ChevronRight size={16} className="text-white/35" />
               </button>
 
               {!showCancelConfirm ? (
-                <button type="button" onClick={() => setShowCancelConfirm(true)} className="w-full flex items-center justify-between gap-3 rounded-2xl border border-[#F87171]/20 bg-[#F87171]/[0.05] p-4">
+                <button
+                  type="button"
+                  onClick={() => setShowCancelConfirm(true)}
+                  className="w-full flex items-center justify-between gap-3 rounded-2xl border border-[#F87171]/20 bg-[#F87171]/[0.05] p-4"
+                >
                   <p className="text-[14px] font-semibold text-[#F87171]">Cancel Event</p>
                   <ChevronRight size={16} className="text-[#F87171]/50" />
                 </button>
               ) : (
                 <Card className="space-y-3">
                   <p className="text-[13px] font-semibold text-white">Cancel "{event.name}"?</p>
-                  <p className="text-[12px] text-white/50">This marks the event as ended. Issued tickets are unaffected.</p>
+                  <p className="text-[12px] text-white/50">
+                    This marks the event as ended. Issued tickets are unaffected.
+                  </p>
                   <div className="flex gap-2">
-                    <button type="button" onClick={() => setShowCancelConfirm(false)} className="flex-1 min-h-[40px] rounded-xl co-press bg-white/[0.07] text-[13px] font-semibold text-white">Keep</button>
-                    <button type="button" onClick={() => { onUpdateEvent({ ...event, status: "Ended" }); showToast("Event cancelled."); setShowCancelConfirm(false); }} className="flex-1 min-h-[40px] rounded-xl co-press bg-[#F87171]/20 text-[13px] font-semibold text-[#F87171]">Cancel Event</button>
+                    <button
+                      type="button"
+                      onClick={() => setShowCancelConfirm(false)}
+                      className="flex-1 min-h-[40px] rounded-xl co-press bg-white/[0.07] text-[13px] font-semibold text-white"
+                    >
+                      Keep
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onUpdateEvent({ ...event, status: "Ended" });
+                        showToast("Event cancelled.");
+                        setShowCancelConfirm(false);
+                      }}
+                      className="flex-1 min-h-[40px] rounded-xl co-press bg-[#F87171]/20 text-[13px] font-semibold text-[#F87171]"
+                    >
+                      Cancel Event
+                    </button>
                   </div>
                 </Card>
               )}
             </div>
           )}
-
         </div>
       </MobileScreen>
-
 
       {/* Fan-facing event page preview overlay */}
       <AnimatePresence>
@@ -2222,7 +2757,9 @@ function EventManagementView({
             <div className="shrink-0 flex items-center justify-between gap-3 px-4 py-2.5 bg-[#F5A524]/10 border-b border-[#F5A524]/20">
               <div className="flex items-center gap-2">
                 <Eye size={14} className="text-[#F5A524]" />
-                <span className="text-[12px] font-semibold text-[#F5A524]">Fan Preview — purchase disabled</span>
+                <span className="text-[12px] font-semibold text-[#F5A524]">
+                  Fan Preview — purchase disabled
+                </span>
               </div>
               <button
                 type="button"
@@ -2238,8 +2775,12 @@ function EventManagementView({
                 showToast={(m) => showToast(m)}
                 onBack={() => setShowFanPreview(false)}
                 onSelectTier={() => showToast("Purchase disabled in preview.")}
-                onRequestVipTable={async () => { showToast("Purchase disabled in preview."); }}
-                onUnlockEvent={async () => { showToast("Purchase disabled in preview."); }}
+                onRequestVipTable={async () => {
+                  showToast("Purchase disabled in preview.");
+                }}
+                onUnlockEvent={async () => {
+                  showToast("Purchase disabled in preview.");
+                }}
                 userProfile={null}
                 onQuickRSVP={() => showToast("Purchase disabled in preview.")}
               />
