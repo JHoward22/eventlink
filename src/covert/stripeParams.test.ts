@@ -40,7 +40,11 @@ describe("checkout session on the promoter's account", () => {
     const amounts = params.line_items.map((line) => line.price_data.unit_amount);
     expect(amounts).toEqual([3000, 399, 240]);
     expect(amounts.reduce((a, b) => a + b, 0)).toBe(order.totalMinor);
-    expect(params.metadata).toEqual({ hold_id: "hold-1", organization_id: "org-1", event_id: "ev-1" });
+    expect(params.metadata).toEqual({
+      hold_id: "hold-1",
+      organization_id: "org-1",
+      event_id: "ev-1",
+    });
     expect(params.expires_at).toBe(1_000_000 + 30 * 60 + 15);
   });
 
@@ -50,12 +54,24 @@ describe("checkout session on the promoter's account", () => {
   });
 
   it("refuses a fee that would reach the charge, or totals that don't add up", () => {
-    expect(() => checkoutSessionParams({ ...order, applicationFeeMinor: 3639 }, urls, 0)).toThrow(/less than the charge/);
-    expect(() => checkoutSessionParams({ ...order, totalMinor: 3640 }, urls, 0)).toThrow(/doesn't add up/);
+    expect(() => checkoutSessionParams({ ...order, applicationFeeMinor: 3639 }, urls, 0)).toThrow(
+      /less than the charge/,
+    );
+    expect(() => checkoutSessionParams({ ...order, totalMinor: 3640 }, urls, 0)).toThrow(
+      /doesn't add up/,
+    );
   });
 
   it("puts a promo code into the tickets line", () => {
-    const promo = { ...order, subtotalMinor: 10000, discountMinor: 2000, feeMinor: 998, taxMinor: 0, totalMinor: 8998, applicationFeeMinor: 424 };
+    const promo = {
+      ...order,
+      subtotalMinor: 10000,
+      discountMinor: 2000,
+      feeMinor: 998,
+      taxMinor: 0,
+      totalMinor: 8998,
+      applicationFeeMinor: 424,
+    };
     const params = checkoutSessionParams(promo, urls, 0);
     expect(params.line_items.map((line) => line.price_data.unit_amount)).toEqual([8000, 998]);
   });
@@ -83,7 +99,11 @@ describe("refunds", () => {
 describe("connected accounts (STRIPE_CONNECT_MODE)", () => {
   it("defaults to Express with Stripe liable for losses", () => {
     expect(connectModeFrom(undefined)).toBe("express_stripe_liability");
-    const params = connectAccountParams("express_stripe_liability", { organizationId: "org-1", email: "o@x.test", organizationName: "Alpha" });
+    const params = connectAccountParams("express_stripe_liability", {
+      organizationId: "org-1",
+      email: "o@x.test",
+      organizationName: "Alpha",
+    });
     expect(params.controller).toEqual({
       fees: { payer: "account" },
       losses: { payments: "stripe" },
@@ -92,7 +112,10 @@ describe("connected accounts (STRIPE_CONNECT_MODE)", () => {
     });
     expect(params).not.toHaveProperty("type");
     expect(params.settings).toEqual({ payouts: { schedule: { interval: "manual" } } });
-    expect(params.capabilities).toEqual({ card_payments: { requested: true }, transfers: { requested: true } });
+    expect(params.capabilities).toEqual({
+      card_payments: { requested: true },
+      transfers: { requested: true },
+    });
     expect(params.metadata).toEqual({ organization_id: "org-1" });
   });
 
@@ -117,7 +140,14 @@ describe("instant payout cost", () => {
   });
 
   it("is recovered at cost from the promoter's balance", () => {
-    expect(instantFeeDebitParams({ account: "acct_1", amountMinor: 100, currency: "USD", payoutId: "po_1" })).toEqual({
+    expect(
+      instantFeeDebitParams({
+        account: "acct_1",
+        amountMinor: 100,
+        currency: "USD",
+        payoutId: "po_1",
+      }),
+    ).toEqual({
       amount: 100,
       currency: "usd",
       source: "acct_1",
@@ -138,7 +168,15 @@ describe("dispute evidence draft", () => {
       eventDate: "2027-03-02",
       venue: "The Hall",
       tickets: [{ admissionNumber: 1, tierName: "GA", status: "valid" }],
-      scans: [{ occurredAt: "2027-03-02T20:01:00Z", admissionNumber: 1, result: "accepted", device: "Door 1", staff: "Dre" }],
+      scans: [
+        {
+          occurredAt: "2027-03-02T20:01:00Z",
+          admissionNumber: 1,
+          result: "accepted",
+          device: "Door 1",
+          staff: "Dre",
+        },
+      ],
       refundPolicy: "No refunds within 24 hours of the event.",
     });
     expect(Object.keys(evidence).sort()).toEqual([
@@ -149,14 +187,25 @@ describe("dispute evidence draft", () => {
       "refund_policy_disclosure",
       "service_date",
     ]);
-    expect(evidence.access_activity_log).toContain("2027-03-02T20:01:00Z  ticket #1  accepted  device: Door 1  staff: Dre");
+    expect(evidence.access_activity_log).toContain(
+      "2027-03-02T20:01:00Z  ticket #1  accepted  device: Door 1  staff: Dre",
+    );
     expect(evidence.product_description).toContain("Summer Slam on 2027-03-02 at The Hall");
   });
 
   it("says so when nobody scanned in, and keeps fields inside Stripe's limits", () => {
     const evidence = disputeEvidence({
-      orderId: "o-2", purchasedAt: "", customerName: "", customerEmail: "", eventName: "E", eventDate: "",
-      venue: "", tickets: [], scans: [], refundPolicy: "x".repeat(50000), note: "Promoter note",
+      orderId: "o-2",
+      purchasedAt: "",
+      customerName: "",
+      customerEmail: "",
+      eventName: "E",
+      eventDate: "",
+      venue: "",
+      tickets: [],
+      scans: [],
+      refundPolicy: "x".repeat(50000),
+      note: "Promoter note",
     });
     expect(evidence.access_activity_log).toContain("No entry scans");
     expect(evidence.refund_policy_disclosure.length).toBeLessThanOrEqual(19000);

@@ -13,7 +13,9 @@ export function connectModeFrom(value: string | null | undefined): ConnectMode {
   const mode = (value || "").trim();
   if (!mode || mode === "express_stripe_liability") return "express_stripe_liability";
   if (mode === "standard") return "standard";
-  throw new Error(`STRIPE_CONNECT_MODE must be express_stripe_liability or standard (got "${mode}").`);
+  throw new Error(
+    `STRIPE_CONNECT_MODE must be express_stripe_liability or standard (got "${mode}").`,
+  );
 }
 
 /**
@@ -74,7 +76,8 @@ export function checkoutSessionParams(
   nowSeconds: number,
 ) {
   const ticketsMinor = order.subtotalMinor - order.discountMinor;
-  if (order.subtotalMinor < 0 || order.discountMinor < 0 || ticketsMinor < 0) throw new Error("Invalid order amounts");
+  if (order.subtotalMinor < 0 || order.discountMinor < 0 || ticketsMinor < 0)
+    throw new Error("Invalid order amounts");
   if (ticketsMinor + order.feeMinor + order.taxMinor !== order.totalMinor) {
     throw new Error("The order total doesn't add up; start again.");
   }
@@ -92,7 +95,11 @@ export function checkoutSessionParams(
       product_data: { name, ...(detail ? { description: detail.slice(0, 500) } : {}) },
     },
   });
-  const metadata = { hold_id: order.holdId, organization_id: order.organizationId, event_id: order.eventId };
+  const metadata = {
+    hold_id: order.holdId,
+    organization_id: order.organizationId,
+    event_id: order.eventId,
+  };
   return {
     mode: "payment" as const,
     customer_email: order.email,
@@ -117,8 +124,13 @@ export function checkoutSessionParams(
 }
 
 /** A promoter's refund to a buyer (on the promoter's account). EventLink keeps its fee. */
-export function refundParams(input: { paymentIntent: string; amountMinor: number; refundId: string }) {
-  if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0) throw new Error("Refund amount must be positive");
+export function refundParams(input: {
+  paymentIntent: string;
+  amountMinor: number;
+  refundId: string;
+}) {
+  if (!Number.isInteger(input.amountMinor) || input.amountMinor <= 0)
+    throw new Error("Refund amount must be positive");
   return {
     payment_intent: input.paymentIntent,
     amount: input.amountMinor,
@@ -137,9 +149,15 @@ export function orderFailedRefundParams(input: { paymentIntent: string; holdId: 
 }
 
 /** Stripe's cost for an instant payout: a percent with a minimum (same as fees.ts). */
-export function instantPayoutFeeMinor(settings: { instantBps: number; instantMinMinor: number }, amountMinor: number) {
+export function instantPayoutFeeMinor(
+  settings: { instantBps: number; instantMinMinor: number },
+  amountMinor: number,
+) {
   if (amountMinor <= 0) return 0;
-  return Math.max(Math.floor((amountMinor * settings.instantBps + 5000) / 10000), settings.instantMinMinor);
+  return Math.max(
+    Math.floor((amountMinor * settings.instantBps + 5000) / 10000),
+    settings.instantMinMinor,
+  );
 }
 
 /** Recovers exactly Stripe's instant payout cost from the promoter's balance (an account debit). */
@@ -168,19 +186,31 @@ export type DisputeFacts = {
   eventDate: string;
   venue: string;
   tickets: { admissionNumber: number; tierName: string; status: string }[];
-  scans: { occurredAt: string; admissionNumber: number; result: string; device: string; staff: string }[];
+  scans: {
+    occurredAt: string;
+    admissionNumber: number;
+    result: string;
+    device: string;
+    staff: string;
+  }[];
   refundPolicy: string;
   note?: string;
 };
 
 // Stripe limits each text evidence field; stay well inside it.
-const clip = (text: string, max = 19000) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+const clip = (text: string, max = 19000) =>
+  text.length > max ? `${text.slice(0, max - 1)}…` : text;
 
 /** Dispute evidence fields (Stripe's names), drafted from the order and EventLink's scan log. */
 export function disputeEvidence(facts: DisputeFacts) {
-  const tickets = facts.tickets.map((t) => `#${t.admissionNumber} ${t.tierName} (${t.status})`).join(", ");
+  const tickets = facts.tickets
+    .map((t) => `#${t.admissionNumber} ${t.tierName} (${t.status})`)
+    .join(", ");
   const scanLines = facts.scans.length
-    ? facts.scans.map((s) => `${s.occurredAt}  ticket #${s.admissionNumber}  ${s.result}  device: ${s.device}  staff: ${s.staff}`)
+    ? facts.scans.map(
+        (s) =>
+          `${s.occurredAt}  ticket #${s.admissionNumber}  ${s.result}  device: ${s.device}  staff: ${s.staff}`,
+      )
     : ["No entry scans were recorded for this order's tickets."];
   return {
     customer_name: clip(facts.customerName, 5000),
@@ -189,8 +219,12 @@ export function disputeEvidence(facts: DisputeFacts) {
       `Tickets to ${facts.eventName} on ${facts.eventDate}${facts.venue ? ` at ${facts.venue}` : ""}. Order ${facts.orderId}, bought ${facts.purchasedAt}. Tickets: ${tickets || "none"}.`,
     ),
     service_date: clip(facts.eventDate, 5000),
-    access_activity_log: clip(`EventLink door scan log for order ${facts.orderId}:\n${scanLines.join("\n")}`),
-    refund_policy_disclosure: clip(facts.refundPolicy || "See the event's refund policy shown at checkout."),
+    access_activity_log: clip(
+      `EventLink door scan log for order ${facts.orderId}:\n${scanLines.join("\n")}`,
+    ),
+    refund_policy_disclosure: clip(
+      facts.refundPolicy || "See the event's refund policy shown at checkout.",
+    ),
     ...(facts.note ? { uncategorized_text: clip(facts.note) } : {}),
   };
 }
