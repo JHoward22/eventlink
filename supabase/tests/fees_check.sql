@@ -41,7 +41,7 @@ select pg_temp.expect_true('shipped defaults: $15 ticket is fee $2.49, EventLink
   $$public.ticketing_service_fee(null, 1500, 1) = 249 and public.ticketing_stripe_fee_estimate(1749) = 81
     and public.ticketing_application_fee(249, 1749) = 101
     and (select service_fee_cap_minor is null and instant_payout_fee_bps = 100 and instant_payout_fee_min_minor = 50
-           and instant_payout_pass_through from public.ticketing_platform_settings where id)$$);
+           and not instant_payout_pass_through from public.ticketing_platform_settings where id)$$);
 
 -- 10% + $0.99, no cap; EventLink keeps 60% after a 2.9% + 30¢ Stripe estimate.
 update public.ticketing_platform_settings set service_fee_bps = 1000, service_fee_fixed_minor = 99,

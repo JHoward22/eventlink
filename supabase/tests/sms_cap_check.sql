@@ -53,27 +53,55 @@ update public.ticketing_platform_settings set sms_included_segments = 10 where i
 select pg_temp.expect_true('defaults are 4,000 texts and 1.5¢ (stored, not billed)',
   $$(select column_default from information_schema.columns where table_name = 'ticketing_platform_settings' and column_name = 'sms_included_segments') = '4000'
     and (select column_default from information_schema.columns where table_name = 'ticketing_platform_settings' and column_name = 'sms_overage_price_centicents') = '150'$$);
-select pg_temp.expect_true('under the cap: sent', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 4, true)$$);
-select pg_temp.expect_true('exactly at the cap: sent', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 6, true)$$);
-select pg_temp.expect_true('past the cap: paused', $$not public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 1, true)$$);
+select pg_temp.expect_true('under the cap: sent', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 4, true) = 'included'$$);
+select pg_temp.expect_true('exactly at the cap: sent', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 6, true) = 'included'$$);
+select pg_temp.expect_true('past the cap (no bought texts): paused', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 1, true) = 'paused'$$);
 select pg_temp.expect_true('a 3-segment text that would cross the cap is paused whole',
-  $$not public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 3, true)$$);
+  $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 3, true) = 'paused'$$);
 select pg_temp.expect_true('usage counts sent and paused separately',
   $$(select blast_segments = 10 and blast_messages = 2 and paused_segments = 4 and paused_messages = 2
        from public.ticketing_sms_usage where organization_id = pg_temp.v('alpha')::uuid and month = public.ticketing_sms_month())$$);
-select public.ticketing_release_sms(pg_temp.v('alpha')::uuid, 6);
+select public.ticketing_release_sms(pg_temp.v('alpha')::uuid, 6, 'included');
 select pg_temp.expect_true('a refused send gives its segments back',
   $$(select blast_segments = 4 and blast_messages = 1 from public.ticketing_sms_usage
       where organization_id = pg_temp.v('alpha')::uuid and month = public.ticketing_sms_month())$$);
 select public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 6, true);
 update public.ticketing_settings set sms_included_segments_override = 20 where organization_id = pg_temp.v('alpha')::uuid;
-select pg_temp.expect_true('a raised allowance lets texts go again', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 5, true)$$);
-select pg_temp.expect_true('nothing to send is always fine', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 0, true)$$);
+select pg_temp.expect_true('a raised allowance lets texts go again', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 5, true) = 'included'$$);
+select pg_temp.expect_true('nothing to send is always fine', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 0, true) = 'included'$$);
+
+-- ---------------------------------------------------------------------------------------------
+-- Bought texts: used once the month's texts run out
+-- ---------------------------------------------------------------------------------------------
+-- Alpha has used 15 of 20; buy 500 at 1.5¢ = $7.50.
+select pg_temp.expect_error('fewer than 500 texts can''t be bought',
+  $$select public.ticketing_create_sms_purchase(pg_temp.v('alpha')::uuid, 100, null)$$, 'between 500');
+insert into t select 'purchase', public.ticketing_create_sms_purchase(pg_temp.v('alpha')::uuid, 500, '00000000-0000-0000-0000-0000000000a1') ->> 'purchaseId';
+select pg_temp.expect_true('500 texts at 1.5¢ cost $7.50',
+  $$(select amount_minor = 750 and status = 'pending' from public.ticketing_sms_purchases where id = pg_temp.v('purchase')::uuid)$$);
+select public.ticketing_attach_sms_purchase_session(pg_temp.v('purchase')::uuid, 'cs_texts_1');
+select pg_temp.expect_error('a different session can''t fulfil it',
+  $$select public.ticketing_fulfill_sms_purchase(pg_temp.v('purchase')::uuid, 'cs_other', 750, 'usd')$$, 'session does not match');
+select pg_temp.expect_error('a different amount can''t fulfil it',
+  $$select public.ticketing_fulfill_sms_purchase(pg_temp.v('purchase')::uuid, 'cs_texts_1', 1, 'usd')$$, 'amount does not match');
+select pg_temp.expect_true('paying adds the texts',
+  $$(public.ticketing_fulfill_sms_purchase(pg_temp.v('purchase')::uuid, 'cs_texts_1', 750, 'usd') ->> 'segments')::int = 500$$);
+select pg_temp.expect_true('paying twice adds them once',
+  $$(public.ticketing_fulfill_sms_purchase(pg_temp.v('purchase')::uuid, 'cs_texts_1', 750, 'usd') ->> 'idempotent')::boolean$$);
+select pg_temp.expect_true('the balance is 500', $$(select balance_segments = 500 from public.ticketing_sms_credits where organization_id = pg_temp.v('alpha')::uuid)$$);
+select pg_temp.expect_true('within the month''s texts, bought texts aren''t touched', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 5, true) = 'included'$$);
+select pg_temp.expect_true('past them, bought texts are used', $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 4, true) = 'credit'$$);
+select pg_temp.expect_true('the balance went down by those texts', $$(select balance_segments = 496 from public.ticketing_sms_credits where organization_id = pg_temp.v('alpha')::uuid)$$);
+select public.ticketing_release_sms(pg_temp.v('alpha')::uuid, 4, 'credit');
+select pg_temp.expect_true('a refused bought text goes back on the balance',
+  $$(select balance_segments = 500 from public.ticketing_sms_credits where organization_id = pg_temp.v('alpha')::uuid)$$);
+select pg_temp.expect_true('a text bigger than the balance is paused',
+  $$public.ticketing_reserve_sms(pg_temp.v('alpha')::uuid, 501, true) = 'paused'$$);
 
 -- Own Twilio: metered, never capped.
 insert into public.ticketing_integrations(organization_id, channel, provider, config, status)
 values (pg_temp.v('beta')::uuid, 'sms', 'twilio', '{"from":"+15559990000"}', 'connected');
-select pg_temp.expect_true('own Twilio is never capped', $$public.ticketing_reserve_sms(pg_temp.v('beta')::uuid, 500, false)$$);
+select pg_temp.expect_true('own Twilio is never capped', $$public.ticketing_reserve_sms(pg_temp.v('beta')::uuid, 500, false) = 'uncapped'$$);
 select pg_temp.expect_true('but it is counted', $$(select blast_segments = 500 from public.ticketing_sms_usage where organization_id = pg_temp.v('beta')::uuid)$$);
 select pg_temp.expect_true('a team number belongs to its organization', $$public.ticketing_org_for_sms_number('+15559990000') = pg_temp.v('beta')::uuid$$);
 
@@ -86,11 +114,24 @@ select pg_temp.expect_true('11pm New Year''s Eve in New York is still December',
 -- ---------------------------------------------------------------------------------------------
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
 select pg_temp.expect_true('alpha sees its own month',
-  $$(public.ticketing_sms_usage_summary(pg_temp.v('alpha')::uuid) ->> 'used')::int = 15
+  $$(public.ticketing_sms_usage_summary(pg_temp.v('alpha')::uuid) ->> 'used')::int = 20
     and (public.ticketing_sms_usage_summary(pg_temp.v('alpha')::uuid) ->> 'included')::int = 20
-    and (public.ticketing_sms_usage_summary(pg_temp.v('alpha')::uuid) ->> 'capped')::boolean$$);
+    and (public.ticketing_sms_usage_summary(pg_temp.v('alpha')::uuid) ->> 'remaining')::int = 0
+    and (public.ticketing_sms_usage_summary(pg_temp.v('alpha')::uuid) ->> 'credits')::int = 500
+    and (public.ticketing_sms_usage_summary(pg_temp.v('alpha')::uuid) ->> 'capped')::boolean
+    and not (public.ticketing_sms_usage_summary(pg_temp.v('alpha')::uuid) ->> 'overCap')::boolean$$);
+select pg_temp.expect_true('alpha''s finance users see its text purchases',
+  $$(select count(*) = 1 from public.ticketing_sms_purchases where organization_id = pg_temp.v('alpha')::uuid)$$);
 select pg_temp.expect_error('alpha can''t read beta''s usage', $$select public.ticketing_sms_usage_summary(pg_temp.v('beta')::uuid)$$, 'access denied');
 select pg_temp.expect_true('alpha reads no beta usage rows', $$(select count(*) from public.ticketing_sms_usage where organization_id = pg_temp.v('beta')::uuid) = 0$$);
+select pg_temp.expect_error('signed-in users can''t create or fulfil text purchases directly',
+  $$select public.ticketing_fulfill_sms_purchase(pg_temp.v('purchase')::uuid, 'cs_texts_1', 750, 'usd')$$, 'permission denied');
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+select pg_temp.expect_true('beta sees none of alpha''s bought texts or purchases',
+  $$(select count(*) from public.ticketing_sms_credits) = 0 and (select count(*) from public.ticketing_sms_purchases) = 0$$);
+reset role;
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
 select pg_temp.expect_error('only the platform owner sets an organization''s allowance',
   $$select public.ticketing_set_org_sms_cap(pg_temp.v('alpha')::uuid, 1000000)$$, 'access denied');
 select pg_temp.expect_error('signed-in users can''t reserve texts directly',
