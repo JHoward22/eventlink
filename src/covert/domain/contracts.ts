@@ -35,6 +35,8 @@ export const scanInputSchema = z.object({
   eventId: idSchema,
   codeOrPayload: z.string().trim().min(1).max(600).optional(),
   ticketId: idSchema.optional(),
+  /** An imported Eventbrite/Posh guest picked from the guest list (manual check-in). */
+  externalTicketId: idSchema.optional(),
   deviceId: z.string().trim().min(1).max(160).default("mock-door-01"),
   offline: z.boolean().default(false),
 });

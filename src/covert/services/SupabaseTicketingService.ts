@@ -49,6 +49,13 @@ import type {
   OrderDetails,
   OrderSource,
   ResendResult,
+  DoorPlatform,
+  EventbriteEventSummary,
+  EventbriteStatus,
+  ExternalTicket,
+  ImportSummary,
+  OrderEvidence,
+  ScanLogEntry,
 } from "../types";
 import {
   EventCreatedError,
@@ -84,7 +91,17 @@ import {
   teamInvitationsSchema,
   disputeListSchema,
   smsUsageSchema,
+  doorScanResultSchema,
+  eventbriteEventsSchema,
+  eventbriteStatusSchema,
+  externalTicketListSchema,
+  importSummarySchema,
+  orderEvidenceSchema,
+  scanLogSchema,
+  webhookCaptureListSchema,
 } from "./supabaseSchemas";
+import { describeDoorResult } from "../doorOutcome";
+import type { ExternalTicketInput } from "../../../supabase/functions/_shared/externalTickets";
 import { isPastEventDate } from "../eventLifecycle";
 import { friendlySaveError, normalizeSetup, setupProblems, slugify } from "../ticketSetup";
 import {
@@ -2466,12 +2483,14 @@ export class SupabaseTicketingService implements TicketingService {
 
   async scan(rawInput: ScanInput): Promise<{ snapshot: TicketingSnapshot; outcome: ScanOutcome }> {
     const input = scanInputSchema.parse(rawInput);
-    if (!input.codeOrPayload)
-      throw new Error("Production scanning requires the signed QR credential.");
+    if (!input.codeOrPayload && !input.ticketId && !input.externalTicketId)
+      throw new Error("Scan a ticket or pick a guest from the list.");
     const deviceId = await ensureScannerDevice(input.eventId);
     const offline = input.offline || !navigator.onLine;
     if (offline) {
-      await acceptOffline(input.eventId, input.codeOrPayload, deviceId);
+      if (!input.codeOrPayload)
+        throw new Error("Checking in by name needs a connection. Scan the guest's code instead.");
+      const queued = await acceptOffline(input.eventId, input.codeOrPayload, deviceId);
       return {
         snapshot: this.snapshot,
         outcome: {
@@ -2479,6 +2498,8 @@ export class SupabaseTicketingService implements TicketingService {
           title: "Provisional admission",
           subtitle: "Queued securely for reconciliation.",
           provisional: true,
+          platform: queued.platform || "eventlink",
+          externalTicketId: queued.externalTicketId,
         },
       };
     }
@@ -2491,48 +2512,47 @@ export class SupabaseTicketingService implements TicketingService {
       clientEventRef,
       occurredAt,
     );
+    // Exactly one of: what the camera read, an imported guest, or an EventLink ticket picked by name.
+    const presented = input.codeOrPayload
+      ? { codeOrPayload: input.codeOrPayload }
+      : input.externalTicketId
+        ? { externalTicketId: input.externalTicketId }
+        : { ticketId: input.ticketId };
     const response = await requireSupabase().functions.invoke("ticketing-scan", {
-      body: { ...input, deviceId, offline: false, clientEventRef, occurredAt, deviceSignature },
+      body: {
+        eventId: input.eventId,
+        ...presented,
+        deviceId,
+        offline: false,
+        clientEventRef,
+        occurredAt,
+        deviceSignature,
+      },
     });
     if (response.error) throw await edgeError(response.error);
-    const result = z
-      .object({
-        result: z.string(),
-        ticketId: z.string().optional(),
-        ticket: z
-          .object({
-            id: z.string(),
-            eventId: z.string(),
-            orderId: z.string(),
-            attendeeName: z.string(),
-            admissionNumber: z.coerce.number(),
-            status: z.string(),
-            issuedAt: z.string(),
-            tierName: z.string(),
-          })
-          .optional(),
-      })
-      .parse(response.data);
+    const result = doorScanResultSchema.parse(response.data);
     const accepted = result.result === "accepted";
+    const platform = result.platform || "eventlink";
     let admitted: TicketRecord | undefined;
     if (result.ticket) {
       const event = this.snapshot.events.find((item) => item.id === result.ticket!.eventId);
+      const existing = this.snapshot.tickets.find((ticket) => ticket.id === result.ticket!.id);
       admitted = {
         id: result.ticket.id,
-        code: input.codeOrPayload,
-        qrPayload: input.codeOrPayload,
+        code: existing?.code || input.codeOrPayload || "",
+        qrPayload: existing?.qrPayload || input.codeOrPayload || "",
         eventId: result.ticket.eventId,
         eventName: event?.name || "Event",
         tierName: result.ticket.tierName,
         quantity: 1,
-        pricePaid: 0,
-        customerId: "",
+        pricePaid: existing?.pricePaid || 0,
+        customerId: existing?.customerId || "",
         customerName: result.ticket.attendeeName,
-        customerPhone: "",
-        customerEmail: "",
+        customerPhone: existing?.customerPhone || "",
+        customerEmail: existing?.customerEmail || "",
         purchasedAt: result.ticket.issuedAt,
-        checkedIn: accepted,
-        checkedInAt: accepted ? new Date().toISOString() : undefined,
+        checkedIn: accepted || result.result === "duplicate",
+        checkedInAt: accepted ? new Date().toISOString() : existing?.checkedInAt,
         orderId: result.ticket.orderId,
         admissionNumber: result.ticket.admissionNumber,
         status: result.ticket.status === "valid" ? "valid" : "revoked",
@@ -2546,14 +2566,29 @@ export class SupabaseTicketingService implements TicketingService {
         ],
       };
     }
+    const text = describeDoorResult({
+      result: result.result,
+      platform,
+      admitted: result.admitted,
+      admissions: result.admissions,
+      holderName: result.holderName || result.ticket?.attendeeName,
+    });
     return {
       snapshot: this.snapshot,
       outcome: {
-        status: accepted ? "success" : "error",
-        title: accepted ? "Admitted" : result.result.replaceAll("_", " "),
-        subtitle: accepted ? "Ticket accepted." : "Admission was not accepted.",
+        status: text.status,
+        title: text.title,
+        subtitle: text.subtitle,
         provisional: false,
         ticket: admitted,
+        platform,
+        externalOrderRef: result.externalOrderRef || undefined,
+        externalTicketId: result.externalTicketId || undefined,
+        holderName: result.holderName || undefined,
+        ticketType: result.ticketType || undefined,
+        admissions: result.admissions ?? undefined,
+        admitted: result.admitted ?? undefined,
+        unknownCode: text.unknownCode,
       },
     };
   }
@@ -2590,13 +2625,7 @@ export class SupabaseTicketingService implements TicketingService {
           },
         });
         if (response.error) continue;
-        const result = z
-          .object({
-            result: z.string(),
-            ticketId: z.string().optional(),
-            ticket: z.object({ id: z.string() }).passthrough().optional(),
-          })
-          .parse(response.data);
+        const result = doorScanResultSchema.parse(response.data);
         if (result.result === "accepted") batchAccepted += 1;
         else batchConflicts += 1;
         processed.push(scan);
@@ -2669,6 +2698,126 @@ export class SupabaseTicketingService implements TicketingService {
       ),
     };
     return this.snapshot;
+  }
+
+  async reverseExternalCheckIn(eventId: string, externalTicketId: string) {
+    const deviceId = await ensureScannerDevice(eventId);
+    const clientEventRef = crypto.randomUUID();
+    const occurredAt = new Date().toISOString();
+    const deviceSignature = await signScannerRequest(deviceId, eventId, clientEventRef, occurredAt);
+    const response = await requireSupabase().functions.invoke("ticketing-reverse-scan", {
+      body: { externalTicketId, eventId, deviceId, clientEventRef, occurredAt, deviceSignature },
+    });
+    if (response.error) throw await edgeError(response.error);
+    z.object({ result: z.string() }).parse(response.data);
+  }
+
+  async listExternalTickets(eventId: string): Promise<ExternalTicket[]> {
+    const rows = await this.rpc(
+      "ticketing_list_external_tickets",
+      { p_event: eventId },
+      externalTicketListSchema,
+    );
+    return rows.map((row) => ({ ...row, eventId, barcode: row.barcode ?? undefined }));
+  }
+
+  async importExternalTickets(
+    eventId: string,
+    platform: "eventbrite" | "posh",
+    rows: ExternalTicketInput[],
+    source: string,
+  ): Promise<ImportSummary> {
+    return this.rpc(
+      "ticketing_import_external_tickets",
+      { p_event: eventId, p_platform: platform, p_rows: rows, p_source: source.slice(0, 200) },
+      importSummarySchema,
+    );
+  }
+
+  async getEventbriteStatus(): Promise<EventbriteStatus> {
+    const status = await this.invoke(
+      "ticketing-eventbrite",
+      { action: "status" },
+      eventbriteStatusSchema,
+    );
+    return { ...status, connectedAt: status.connectedAt ?? undefined };
+  }
+
+  async connectEventbrite(returnUrl: string) {
+    return this.invoke(
+      "ticketing-eventbrite",
+      { action: "start", returnUrl },
+      z.object({ url: z.string().url() }),
+    );
+  }
+
+  async completeEventbrite(code: string, state: string) {
+    await this.invoke("ticketing-eventbrite", { action: "complete", code, state }, z.unknown());
+  }
+
+  async disconnectEventbrite(): Promise<EventbriteStatus> {
+    await this.invoke("ticketing-eventbrite", { action: "disconnect" }, z.unknown());
+    return this.getEventbriteStatus();
+  }
+
+  async listEventbriteEvents(): Promise<EventbriteEventSummary[]> {
+    return (await this.invoke("ticketing-eventbrite", { action: "events" }, eventbriteEventsSchema))
+      .events;
+  }
+
+  async importEventbriteEvent(eventId: string, eventbriteEventId: string): Promise<ImportSummary> {
+    return this.invoke(
+      "ticketing-eventbrite",
+      { action: "import", eventId, eventbriteEventId },
+      importSummarySchema,
+    );
+  }
+
+  async getScanLog(
+    eventId: string,
+    options: { platform?: DoorPlatform; limit?: number; offset?: number } = {},
+  ): Promise<ScanLogEntry[]> {
+    const rows = await this.rpc(
+      "ticketing_scan_log",
+      {
+        p_event: eventId,
+        p_limit: options.limit ?? 500,
+        p_offset: options.offset ?? 0,
+        p_platform: options.platform ?? null,
+      },
+      scanLogSchema,
+    );
+    return rows.map((row) => ({
+      ...row,
+      ticketId: row.ticketId ?? undefined,
+      externalTicketId: row.externalTicketId ?? undefined,
+    }));
+  }
+
+  async getOrderEvidence(target: {
+    ticketId?: string;
+    externalTicketId?: string;
+  }): Promise<OrderEvidence> {
+    const evidence = await this.rpc(
+      "ticketing_order_evidence",
+      { p_ticket: target.ticketId ?? null, p_external: target.externalTicketId ?? null },
+      orderEvidenceSchema,
+    );
+    return {
+      ...evidence,
+      purchasedAt: evidence.purchasedAt ?? undefined,
+      totalMinor: evidence.totalMinor ?? undefined,
+    };
+  }
+
+  async getPoshCapture() {
+    const org = getCurrentOrgId();
+    const [token, captures] = await Promise.all([
+      this.rpc("ticketing_capture_token", { p_org: org }, z.string()),
+      this.rpc("ticketing_list_captures", { p_org: org, p_limit: 5 }, webhookCaptureListSchema),
+    ]);
+    const base = (import.meta.env.VITE_SUPABASE_URL || "").trim().replace(/\/$/, "");
+    return { url: `${base}/functions/v1/ticketing-posh-capture?token=${token}`, captures };
   }
 
   async revokeScannerDevice(deviceId: string) {

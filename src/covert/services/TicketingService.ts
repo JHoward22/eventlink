@@ -41,7 +41,17 @@ import type {
   ResendResult,
   TicketRecord,
   PayoutRecord,
+  DoorPlatform,
+  EventbriteEventSummary,
+  EventbriteStatus,
+  ExternalTicket,
+  ImportSummary,
+  OrderEvidence,
+  ScanLogEntry,
+  WebhookCapture,
+  MockExternalTicket,
 } from "../types";
+import type { ExternalTicketInput } from "../../../supabase/functions/_shared/externalTickets";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
 import type {
   CheckoutInput,
@@ -84,6 +94,8 @@ export interface TicketingSnapshot {
   mockOrderSources?: Record<string, OrderSource>;
   mockPublicDetails?: Record<string, PublicEventDetails>;
   mockDisputes?: Dispute[];
+  mockExternalTickets?: MockExternalTicket[];
+  mockPoshCaptures?: WebhookCapture[];
 }
 
 export interface MockFinanceState {
@@ -128,6 +140,17 @@ export interface ScanOutcome {
   subtitle: string;
   ticket?: TicketRecord;
   provisional?: boolean;
+  /** Where the ticket was sold (shown as a badge), and the other platform's order number. */
+  platform?: DoorPlatform;
+  externalOrderRef?: string;
+  /** An imported guest: who, and how many of their admissions are used ("2 of 3 admitted"). */
+  externalTicketId?: string;
+  holderName?: string;
+  ticketType?: string;
+  admissions?: number;
+  admitted?: number;
+  /** A code on no list: staff can search the guest list instead. */
+  unknownCode?: boolean;
 }
 
 /** What the event screen saves: the whole event, and whether it's new or its Covert OS details changed. */
@@ -181,6 +204,38 @@ export interface TicketingService {
     conflicts: number;
   }>;
   reverseCheckIn(ticketId: string): Promise<TicketingSnapshot>;
+  /** Undo one admission of an imported Eventbrite/Posh guest. */
+  reverseExternalCheckIn(eventId: string, externalTicketId: string): Promise<void>;
+  /** Door: the Eventbrite and Posh guests imported into this event, with admissions used. */
+  listExternalTickets(eventId: string): Promise<ExternalTicket[]>;
+  /** Managers: save a guest list (a Posh CSV, parsed in the browser). Re-imports update, never duplicate. */
+  importExternalTickets(
+    eventId: string,
+    platform: "eventbrite" | "posh",
+    rows: ExternalTicketInput[],
+    source: string,
+  ): Promise<ImportSummary>;
+  getEventbriteStatus(): Promise<EventbriteStatus>;
+  /** Opens Eventbrite's sign-in; it comes back to returnUrl with ?eventbrite=connected. */
+  connectEventbrite(returnUrl: string): Promise<{ url: string }>;
+  /** Back from Eventbrite: the signed-in manager who started finishes connecting. */
+  completeEventbrite(code: string, state: string): Promise<void>;
+  disconnectEventbrite(): Promise<EventbriteStatus>;
+  listEventbriteEvents(): Promise<EventbriteEventSummary[]>;
+  /** Read-only: copies an Eventbrite event's attendees into the EventLink event's door list. */
+  importEventbriteEvent(eventId: string, eventbriteEventId: string): Promise<ImportSummary>;
+  /** Every scan at the event's door, newest first: EventLink's record. */
+  getScanLog(
+    eventId: string,
+    options?: { platform?: DoorPlatform; limit?: number; offset?: number },
+  ): Promise<ScanLogEntry[]>;
+  /** Managers: the printable evidence sheet for one ticket or imported order. */
+  getOrderEvidence(target: {
+    ticketId?: string;
+    externalTicketId?: string;
+  }): Promise<OrderEvidence>;
+  /** Managers: the organization's Posh capture address and what arrived at it lately. */
+  getPoshCapture(): Promise<{ url: string; captures: WebhookCapture[] }>;
   revokeScannerDevice(deviceId: string): Promise<TicketingSnapshot>;
   setScannerAssignment(input: {
     eventId: string;

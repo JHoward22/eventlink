@@ -1,6 +1,7 @@
 // @ts-nocheck -- ported prototype code; strict types pending
 import { z } from "@/lib/zod";
 import { requireSupabase } from "../integrations/supabase/client";
+import { isEventLinkCredential } from "../../../supabase/functions/_shared/externalTickets";
 
 type Manifest = {
   eventId: string;
@@ -8,7 +9,17 @@ type Manifest = {
   version: number;
   expiresAt: string;
   tickets: { id: string; status: string; credential_nonce_hash: string | null }[];
+  /** Imported Eventbrite/Posh tickets with a code: a hash of the barcode, never the barcode. */
+  externalTickets?: ExternalManifestTicket[];
   keys: { id: string; public_jwk: JsonWebKey; status: string; valid_until: string | null }[];
+};
+export type ExternalManifestTicket = {
+  id: string;
+  platform: "eventbrite" | "posh";
+  barcodeHash: string;
+  barcodeLength: number;
+  admissionsLeft: number;
+  status: string;
 };
 export type QueuedScan = {
   id: string;
@@ -17,6 +28,9 @@ export type QueuedScan = {
   manifestVersion: number;
   credential: string;
   occurredAt: string;
+  /** Set when the code is an imported Eventbrite/Posh barcode rather than an EventLink credential. */
+  externalTicketId?: string;
+  platform?: "eventlink" | "eventbrite" | "posh";
 };
 
 const DB = "covert-ticket-door-v1";
@@ -165,12 +179,68 @@ const hash = async (value: string) =>
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
 
+/**
+ * Which imported ticket does a scanned code belong to, offline? Same rule as the server: the code is
+ * the barcode, or (for barcodes of 8+ characters) contains it. Only hashes are compared.
+ */
+export async function matchExternalOffline(
+  code: string,
+  tickets: ExternalManifestTicket[],
+  digest: (value: string) => Promise<string> = hash,
+): Promise<ExternalManifestTicket | undefined> {
+  const scanned = code.trim();
+  if (!scanned || !tickets.length) return undefined;
+  const byHash = new Map(tickets.map((ticket) => [ticket.barcodeHash, ticket]));
+  const exact = byHash.get(await digest(scanned));
+  if (exact) return exact;
+  const lengths = [...new Set(tickets.map((t) => t.barcodeLength))].filter(
+    (length) => length >= 8 && length < scanned.length,
+  );
+  for (const length of lengths) {
+    for (let start = 0; start + length <= scanned.length; start += 1) {
+      const found = byHash.get(await digest(scanned.slice(start, start + length)));
+      if (found) return found;
+    }
+  }
+  return undefined;
+}
+
+/** An Eventbrite/Posh code scanned with no connection: admitted provisionally if it's on the list. */
+async function acceptExternalOffline(
+  manifest: Manifest,
+  eventId: string,
+  code: string,
+  deviceId: string,
+): Promise<QueuedScan> {
+  const ticket = await matchExternalOffline(code, manifest.externalTickets || []);
+  if (!ticket) throw new Error("Not on any list. Search the guest list.");
+  if (ticket.status !== "valid") throw new Error("Ticket is cancelled or refunded");
+  const pending = (await all<QueuedScan>(QUEUE)).filter(
+    (scan) => scan.eventId === eventId && scan.externalTicketId === ticket.id,
+  );
+  if (pending.length >= ticket.admissionsLeft) throw new Error("Duplicate provisional scan");
+  const scan: QueuedScan = {
+    id: crypto.randomUUID(),
+    eventId,
+    deviceId,
+    manifestVersion: manifest.version,
+    credential: code.trim(),
+    occurredAt: new Date().toISOString(),
+    externalTicketId: ticket.id,
+    platform: ticket.platform,
+  };
+  await write(QUEUE, scan);
+  return scan;
+}
+
 export async function acceptOffline(
   eventId: string,
   credentialValue: string,
   deviceId: string,
 ): Promise<QueuedScan> {
   const manifest = await cachedManifest(eventId);
+  if (!isEventLinkCredential(credentialValue))
+    return acceptExternalOffline(manifest, eventId, credentialValue, deviceId);
   const [headerPart, bodyPart, signaturePart] = credentialValue.split(".");
   if (!headerPart || !bodyPart || !signaturePart) throw new Error("Invalid ticket credential");
   const header = JSON.parse(new TextDecoder().decode(decode(headerPart)));

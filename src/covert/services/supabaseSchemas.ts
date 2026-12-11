@@ -485,3 +485,135 @@ export const smsUsageSchema = z.object({
   capped: z.boolean(),
   overCap: z.boolean(),
 });
+
+// --- Door: imported guests, scan log, evidence (Phase 5) ---------------------------------------
+
+const doorPlatformSchema = z.enum(["eventlink", "eventbrite", "posh", "unknown"]).catch("unknown");
+const scanResultSchema = z
+  .enum(["accepted", "duplicate", "revoked", "wrong_event", "invalid", "reversed"])
+  .catch("invalid");
+const scanActionSchema = z.enum(["check_in", "reversal", "entitlement"]).catch("check_in");
+const scanMethodSchema = z.enum(["scan", "manual"]).catch("scan");
+
+export const externalTicketListSchema = z.array(
+  z.object({
+    id: z.string().uuid(),
+    platform: z.enum(["eventbrite", "posh"]),
+    orderRef: z.string().catch(""),
+    barcode: z.string().nullable().catch(null),
+    holderName: z.string().catch(""),
+    email: z.string().catch(""),
+    phone: z.string().catch(""),
+    ticketType: z.string().catch(""),
+    admissions: z.coerce.number(),
+    admitted: z.coerce.number(),
+    status: z.enum(["valid", "cancelled", "refunded"]).catch("valid"),
+    importedAt: z.string(),
+  }),
+);
+
+export const importSummarySchema = z.object({
+  added: z.coerce.number(),
+  updated: z.coerce.number(),
+  unchanged: z.coerce.number(),
+  fetched: z.coerce.number().optional(),
+  complete: z.boolean().optional(),
+});
+
+export const scanLogSchema = z.array(
+  z.object({
+    id: z.string().uuid(),
+    occurredAt: z.string(),
+    action: scanActionSchema,
+    result: scanResultSchema,
+    platform: doorPlatformSchema,
+    method: scanMethodSchema,
+    offline: z.boolean().catch(false),
+    staff: z.string().catch("Staff"),
+    device: z.string().catch(""),
+    code: z.string().catch(""),
+    orderRef: z.string().catch(""),
+    holderName: z.string().catch(""),
+    ticketId: z.string().nullable().catch(null),
+    externalTicketId: z.string().nullable().catch(null),
+  }),
+);
+
+export const orderEvidenceSchema = z.object({
+  platform: doorPlatformSchema,
+  event: z
+    .object({ id: z.string(), name: z.string(), date: z.string(), venue: z.string() })
+    .nullable()
+    .catch(null),
+  orderRef: z.string().catch(""),
+  purchasedAt: z.string().nullable().catch(null),
+  holderName: z.string().catch(""),
+  email: z.string().catch(""),
+  ticketType: z.string().catch(""),
+  admissions: z.coerce.number().catch(1),
+  status: z.string().catch(""),
+  totalMinor: z.coerce.number().nullable().catch(null),
+  scans: z.array(
+    z.object({
+      occurredAt: z.string(),
+      action: scanActionSchema,
+      result: scanResultSchema,
+      method: scanMethodSchema,
+      offline: z.boolean().catch(false),
+      staff: z.string().catch("Staff"),
+      device: z.string().catch(""),
+    }),
+  ),
+});
+
+export const eventbriteStatusSchema = z.object({
+  available: z.boolean().catch(false),
+  connected: z.boolean(),
+  account: z.string().catch(""),
+  connectedAt: z.string().nullable().catch(null),
+});
+
+export const eventbriteEventsSchema = z.object({
+  events: z.array(
+    z.object({
+      id: z.string(),
+      name: z.string(),
+      start: z.string().catch(""),
+      status: z.string().catch(""),
+      url: z.string().catch(""),
+    }),
+  ),
+});
+
+export const webhookCaptureListSchema = z.array(
+  z.object({
+    id: z.string().uuid(),
+    platform: z.string(),
+    receivedAt: z.string(),
+    payload: z.unknown(),
+  }),
+);
+
+export const doorScanResultSchema = z.object({
+  result: z.string(),
+  platform: doorPlatformSchema.optional(),
+  ticketId: z.string().nullable().optional(),
+  externalTicketId: z.string().nullable().optional(),
+  externalOrderRef: z.string().nullable().optional(),
+  holderName: z.string().nullable().optional(),
+  ticketType: z.string().nullable().optional(),
+  admissions: z.coerce.number().nullable().optional(),
+  admitted: z.coerce.number().nullable().optional(),
+  ticket: z
+    .object({
+      id: z.string(),
+      eventId: z.string(),
+      orderId: z.string(),
+      attendeeName: z.string(),
+      admissionNumber: z.coerce.number(),
+      status: z.string(),
+      issuedAt: z.string(),
+      tierName: z.string(),
+    })
+    .optional(),
+});

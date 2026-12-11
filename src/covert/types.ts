@@ -236,14 +236,122 @@ export interface AuditEvent {
   metadata?: Record<string, string | number | boolean>;
 }
 
+/** Where a ticket scanned at an EventLink door was sold. "unknown" is a code on no list (kept as evidence). */
+export type DoorPlatform = "eventlink" | "eventbrite" | "posh" | "unknown";
+export type ScanResult =
+  "accepted" | "duplicate" | "revoked" | "wrong_event" | "invalid" | "reversed";
+
+/** One row of the scan log, as the database keeps it (ticketing_scan_events). */
 export interface ScanEvent {
   id: string;
   eventId: string;
-  ticketId: string;
-  action: "check-in" | "reversal" | "conflict";
+  ticketId?: string;
+  externalTicketId?: string;
+  action: "check_in" | "reversal" | "entitlement";
+  result: ScanResult;
+  platform: DoorPlatform;
+  method: "scan" | "manual";
   deviceId: string;
   timestamp: string;
   offline: boolean;
+  scannedCode?: string;
+  externalOrderRef?: string;
+  staffName?: string;
+}
+
+/** A guest imported from Eventbrite or Posh, scanned at the EventLink event's door (read-only import). */
+export interface ExternalTicket {
+  id: string;
+  eventId: string;
+  platform: "eventbrite" | "posh";
+  orderRef: string;
+  barcode?: string;
+  holderName: string;
+  email: string;
+  phone: string;
+  ticketType: string;
+  /** People this ticket lets in (a Posh order can cover several). */
+  admissions: number;
+  admitted: number;
+  status: "valid" | "cancelled" | "refunded";
+  importedAt: string;
+}
+
+/** Demo only: an imported guest plus the other platform's attendee id (what re-imports match on). */
+export interface MockExternalTicket extends ExternalTicket {
+  attendeeRef: string;
+}
+
+export interface ScanLogEntry {
+  id: string;
+  occurredAt: string;
+  action: ScanEvent["action"];
+  result: ScanResult;
+  platform: DoorPlatform;
+  method: "scan" | "manual";
+  offline: boolean;
+  staff: string;
+  device: string;
+  code: string;
+  orderRef: string;
+  holderName: string;
+  ticketId?: string;
+  externalTicketId?: string;
+}
+
+/** The printable evidence sheet for one ticket or order. */
+export interface OrderEvidence {
+  platform: DoorPlatform;
+  event: { id: string; name: string; date: string; venue: string } | null;
+  orderRef: string;
+  purchasedAt?: string;
+  holderName: string;
+  email: string;
+  ticketType: string;
+  admissions: number;
+  status: string;
+  totalMinor?: number;
+  scans: {
+    occurredAt: string;
+    action: ScanEvent["action"];
+    result: ScanResult;
+    method: "scan" | "manual";
+    offline: boolean;
+    staff: string;
+    device: string;
+  }[];
+}
+
+export interface ImportSummary {
+  added: number;
+  updated: number;
+  unchanged: number;
+  /** Eventbrite: attendees read, and whether every page was read. */
+  fetched?: number;
+  complete?: boolean;
+}
+
+export interface EventbriteStatus {
+  /** The platform has an Eventbrite app set up. */
+  available: boolean;
+  connected: boolean;
+  account: string;
+  connectedAt?: string;
+}
+
+export interface EventbriteEventSummary {
+  id: string;
+  name: string;
+  start: string;
+  status: string;
+  url: string;
+}
+
+export interface WebhookCapture {
+  id: string;
+  platform: string;
+  receivedAt: string;
+  payload: unknown;
 }
 
 export interface ProviderState {

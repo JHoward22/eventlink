@@ -43,7 +43,21 @@ import type {
   TicketRecord,
   Dispute,
   SmsUsage,
+  DoorPlatform,
+  EventbriteEventSummary,
+  EventbriteStatus,
+  ExternalTicket,
+  ImportSummary,
+  MockExternalTicket,
+  OrderEvidence,
+  ScanEvent,
+  ScanLogEntry,
 } from "../types";
+import { describeDoorResult } from "../doorOutcome";
+import {
+  scannedMatchesBarcode,
+  type ExternalTicketInput,
+} from "../../../supabase/functions/_shared/externalTickets";
 import { clearMockSnapshot, readMockSnapshot, writeMockSnapshot } from "./mockStore";
 import { orderSplit, serviceFeeFor, toMinor } from "../fees";
 import type {
@@ -698,6 +712,70 @@ export class MockTicketingService implements TicketingService {
     };
     const snapshot = await this.mutate((draft) => {
       const query = input.codeOrPayload?.trim();
+      const log = (fields: Partial<ScanEvent>) =>
+        draft.scanEvents.unshift({
+          id: uid("scan"),
+          eventId: input.eventId,
+          action: "check_in",
+          result: "accepted",
+          platform: "eventlink",
+          method: query ? "scan" : "manual",
+          deviceId: input.deviceId,
+          timestamp: nowIso(),
+          offline: input.offline,
+          ...fields,
+        });
+
+      // An imported Eventbrite/Posh guest: picked from the list, or found by its barcode.
+      const externals = draft.mockExternalTickets || [];
+      const byCode = (guest: MockExternalTicket) =>
+        Boolean(query && guest.barcode && scannedMatchesBarcode(query, guest.barcode));
+      const external = input.externalTicketId
+        ? externals.find((guest) => guest.id === input.externalTicketId)
+        : !input.ticketId && query
+          ? externals.find((guest) => guest.eventId === input.eventId && byCode(guest)) ||
+            externals.find(byCode)
+          : undefined;
+      if (input.externalTicketId && !external) throw new Error("Ticket not found");
+      if (external) {
+        let result: ScanEvent["result"];
+        if (external.eventId !== input.eventId) result = "wrong_event";
+        else if (external.status !== "valid") result = "revoked";
+        else if (external.admitted >= external.admissions) result = "duplicate";
+        else {
+          result = "accepted";
+          external.admitted += 1;
+        }
+        log({
+          result,
+          platform: external.platform,
+          externalTicketId: external.id,
+          scannedCode: query,
+          externalOrderRef: external.orderRef,
+        });
+        const text = describeDoorResult({
+          result,
+          platform: external.platform,
+          admitted: external.admitted,
+          admissions: external.admissions,
+          holderName: external.holderName,
+        });
+        outcome = {
+          status: text.status,
+          title: text.title,
+          subtitle: text.subtitle,
+          provisional: input.offline && result === "accepted",
+          platform: external.platform,
+          externalOrderRef: external.orderRef,
+          externalTicketId: external.id,
+          holderName: external.holderName,
+          ticketType: external.ticketType,
+          admissions: external.admissions,
+          admitted: external.admitted,
+        };
+        return;
+      }
+
       const parsedPayload = parseMockQr(query);
       const ticket = input.ticketId
         ? draft.tickets.find((candidate) => candidate.id === input.ticketId)
@@ -706,7 +784,21 @@ export class MockTicketingService implements TicketingService {
               candidate.code.toUpperCase() === (parsedPayload?.code ?? query)?.toUpperCase() ||
               candidate.qrPayload === query,
           );
-      if (!ticket) return;
+      if (!ticket) {
+        if (query && !input.ticketId) {
+          // On no list (a Posh QR, say): kept in the scan log as evidence.
+          log({ result: "invalid", platform: "unknown", scannedCode: query });
+          const text = describeDoorResult({ result: "invalid", platform: "unknown" });
+          outcome = {
+            status: text.status,
+            title: text.title,
+            subtitle: text.subtitle,
+            platform: "unknown",
+            unknownCode: true,
+          };
+        }
+        return;
+      }
       if (
         parsedPayload &&
         (!parsedPayload.valid ||
@@ -717,33 +809,40 @@ export class MockTicketingService implements TicketingService {
           status: "error",
           title: "Invalid signature",
           subtitle: "The demo pass signature does not match.",
+          platform: "eventlink",
         };
         return;
       }
       if (ticket.eventId !== input.eventId) {
+        log({ result: "wrong_event", ticketId: ticket.id });
         outcome = {
           status: "error",
           title: "Wrong event",
           subtitle: `This pass is for ${ticket.eventName}.`,
           ticket,
+          platform: "eventlink",
         };
         return;
       }
       if (ticket.status === "revoked" || ticket.status === "refunded") {
+        log({ result: "revoked", ticketId: ticket.id });
         outcome = {
           status: "error",
           title: "Pass revoked",
           subtitle: "This admission is no longer valid.",
           ticket,
+          platform: "eventlink",
         };
         return;
       }
       if (ticket.checkedIn) {
+        log({ result: "duplicate", ticketId: ticket.id });
         outcome = {
           status: "error",
           title: "Already scanned",
           subtitle: `${ticket.customerName} entered at ${ticket.checkedInAt ?? "the door"}.`,
           ticket,
+          platform: "eventlink",
         };
         return;
       }
@@ -752,15 +851,7 @@ export class MockTicketingService implements TicketingService {
       ticket.syncStatus = input.offline ? "offline-pending" : "confirmed";
       const event = draft.events.find((candidate) => candidate.id === ticket.eventId);
       if (event) event.checkedIn = Math.min(event.ticketsSold, event.checkedIn + 1);
-      draft.scanEvents.unshift({
-        id: uid("scan"),
-        eventId: ticket.eventId,
-        ticketId: ticket.id,
-        action: "check-in",
-        deviceId: input.deviceId,
-        timestamp: nowIso(),
-        offline: input.offline,
-      });
+      log({ result: "accepted", ticketId: ticket.id, eventId: ticket.eventId });
       draft.auditEvents.unshift(
         audit("ticket.checked_in", ticket.code, { offline: input.offline }),
       );
@@ -770,6 +861,7 @@ export class MockTicketingService implements TicketingService {
         subtitle: `${ticket.tierName} · Admission ${ticket.admissionNumber ?? 1} of ${ticket.admissionCount ?? 1}`,
         ticket: structuredClone(ticket),
         provisional: input.offline,
+        platform: "eventlink",
       };
     });
     return { snapshot, outcome };
@@ -783,7 +875,10 @@ export class MockTicketingService implements TicketingService {
         (candidate) => candidate.syncStatus === "offline-pending",
       )) {
         const checkIns = draft.scanEvents.filter(
-          (event) => event.ticketId === ticket.id && event.action === "check-in",
+          (event) =>
+            event.ticketId === ticket.id &&
+            event.action === "check_in" &&
+            event.result === "accepted",
         );
         if (checkIns.length > 1) {
           ticket.syncStatus = "conflict";
@@ -792,7 +887,10 @@ export class MockTicketingService implements TicketingService {
             id: uid("scan"),
             eventId: ticket.eventId,
             ticketId: ticket.id,
-            action: "conflict",
+            action: "check_in",
+            result: "duplicate",
+            platform: "eventlink",
+            method: "scan",
             deviceId: "mock-reconciler",
             timestamp: nowIso(),
             offline: false,
@@ -833,12 +931,214 @@ export class MockTicketingService implements TicketingService {
         eventId: ticket.eventId,
         ticketId: ticket.id,
         action: "reversal",
+        result: "reversed",
+        platform: "eventlink",
+        method: "manual",
         deviceId: "mock-door-01",
         timestamp: nowIso(),
         offline: false,
       });
       draft.auditEvents.unshift(audit("ticket.check_in_reversed", ticket.code));
     });
+  }
+
+  async reverseExternalCheckIn(eventId: string, externalTicketId: string) {
+    await this.mutate((draft) => {
+      const guest = (draft.mockExternalTickets || []).find((g) => g.id === externalTicketId);
+      if (!guest) throw new Error("Ticket not found");
+      if (guest.admitted <= 0) throw new Error("Nobody on this ticket is checked in");
+      guest.admitted -= 1;
+      draft.scanEvents.unshift({
+        id: uid("scan"),
+        eventId,
+        externalTicketId,
+        action: "reversal",
+        result: "reversed",
+        platform: guest.platform,
+        method: "manual",
+        deviceId: "mock-door-01",
+        timestamp: nowIso(),
+        offline: false,
+        externalOrderRef: guest.orderRef,
+      });
+    });
+  }
+
+  async listExternalTickets(eventId: string): Promise<ExternalTicket[]> {
+    const snapshot = await this.current();
+    return (snapshot.mockExternalTickets || [])
+      .filter((guest) => guest.eventId === eventId)
+      .sort((a, b) => a.holderName.localeCompare(b.holderName))
+      .map(({ attendeeRef: _ref, ...guest }) => structuredClone(guest));
+  }
+
+  async importExternalTickets(
+    eventId: string,
+    platform: "eventbrite" | "posh",
+    rows: ExternalTicketInput[],
+    _source: string,
+  ): Promise<ImportSummary> {
+    if (rows.length > 20000) throw new Error("Import up to 20,000 guests at a time");
+    const summary = { added: 0, updated: 0, unchanged: 0 };
+    await this.mutate((draft) => {
+      draft.mockExternalTickets ||= [];
+      for (const row of rows) {
+        const ref = row.externalAttendeeRef.trim();
+        if (!ref) continue;
+        const existing = draft.mockExternalTickets.find(
+          (g) => g.eventId === eventId && g.platform === platform && g.attendeeRef === ref,
+        );
+        const next = {
+          orderRef: row.externalOrderRef,
+          barcode: row.barcode || undefined,
+          holderName: row.holderName,
+          email: row.email,
+          phone: row.phone,
+          ticketType: row.ticketType,
+          admissions: Math.min(100, Math.max(1, row.admissions || 1)),
+          status: row.status,
+        };
+        if (!existing) {
+          draft.mockExternalTickets.push({
+            id: uid("ext"),
+            eventId,
+            platform,
+            attendeeRef: ref,
+            admitted: 0,
+            importedAt: nowIso(),
+            ...next,
+          });
+          summary.added += 1;
+        } else if (
+          (Object.keys(next) as (keyof typeof next)[]).some((key) => existing[key] !== next[key])
+        ) {
+          Object.assign(existing, next, { importedAt: nowIso() });
+          summary.updated += 1;
+        } else summary.unchanged += 1;
+      }
+    });
+    return summary;
+  }
+
+  async getEventbriteStatus(): Promise<EventbriteStatus> {
+    // The demo can't sign in to Eventbrite; production connects through Eventbrite's own sign-in.
+    return { available: false, connected: false, account: "" };
+  }
+
+  async connectEventbrite(_returnUrl: string): Promise<{ url: string }> {
+    throw new Error("Eventbrite connects in the live app. In the demo, try a Posh CSV instead.");
+  }
+
+  async completeEventbrite(_code: string, _state: string): Promise<void> {
+    throw new Error("Eventbrite connects in the live app.");
+  }
+
+  async disconnectEventbrite(): Promise<EventbriteStatus> {
+    return this.getEventbriteStatus();
+  }
+
+  async listEventbriteEvents(): Promise<EventbriteEventSummary[]> {
+    return [];
+  }
+
+  async importEventbriteEvent(
+    _eventId: string,
+    _eventbriteEventId: string,
+  ): Promise<ImportSummary> {
+    throw new Error("Eventbrite connects in the live app.");
+  }
+
+  async getScanLog(
+    eventId: string,
+    options: { platform?: DoorPlatform; limit?: number; offset?: number } = {},
+  ): Promise<ScanLogEntry[]> {
+    const snapshot = await this.current();
+    const devices = new Map(snapshot.scannerDevices.map((d) => [d.id, d]));
+    const team = new Map((snapshot.mockTeam || []).map((m) => [m.userId, m.name]));
+    const guests = new Map((snapshot.mockExternalTickets || []).map((g) => [g.id, g]));
+    const tickets = new Map(snapshot.tickets.map((t) => [t.id, t]));
+    const offset = options.offset ?? 0;
+    return snapshot.scanEvents
+      .filter(
+        (s) => s.eventId === eventId && (!options.platform || s.platform === options.platform),
+      )
+      .sort((a, b) => b.timestamp.localeCompare(a.timestamp))
+      .slice(offset, offset + (options.limit ?? 500))
+      .map((s) => {
+        const device = devices.get(s.deviceId);
+        const guest = s.externalTicketId ? guests.get(s.externalTicketId) : undefined;
+        const ticket = s.ticketId ? tickets.get(s.ticketId) : undefined;
+        return {
+          id: s.id,
+          occurredAt: s.timestamp,
+          action: s.action,
+          result: s.result,
+          platform: s.platform,
+          method: s.method,
+          offline: s.offline,
+          staff: s.staffName || (device && team.get(device.userId)) || "Staff",
+          device: device?.name || "",
+          code: s.scannedCode || "",
+          orderRef: s.externalOrderRef || ticket?.orderId || "",
+          holderName: guest?.holderName || ticket?.customerName || "",
+          ticketId: s.ticketId,
+          externalTicketId: s.externalTicketId,
+        };
+      });
+  }
+
+  async getOrderEvidence(target: {
+    ticketId?: string;
+    externalTicketId?: string;
+  }): Promise<OrderEvidence> {
+    const snapshot = await this.current();
+    const ticket = target.ticketId
+      ? snapshot.tickets.find((t) => t.id === target.ticketId)
+      : undefined;
+    const guest = target.externalTicketId
+      ? (snapshot.mockExternalTickets || []).find((g) => g.id === target.externalTicketId)
+      : undefined;
+    if (!ticket && !guest) throw new Error("Ticket not found");
+    const eventId = (ticket || guest)!.eventId;
+    const event = snapshot.events.find((e) => e.id === eventId);
+    const log = await this.getScanLog(eventId, { limit: 10000 });
+    const scans = log
+      .filter((s) =>
+        ticket ? s.ticketId === ticket.id : s.externalTicketId === target.externalTicketId,
+      )
+      .reverse()
+      .map(({ occurredAt, action, result, method, offline, staff, device }) => ({
+        occurredAt,
+        action,
+        result,
+        method,
+        offline,
+        staff,
+        device,
+      }));
+    return {
+      platform: ticket ? "eventlink" : guest!.platform,
+      event: event
+        ? { id: event.id, name: event.name, date: event.date, venue: event.venue || "" }
+        : null,
+      orderRef: ticket ? ticket.orderId || ticket.code : guest!.orderRef,
+      purchasedAt: ticket?.purchasedAt,
+      holderName: ticket ? ticket.customerName : guest!.holderName,
+      email: ticket ? ticket.customerEmail : guest!.email,
+      ticketType: ticket ? ticket.tierName : guest!.ticketType,
+      admissions: ticket ? 1 : guest!.admissions,
+      status: ticket ? ticket.status : guest!.status,
+      totalMinor: ticket ? Math.round((ticket.pricePaid || 0) * 100) : undefined,
+      scans,
+    };
+  }
+
+  async getPoshCapture() {
+    const snapshot = await this.current();
+    return {
+      url: "https://demo.eventlink.invalid/functions/v1/ticketing-posh-capture?token=demo",
+      captures: structuredClone(snapshot.mockPoshCaptures || []),
+    };
   }
 
   revokeScannerDevice(deviceId: string) {

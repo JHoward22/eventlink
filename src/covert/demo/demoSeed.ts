@@ -14,13 +14,14 @@ import type {
   OrderSource,
   PublicEventDetails,
   RefundRecord,
+  MockExternalTicket,
   ScanEvent,
   TicketRecord,
   TicketTier,
 } from "../types";
 import type { MockFinanceState, TicketingSnapshot } from "../services/TicketingService";
 
-export const DEMO_SEED_VERSION = 2;
+export const DEMO_SEED_VERSION = 3;
 export const DEMO_VIEWER_CUSTOMER_ID = "fan-demo-viewer";
 
 const DAY_MS = 86_400_000;
@@ -893,7 +894,10 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
             id: `scan-demo-${ticket.id}`,
             eventId: event.id,
             ticketId: ticket.id,
-            action: "check-in",
+            action: "check_in",
+            result: "accepted",
+            platform: "eventlink",
+            method: "scan",
             deviceId: index % 2 ? "mock-door-01" : "mock-door-02",
             timestamp: checkedInAt,
             offline: index % 23 === 0,
@@ -1129,6 +1133,86 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
       ]
     : [];
 
+  // Guests sold on Eventbrite and Posh, imported (read-only) so one EventLink door admits everyone.
+  // The next event has a fresh list; a past event shows them in the scan log with one unknown QR.
+  const mockExternalTickets: MockExternalTicket[] = [];
+  const addGuest = (
+    event: Event,
+    platform: "eventbrite" | "posh",
+    ref: string,
+    holderName: string,
+    options: Partial<MockExternalTicket> = {},
+  ) => {
+    const guest: MockExternalTicket = {
+      id: `ext-demo-${event.id}-${ref}`,
+      eventId: event.id,
+      platform,
+      attendeeRef: ref,
+      orderRef: platform === "posh" ? ref : `EB-${ref.replace(/\D/g, "")}`,
+      barcode:
+        platform === "eventbrite"
+          ? `48213${ref.replace(/\D/g, "").padStart(9, "0")}001`
+          : undefined,
+      holderName,
+      email: `${holderName.split(" ")[0].toLowerCase()}@example.com`,
+      phone: "",
+      ticketType: platform === "eventbrite" ? "General Admission" : "",
+      admissions: 1,
+      admitted: 0,
+      status: "valid",
+      importedAt: iso(anchor.getTime() - 2 * DAY_MS),
+      ...options,
+    };
+    mockExternalTickets.push(guest);
+    return guest;
+  };
+  const nextEvent = events.find((event) => !event.isPast);
+  if (nextEvent) {
+    addGuest(nextEvent, "eventbrite", "1001", "Jordan Ellis");
+    addGuest(nextEvent, "eventbrite", "1002", "Priya Shah");
+    addGuest(nextEvent, "eventbrite", "1003", "Marcus Lee", { status: "refunded" });
+    addGuest(nextEvent, "posh", "P-58211", "Tasha Greene", { admissions: 3 });
+    addGuest(nextEvent, "posh", "P-58240", "Omar Haddad", { admissions: 2 });
+  }
+  const pastEvent = events.find((event) => event.isPast);
+  if (pastEvent) {
+    const doorsOpen = new Date(`${pastEvent.date}T19:10:00`).getTime();
+    const admit = (guest: MockExternalTicket, times: number, minute: number, manual = false) => {
+      for (let i = 0; i < times; i += 1) {
+        guest.admitted += 1;
+        scanEvents.push({
+          id: `scan-demo-${guest.id}-${i}`,
+          eventId: guest.eventId,
+          externalTicketId: guest.id,
+          action: "check_in",
+          result: "accepted",
+          platform: guest.platform,
+          method: manual ? "manual" : "scan",
+          deviceId: "mock-door-01",
+          timestamp: iso(doorsOpen + (minute + i) * 60_000),
+          offline: false,
+          scannedCode: manual ? undefined : guest.barcode,
+          externalOrderRef: guest.orderRef,
+        });
+      }
+    };
+    admit(addGuest(pastEvent, "eventbrite", "2001", "Kendra Wallace"), 1, 4);
+    admit(addGuest(pastEvent, "eventbrite", "2002", "Luis Romero"), 1, 9);
+    admit(addGuest(pastEvent, "posh", "P-41007", "Bria Thompson", { admissions: 4 }), 3, 15, true);
+    scanEvents.push({
+      id: `scan-demo-unknown-${pastEvent.id}`,
+      eventId: pastEvent.id,
+      action: "check_in",
+      result: "invalid",
+      platform: "unknown",
+      method: "scan",
+      deviceId: "mock-door-02",
+      timestamp: iso(doorsOpen + 22 * 60_000),
+      offline: false,
+      scannedCode: "https://posh.vip/t/9f3k2q",
+    });
+  }
+
   const mockFinance: MockFinanceState = {
     platform: { ...platform },
     feeOverrides: {},
@@ -1222,6 +1306,7 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
     mockOrderSources,
     mockPublicDetails,
     mockDisputes,
+    mockExternalTickets,
     events,
     customers,
     tickets: tickets.sort((a, b) => {
