@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import type { SmsUsage } from "../types";
 import { SmsUsageNote } from "./SmsUsageNote";
-import { blastEstimate } from "../smsEstimate";
+import { BuyTextsSheet } from "./BuyTextsSheet";
+import { blastEstimate, textPackPriceMinor } from "../smsEstimate";
 
 const usage = (patch: Partial<SmsUsage> = {}): SmsUsage => ({
   month: "2026-12-01",
@@ -11,6 +12,9 @@ const usage = (patch: Partial<SmsUsage> = {}): SmsUsage => ({
   paused: 0,
   included: 4000,
   remaining: 2760,
+  credits: 0,
+  creditsUsed: 0,
+  pricePerTextCenticents: 150,
   capped: true,
   overCap: false,
   ...patch,
@@ -27,6 +31,14 @@ describe("blast estimate", () => {
       segments: 3000,
       sendable: 1380,
       paused: 120,
+    });
+  });
+
+  it("bought texts carry on after the month's texts", () => {
+    expect(blastEstimate(usage({ remaining: 100, credits: 400 }), 1, 600)).toEqual({
+      segments: 600,
+      sendable: 500,
+      paused: 100,
     });
   });
 
@@ -52,7 +64,7 @@ describe("texts this month", () => {
       <SmsUsageNote usage={usage({ used: 3990, remaining: 10 })} segmentsPerText={2} people={25} />,
     );
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "about 20 of 25 won't get the text. Emails still go.",
+      "about 20 of 25 won't get the text unless you buy more. Emails still go.",
     );
   });
 
@@ -65,8 +77,26 @@ describe("texts this month", () => {
       />,
     );
     expect(screen.getByRole("alert")).toHaveTextContent(
-      /texts are paused until January 1\. Emails still go\./,
+      /texts are paused until January 1 or until you buy more\. Emails still go\./,
     );
+  });
+
+  it("counts bought texts and offers to buy more", () => {
+    const onBuy = vi.fn();
+    render(
+      <SmsUsageNote
+        usage={usage({ used: 4300, creditsUsed: 300, remaining: 0, credits: 200 })}
+        segmentsPerText={1}
+        people={250}
+        onBuy={onBuy}
+      />,
+    );
+    expect(
+      screen.getByText("Texts this month: 4,000 of 4,000 · 200 extra texts left"),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("about 50 of 250 won't get the text");
+    fireEvent.click(screen.getByRole("button", { name: "Buy more texts" }));
+    expect(onBuy).toHaveBeenCalled();
   });
 
   it("own Twilio: usage without a limit", () => {
@@ -74,5 +104,27 @@ describe("texts this month", () => {
     expect(
       screen.getByText("Texts this month: 1,240 (your own Twilio, no monthly limit)"),
     ).toBeInTheDocument();
+  });
+});
+
+describe("buying texts", () => {
+  it("prices texts like the server (rounded up to a cent)", () => {
+    expect(textPackPriceMinor(500, 150)).toBe(750);
+    expect(textPackPriceMinor(1000, 150)).toBe(1500);
+    expect(textPackPriceMinor(1001, 150)).toBe(1502); // 1,501.5¢ rounds up
+    expect(textPackPriceMinor(10000, 125)).toBe(12500);
+  });
+
+  it("picks a pack or any amount from 500, shows the price and buys", async () => {
+    const onBuy = vi.fn().mockResolvedValue(undefined);
+    render(<BuyTextsSheet pricePerTextCenticents={150} onBuy={onBuy} onClose={vi.fn()} />);
+    expect(screen.getByRole("button", { name: "Buy 5,000 texts for $75.00" })).toBeEnabled();
+    fireEvent.click(screen.getByRole("radio", { name: "1,000" }));
+    expect(screen.getByRole("button", { name: "Buy 1,000 texts for $15.00" })).toBeEnabled();
+    fireEvent.change(screen.getByLabelText("Number of texts"), { target: { value: "300" } });
+    expect(screen.getByRole("button", { name: "Buy texts" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Number of texts"), { target: { value: "2500" } });
+    fireEvent.click(screen.getByRole("button", { name: "Buy 2,500 texts for $37.50" }));
+    expect(onBuy).toHaveBeenCalledWith(2500);
   });
 });

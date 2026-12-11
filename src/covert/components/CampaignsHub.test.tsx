@@ -15,6 +15,9 @@ const usage = (patch = {}) => ({
   paused: 0,
   included: 4000,
   remaining: 2760,
+  credits: 0,
+  creditsUsed: 0,
+  pricePerTextCenticents: 150,
   capped: true,
   overCap: false,
   ...patch,
@@ -199,7 +202,10 @@ describe("Campaigns", () => {
     fireEvent.click(screen.getByRole("button", { name: "Doors tonight" }));
     expect(await screen.findByText("Texts this month: 3,990 of 4,000")).toBeInTheDocument();
     expect(await screen.findByText(/× 25 people/)).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent(/won't get the text. Emails still go./);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /won't get the text unless you buy more. Emails still go./,
+    );
+    expect(screen.getByRole("button", { name: "Buy more texts" })).toBeInTheDocument();
   });
 
   it("sends a test of the message, with sample names filled in", async () => {

@@ -20,8 +20,18 @@ import {
   withQuery,
   type Stripe,
 } from "../_shared/stripe.ts";
-import { accountFields, balanceFor, payoutRecord, stageEvidence } from "../_shared/payments.ts";
-import { connectAccountParams, instantPayoutFeeMinor } from "../_shared/stripeParams.ts";
+import {
+  accountFields,
+  balanceFor,
+  fulfillTextPurchase,
+  payoutRecord,
+  stageEvidence,
+} from "../_shared/payments.ts";
+import {
+  connectAccountParams,
+  instantPayoutFeeMinor,
+  textPackCheckoutParams,
+} from "../_shared/stripeParams.ts";
 
 const inputSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("overview") }),
@@ -39,6 +49,14 @@ const inputSchema = z.discriminatedUnion("action", [
     disputeId: z.string().uuid(),
     note: z.string().max(5000).default(""),
   }),
+  // Campaigns › Buy more texts: pay EventLink by card for the number of texts wanted.
+  z.object({
+    action: z.literal("buy_texts"),
+    segments: z.number().int().min(500).max(1000000),
+    returnUrl: z.string().url().max(500),
+  }),
+  // Back from Stripe: add the texts now if the webhook hasn't yet.
+  z.object({ action: z.literal("texts_status"), sessionId: z.string().min(8).max(200) }),
 ]);
 
 type PayoutAccountRow = {
@@ -214,6 +232,59 @@ Deno.serve(async (request) => {
     if (input.action === "overview") return json(await overview(admin, org));
 
     assertModeMatches(await stripeMode(admin));
+
+    if (input.action === "buy_texts") {
+      // A card payment to EventLink's own Stripe account; the texts are added once it's paid.
+      const created = await admin.rpc("ticketing_create_sms_purchase", {
+        p_org: org,
+        p_segments: input.segments,
+        p_requested_by: user.id,
+      });
+      if (created.error) throw new Error(created.error.message);
+      const purchase = created.data as {
+        purchaseId: string;
+        segments: number;
+        amountMinor: number;
+        currency: string;
+      };
+      const returnUrl = safeAppUrl(input.returnUrl, request);
+      const session = await stripe().checkout.sessions.create(
+        textPackCheckoutParams(
+          { ...purchase, organizationId: org, email: user.email },
+          {
+            successUrl: withQuery(returnUrl, "texts=success&session_id={CHECKOUT_SESSION_ID}"),
+            cancelUrl: withQuery(returnUrl, "texts=cancelled"),
+          },
+          Math.floor(Date.now() / 1000),
+        ),
+        { idempotencyKey: `texts-${purchase.purchaseId}` },
+      );
+      const attached = await admin.rpc("ticketing_attach_sms_purchase_session", {
+        p_purchase: purchase.purchaseId,
+        p_session: session.id,
+      });
+      if (attached.error) throw new Error(attached.error.message);
+      return json({ redirectUrl: session.url });
+    }
+
+    if (input.action === "texts_status") {
+      // Only this organization's purchases.
+      const { data: purchase, error } = await admin
+        .from("ticketing_sms_purchases")
+        .select("id,status,segments")
+        .eq("provider_session", input.sessionId)
+        .eq("organization_id", org)
+        .maybeSingle();
+      if (error) throw error;
+      if (!purchase) throw new Error("Access denied");
+      if (purchase.status === "paid") return json({ status: "paid", segments: purchase.segments });
+      const session = await stripe().checkout.sessions.retrieve(input.sessionId);
+      const result = await fulfillTextPurchase(admin, session);
+      return json({
+        status: result.status === "confirmed" ? "paid" : "pending",
+        segments: purchase.segments,
+      });
+    }
 
     if (input.action === "submit_dispute") {
       // Only this organization's disputes, and only once.

@@ -519,7 +519,7 @@ export interface PlatformFeeSettings {
   instantBps: number;
   instantMin: number;
   instantPassThrough: boolean;
-  /** Blast texts each organization gets per month, and the overage price per text in cents (not billed yet). */
+  /** Blast texts each organization gets per month, and the price of an extra text in cents. */
   smsIncluded: number;
   smsOverageCents: number;
 }
@@ -531,9 +531,16 @@ export interface SmsUsage {
   messages: number;
   paused: number;
   included: number;
+  /** The month's included texts still unused. */
   remaining: number;
+  /** Extra texts bought and not used yet (they don't expire), and how many were used this month. */
+  credits: number;
+  creditsUsed: number;
+  /** Price of one extra text, in hundredths of a cent (150 = 1.5¢). */
+  pricePerTextCenticents: number;
   /** False when the team sends through its own Twilio (counted, never capped). */
   capped: boolean;
+  /** The month's texts are used up and there are no bought texts left. */
   overCap: boolean;
 }
 
@@ -558,6 +565,7 @@ export interface PlatformOverview {
     smsUsedThisMonth: number;
     smsPausedThisMonth: number;
     smsOwnAccount: boolean;
+    smsCredits: number;
   }[];
   webhookFailures: number;
   payouts: PayoutRecord[];

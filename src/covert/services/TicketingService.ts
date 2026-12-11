@@ -96,6 +96,8 @@ export interface MockFinanceState {
   /** This month's blast texts in the demo. */
   smsUsed?: number;
   smsPaused?: number;
+  /** Extra texts bought in the demo. */
+  smsCredits?: number;
 }
 
 export interface CheckoutResult {
@@ -243,6 +245,10 @@ export interface TicketingService {
   setOrganizationSmsCap(organizationId: string, segments: number | null): Promise<PlatformOverview>;
   /** Campaigns: this month's blast texts and the allowance. */
   getSmsUsage(): Promise<SmsUsage>;
+  /** Finance: buy extra texts by card (opens Stripe); in the demo they're added straight away. */
+  buyTexts(segments: number): Promise<{ redirectUrl?: string }>;
+  /** Back from Stripe: whether the texts were added. */
+  confirmTextPurchase(sessionId: string): Promise<{ status: "paid" | "pending"; segments: number }>;
   requestPlatformPayout(input: {
     amount: number;
     method: "standard" | "instant";

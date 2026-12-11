@@ -4,6 +4,7 @@ import { stripe, stripeConfigured, stripeCrypto, type Stripe } from "../_shared/
 import {
   accountFields,
   fulfillCheckoutSession,
+  fulfillTextPurchase,
   payoutRecord,
   recordDispute,
 } from "../_shared/payments.ts";
@@ -137,7 +138,15 @@ async function handle(admin: SupabaseClient, event: Stripe.Event): Promise<Outco
         organizationId: session.metadata?.organization_id,
         eventId: session.metadata?.event_id,
       };
-      if (!account) return { status: "ignored", ...scope };
+      // Extra texts are bought from EventLink itself (a session on the platform's own account).
+      if (!account) {
+        if (session.metadata?.kind !== "sms_credits") return { status: "ignored", ...scope };
+        const bought = await fulfillTextPurchase(admin, session);
+        return {
+          status: bought.status === "confirmed" ? "processed" : "ignored",
+          organizationId: session.metadata?.organization_id,
+        };
+      }
       // Bank debits and similar finish later with async_payment_succeeded.
       if (session.payment_status !== "paid") return { status: "ignored", ...scope };
       const result = await fulfillCheckoutSession(admin, session, account);
@@ -146,6 +155,8 @@ async function handle(admin: SupabaseClient, event: Stripe.Event): Promise<Outco
     case "checkout.session.async_payment_failed":
     case "checkout.session.expired": {
       const session = event.data.object;
+      // An unpaid text purchase just stays unpaid; there's no ticket hold to release.
+      if (session.metadata?.kind === "sms_credits") return { status: "ignored" };
       const holdId = session.metadata?.hold_id || session.client_reference_id;
       if (!holdId) return { status: "ignored" };
       await rpc(admin, "ticketing_release_checkout", { p_hold: holdId, p_session: session.id });

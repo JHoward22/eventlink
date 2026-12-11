@@ -11,19 +11,25 @@ const nextMonth = (month: string) => {
 /**
  * The composer's texting note: this month's blast texts, what this message will use (segments per
  * text × people reachable by text, with the STOP line added) and a warning when it would go past
- * the month's included texts. Texts past the cap are paused; emails still go.
+ * the month's included texts plus bought texts. Texts past that are paused (emails still go) until
+ * more texts are bought.
  */
 export function SmsUsageNote({
   usage,
   segmentsPerText,
   people,
+  onBuy,
 }: {
   usage: SmsUsage | null;
   segmentsPerText: number;
   people: number | null;
+  /** Opens Buy more texts (only for teams on EventLink's Twilio). */
+  onBuy?: () => void;
 }) {
   if (!usage) return null;
   const n = (value: number) => value.toLocaleString();
+  const credits = usage.credits ?? 0;
+  const includedUsed = usage.used - (usage.creditsUsed ?? 0);
   const estimate = people != null ? blastEstimate(usage, segmentsPerText, people) : null;
   return (
     <div
@@ -33,7 +39,7 @@ export function SmsUsageNote({
       <p className="flex items-center gap-1.5 text-[#F0F1F5]">
         <MessageSquare size={13} className="text-white/40" />
         {usage.capped
-          ? `Texts this month: ${n(usage.used)} of ${n(usage.included)}`
+          ? `Texts this month: ${n(includedUsed)} of ${n(usage.included)}${credits ? ` · ${n(credits)} extra texts left` : ""}`
           : `Texts this month: ${n(usage.used)} (your own Twilio, no monthly limit)`}
       </p>
       {estimate && segmentsPerText > 0 && (
@@ -46,16 +52,21 @@ export function SmsUsageNote({
       {usage.overCap ? (
         <p className="flex items-start gap-1.5 text-[#F5A524]" role="alert">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" />
-          This month&apos;s texts are used up, so texts are paused until {nextMonth(usage.month)}.
-          Emails still go.
+          This month&apos;s texts are used up, so texts are paused until {nextMonth(usage.month)} or
+          until you buy more. Emails still go.
         </p>
       ) : estimate && estimate.paused > 0 ? (
         <p className="flex items-start gap-1.5 text-[#F5A524]" role="alert">
           <AlertTriangle size={13} className="mt-0.5 shrink-0" />
           This goes past this month&apos;s texts: about {n(estimate.paused)} of {n(people!)}{" "}
-          won&apos;t get the text. Emails still go.
+          won&apos;t get the text unless you buy more. Emails still go.
         </p>
       ) : null}
+      {usage.capped && onBuy && (
+        <button type="button" onClick={onBuy} className="text-[12px] font-semibold text-[#F5A524]">
+          Buy more texts
+        </button>
+      )}
     </div>
   );
 }

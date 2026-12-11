@@ -47,6 +47,7 @@ import { TrackingLinksPanel } from "./TrackingLinksPanel";
 import { MessageComposer, type MessageChannel } from "./MessageComposer";
 import { audienceLabel, renderTemplate, sampleVariables } from "../messaging";
 import { SmsUsageNote } from "./SmsUsageNote";
+import { BuyTextsSheet } from "./BuyTextsSheet";
 import { smsSegments, withOptOut } from "../../../supabase/functions/_shared/smsSegments";
 import { formatSuggestion, timingSuggestions, toLocalInput } from "../campaignTiming";
 import { getTicketingService } from "../services";
@@ -293,15 +294,50 @@ export function AlertsHubView({
   }, [presetAudience?.key]);
   const sampleName = customers[0]?.name.split(" ")[0] || "Jordan";
 
+  const [buyingTexts, setBuyingTexts] = useState(false);
   useEffect(() => {
     let active = true;
-    service
-      .getSmsUsage()
-      .then((usage) => active && setSmsUsage(usage))
-      .catch(() => active && setSmsUsage(null));
+    const load = () =>
+      service
+        .getSmsUsage()
+        .then((usage) => active && setSmsUsage(usage))
+        .catch(() => active && setSmsUsage(null));
+    // Back from buying texts on Stripe: add them now if the webhook hasn't yet, then say so.
+    const params = new URLSearchParams(window.location.search);
+    const bought = params.get("texts");
+    const sessionId = params.get("session_id");
+    if (bought) {
+      params.delete("texts");
+      params.delete("session_id");
+      const query = params.toString();
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `${window.location.pathname}${query ? `?${query}` : ""}`,
+      );
+    }
+    if (bought === "success" && sessionId) {
+      service
+        .confirmTextPurchase(sessionId)
+        .then((result) =>
+          showToast(
+            result.status === "paid"
+              ? `${result.segments.toLocaleString()} texts added.`
+              : "Payment received. Your texts appear in a minute.",
+          ),
+        )
+        .catch((cause) =>
+          showToast(cause instanceof Error ? cause.message : "Couldn't check the purchase."),
+        )
+        .finally(() => void load());
+    } else {
+      if (bought === "cancelled") showToast("No texts were bought.");
+      void load();
+    }
     return () => {
       active = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [service]);
   // Segments per text, as sent: the message with a sample name filled in and the STOP line added.
   const segmentsPerText = message.trim()
@@ -935,7 +971,12 @@ export function AlertsHubView({
               sampleName={sampleName}
             />
             {channel !== "email" && (
-              <SmsUsageNote usage={smsUsage} segmentsPerText={segmentsPerText} people={smsReach} />
+              <SmsUsageNote
+                usage={smsUsage}
+                segmentsPerText={segmentsPerText}
+                people={smsReach}
+                onBuy={() => setBuyingTexts(true)}
+              />
             )}
             <div className="space-y-1.5 border-t border-white/[0.06] pt-3">
               <span className="block text-[11px] font-semibold text-[#8C92A0]">
@@ -1088,6 +1129,23 @@ export function AlertsHubView({
             )}
           </Card>
         </RevealStack>
+      )}
+      {buyingTexts && smsUsage && (
+        <BuyTextsSheet
+          pricePerTextCenticents={smsUsage.pricePerTextCenticents}
+          onClose={() => setBuyingTexts(false)}
+          onBuy={async (segments) => {
+            const result = await service.buyTexts(segments);
+            // Card payment on Stripe's page; the texts are added when it's paid.
+            if (result.redirectUrl) {
+              window.location.assign(result.redirectUrl);
+              return;
+            }
+            setBuyingTexts(false);
+            showToast(`${segments.toLocaleString()} texts added.`);
+            setSmsUsage(await service.getSmsUsage());
+          }}
+        />
       )}
     </div>
   );

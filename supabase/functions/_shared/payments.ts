@@ -155,6 +155,29 @@ export async function stageEvidence(
   if (marked.error) throw new Error(marked.error.message);
 }
 
+/**
+ * A paid text purchase (a Checkout Session on EventLink's own account) adds the texts to the
+ * organization's balance. Safe to call any number of times: the webhook and the return page both may.
+ */
+export async function fulfillTextPurchase(admin: SupabaseClient, session: Stripe.Checkout.Session) {
+  const purchaseId = session.metadata?.purchase_id;
+  if (session.metadata?.kind !== "sms_credits" || !purchaseId)
+    return { status: "ignored" as const };
+  if (session.payment_status !== "paid") return { status: "pending" as const };
+  const { data, error } = await admin.rpc("ticketing_fulfill_sms_purchase", {
+    p_purchase: purchaseId,
+    p_session: session.id,
+    p_amount_minor: session.amount_total ?? 0,
+    p_currency: session.currency || "usd",
+  });
+  if (error) throw new Error(error.message);
+  return {
+    status: "confirmed" as const,
+    organizationId: session.metadata?.organization_id ?? null,
+    segments: Number((data as { segments?: number } | null)?.segments || 0),
+  };
+}
+
 /** Payout account fields as ticketing_upsert_payout_account expects them. */
 export function accountFields(account: Stripe.Account) {
   const bank = account.external_accounts?.data?.find((item) => item.object === "bank_account") as

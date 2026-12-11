@@ -123,6 +123,55 @@ export function checkoutSessionParams(
   };
 }
 
+/**
+ * A promoter buying extra texts: a card payment to EventLink's own account (no stripeAccount, no
+ * application fee). The amount is the one ticketing_create_sms_purchase worked out.
+ */
+export function textPackCheckoutParams(
+  purchase: {
+    purchaseId: string;
+    organizationId: string;
+    segments: number;
+    amountMinor: number;
+    currency: string;
+    email?: string | null;
+  },
+  urls: { successUrl: string; cancelUrl: string },
+  nowSeconds: number,
+) {
+  if (!Number.isInteger(purchase.amountMinor) || purchase.amountMinor < 50) {
+    throw new Error("That's below the smallest card payment.");
+  }
+  const metadata = {
+    kind: "sms_credits",
+    purchase_id: purchase.purchaseId,
+    organization_id: purchase.organizationId,
+  };
+  return {
+    mode: "payment" as const,
+    ...(purchase.email ? { customer_email: purchase.email } : {}),
+    client_reference_id: purchase.purchaseId,
+    line_items: [
+      {
+        quantity: 1,
+        price_data: {
+          currency: purchase.currency.toLowerCase(),
+          unit_amount: purchase.amountMinor,
+          product_data: {
+            name: `EventLink texts × ${purchase.segments.toLocaleString("en-US")}`,
+            description: "Extra blast texts, used after your monthly texts. They don't expire.",
+          },
+        },
+      },
+    ],
+    payment_intent_data: { metadata },
+    metadata,
+    success_url: urls.successUrl,
+    cancel_url: urls.cancelUrl,
+    expires_at: nowSeconds + 30 * 60 + 15,
+  };
+}
+
 /** A promoter's refund to a buyer (on the promoter's account). EventLink keeps its fee. */
 export function refundParams(input: {
   paymentIntent: string;

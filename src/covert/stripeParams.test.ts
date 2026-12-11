@@ -8,6 +8,7 @@ import {
   instantPayoutFeeMinor,
   orderFailedRefundParams,
   refundParams,
+  textPackCheckoutParams,
   type PreparedOrder,
 } from "../../supabase/functions/_shared/stripeParams";
 import { instantPayoutFeeMinor as appInstantFee } from "./fees";
@@ -74,6 +75,54 @@ describe("checkout session on the promoter's account", () => {
     };
     const params = checkoutSessionParams(promo, urls, 0);
     expect(params.line_items.map((line) => line.price_data.unit_amount)).toEqual([8000, 998]);
+  });
+});
+
+describe("buying extra texts", () => {
+  it("is a card payment to EventLink's own account, no application fee", () => {
+    const params = textPackCheckoutParams(
+      {
+        purchaseId: "p1",
+        organizationId: "org-1",
+        segments: 5000,
+        amountMinor: 7500,
+        currency: "USD",
+        email: "o@x.test",
+      },
+      urls,
+      0,
+    );
+    expect(params.line_items).toEqual([
+      {
+        quantity: 1,
+        price_data: {
+          currency: "usd",
+          unit_amount: 7500,
+          product_data: {
+            name: "EventLink texts × 5,000",
+            description: "Extra blast texts, used after your monthly texts. They don't expire.",
+          },
+        },
+      },
+    ]);
+    expect(params.metadata).toEqual({
+      kind: "sms_credits",
+      purchase_id: "p1",
+      organization_id: "org-1",
+    });
+    expect(params.payment_intent_data).not.toHaveProperty("application_fee_amount");
+    expect(params.payment_intent_data).not.toHaveProperty("transfer_data");
+    expect(params.customer_email).toBe("o@x.test");
+  });
+
+  it("refuses an amount below Stripe's smallest card payment", () => {
+    expect(() =>
+      textPackCheckoutParams(
+        { purchaseId: "p1", organizationId: "o", segments: 10, amountMinor: 15, currency: "USD" },
+        urls,
+        0,
+      ),
+    ).toThrow(/smallest card payment/);
   });
 });
 

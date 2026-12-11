@@ -364,6 +364,7 @@ export const platformOverviewSchema = z.object({
         smsUsedThisMonth: z.coerce.number().catch(0),
         smsPausedThisMonth: z.coerce.number().catch(0),
         smsOwnAccount: z.boolean().catch(false),
+        smsCredits: z.coerce.number().catch(0),
       }),
     ),
     webhookFailures: z.coerce.number(),
@@ -478,6 +479,9 @@ export const smsUsageSchema = z.object({
   paused: z.coerce.number(),
   included: z.coerce.number(),
   remaining: z.coerce.number(),
+  credits: z.coerce.number().catch(0),
+  creditsUsed: z.coerce.number().catch(0),
+  pricePerTextCenticents: z.coerce.number().catch(150),
   capped: z.boolean(),
   overCap: z.boolean(),
 });

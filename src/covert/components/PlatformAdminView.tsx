@@ -407,9 +407,9 @@ export function PlatformAdminView({
                 <div className="space-y-1">
                   <p className="text-[12px] font-semibold text-[#F0F1F5]">Texts</p>
                   <p className="text-[11px] text-[#676C7A]">
-                    Blast texts each organization gets per month through EventLink's Twilio. Texts
-                    past it are paused until billing for overage is set up; receipts, tickets and
-                    entry texts are always free.
+                    Blast texts each organization gets per month through EventLink's Twilio. Past
+                    that, promoters buy extra texts by card at this price (they don't expire), or
+                    texts pause. Receipts, tickets and entry texts are always free.
                   </p>
                 </div>
                 <div className="grid grid-cols-2 gap-2">
@@ -429,7 +429,7 @@ export function PlatformAdminView({
                   </label>
                   <label className="block space-y-1">
                     <span className="text-[11px] font-semibold text-[#8C92A0]">
-                      Overage ¢ per text (not billed yet)
+                      Price per extra text (¢)
                     </span>
                     <input
                       type="number"
@@ -438,7 +438,7 @@ export function PlatformAdminView({
                       value={form.smsOverage}
                       onChange={(e) => setForm({ ...form, smsOverage: e.target.value })}
                       className="co-input"
-                      aria-label="Overage price per text in cents"
+                      aria-label="Price per extra text in cents"
                     />
                   </label>
                 </div>
@@ -738,6 +738,7 @@ function OrgRow({
             {org.smsOwnAccount
               ? `${org.smsUsedThisMonth.toLocaleString()} (own Twilio)`
               : `${org.smsUsedThisMonth.toLocaleString()} of ${smsCap.toLocaleString()}`}
+            {org.smsCredits ? ` · ${org.smsCredits.toLocaleString()} bought left` : ""}
             {org.smsPausedThisMonth ? ` · ${org.smsPausedThisMonth.toLocaleString()} paused` : ""}
           </p>
         </div>

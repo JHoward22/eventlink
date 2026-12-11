@@ -27,7 +27,7 @@ type Admin = ReturnType<typeof serviceClient>;
 /** A blast text past the organization's monthly texts: not sent (emails still go). */
 class MonthlyTextsUsedUp extends Error {
   constructor() {
-    super("Monthly texts used up");
+    super("Texts used up for the month (buy more in Campaigns)");
   }
 }
 
@@ -51,11 +51,17 @@ async function reserveBlastText(
     p_capped: !ownAccount,
   });
   if (reserved.error) throw new Error(reserved.error.message);
-  if (reserved.data !== true) throw new MonthlyTextsUsedUp();
+  // "included" (the month's texts), "credit" (bought texts), "uncapped" (own Twilio) or "paused".
+  const source = String(reserved.data);
+  if (source === "paused") throw new MonthlyTextsUsedUp();
   return {
     message,
     release: async () => {
-      await admin.rpc("ticketing_release_sms", { p_org: organizationId, p_segments: segments });
+      await admin.rpc("ticketing_release_sms", {
+        p_org: organizationId,
+        p_segments: segments,
+        p_source: source,
+      });
     },
   };
 }

@@ -201,6 +201,12 @@ describe("MockTicketingService contract", () => {
     });
     await service.setOrganizationSmsCap("demo-org", null);
     expect((await service.getSmsUsage()).included).toBe(4000);
+    await expect(service.buyTexts(100)).rejects.toThrow(/500/);
+    await service.buyTexts(2500);
+    expect(await service.getSmsUsage()).toMatchObject({
+      credits: 2500,
+      pricePerTextCenticents: 150,
+    });
   });
 
   test("the demo owner has no invitations to answer", async () => {

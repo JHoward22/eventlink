@@ -2341,6 +2341,7 @@ export class SupabaseTicketingService implements TicketingService {
         smsUsedThisMonth: o.smsUsedThisMonth,
         smsPausedThisMonth: o.smsPausedThisMonth,
         smsOwnAccount: o.smsOwnAccount,
+        smsCredits: o.smsCredits,
       })),
       webhookFailures: data.overview.webhookFailures,
       payouts: data.overview.payouts.map(toPayoutRecord),
@@ -2414,6 +2415,25 @@ export class SupabaseTicketingService implements TicketingService {
 
   async getSmsUsage(): Promise<SmsUsage> {
     return this.rpc("ticketing_sms_usage_summary", { p_org: getCurrentOrgId() }, smsUsageSchema);
+  }
+
+  async buyTexts(segments: number): Promise<{ redirectUrl?: string }> {
+    const url = new URL(window.location.href);
+    url.search = "";
+    url.hash = "";
+    return this.invoke(
+      "ticketing-finance",
+      { action: "buy_texts", segments, returnUrl: url.toString() },
+      z.object({ redirectUrl: z.string().url() }),
+    );
+  }
+
+  async confirmTextPurchase(sessionId: string) {
+    return this.invoke(
+      "ticketing-finance",
+      { action: "texts_status", sessionId },
+      z.object({ status: z.enum(["paid", "pending"]), segments: z.coerce.number() }),
+    );
   }
 
   async requestPlatformPayout(input: {

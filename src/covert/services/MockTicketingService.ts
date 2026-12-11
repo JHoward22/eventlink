@@ -1494,6 +1494,7 @@ export class MockTicketingService implements TicketingService {
           smsUsedThisMonth: finance.smsUsed ?? 0,
           smsPausedThisMonth: finance.smsPaused ?? 0,
           smsOwnAccount: false,
+          smsCredits: finance.smsCredits ?? 0,
         },
       ],
       webhookFailures: 0,
@@ -1543,9 +1544,27 @@ export class MockTicketingService implements TicketingService {
       paused: finance.smsPaused ?? 0,
       included,
       remaining: Math.max(included - used, 0),
+      credits: finance.smsCredits ?? 0,
+      creditsUsed: 0,
+      pricePerTextCenticents: Math.round(platformOf(snap).smsOverageCents * 100),
       capped: true,
-      overCap: used >= included,
+      overCap: used >= included && !(finance.smsCredits ?? 0),
     };
+  }
+
+  // Demo: no card payment; the texts are added straight away.
+  async buyTexts(segments: number): Promise<{ redirectUrl?: string }> {
+    if (!Number.isInteger(segments) || segments < 500 || segments > 1000000) {
+      throw new Error("Buy between 500 and 1,000,000 texts");
+    }
+    await this.mutate((draft) => {
+      draft.mockFinance.smsCredits = (draft.mockFinance.smsCredits ?? 0) + segments;
+    });
+    return {};
+  }
+
+  async confirmTextPurchase(_sessionId: string) {
+    return { status: "paid" as const, segments: 0 };
   }
 
   async setOrganizationFeeOverride(organizationId: string, bps: number | null) {
