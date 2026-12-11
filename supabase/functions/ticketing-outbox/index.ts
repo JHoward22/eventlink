@@ -20,6 +20,7 @@ import {
 } from "../_shared/delivery.ts";
 import { linksIn, openPixel, trackBase, withTrackedLinks } from "../_shared/tracking.ts";
 import { isBlastTrigger, smsSegments, withOptOut } from "../_shared/smsSegments.ts";
+import { admittedByPlatform, attendanceCsv, type AdmittedRow } from "../_shared/externalTickets.ts";
 import QRCode from "npm:qrcode@1.5.4";
 
 type Admin = ReturnType<typeof serviceClient>;
@@ -483,6 +484,68 @@ async function orderEmail(
   };
 }
 
+const base64Utf8 = (text: string) => {
+  const bytes = new TextEncoder().encode(text);
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+};
+
+/**
+ * After the event: everyone let in, by platform, to the organization's owners and managers, with a
+ * CSV of each admission (name, platform, order number, ticket type, time, staff). Through the team's
+ * own email account if they connected one.
+ */
+async function sendAttendanceReport(admin: Admin, organizationId: string, eventId: string) {
+  if (!eventId) throw new Error("attendance_report job is missing its event");
+  const report = await admin.rpc("ticketing_attendance_report", { p_event: eventId });
+  if (report.error) throw report.error;
+  const data = report.data as {
+    event: { name: string; date: string; venue: string } | null;
+    recipients: string[];
+    admitted: AdmittedRow[];
+  };
+  if (!data.recipients.length) return;
+  const accounts = await accountsFor(admin, organizationId);
+  if (!canDeliver("email", accounts)) {
+    throw new Error(
+      "Email delivery is not set up. Connect an email account in Settings › Integrations.",
+    );
+  }
+  const name = data.event?.name || "Your event";
+  const totals = admittedByPlatform(data.admitted);
+  const lines = totals.map((t) => `${t.label}: ${t.count}`);
+  const text = [
+    `Attendance for ${name}${data.event?.date ? ` (${data.event.date})` : ""}`,
+    "",
+    `${data.admitted.length} ${data.admitted.length === 1 ? "person" : "people"} let in.`,
+    ...lines,
+    "",
+    "The attached file lists everyone scanned in, with platform, order number, time and staff.",
+    "EventLink's scan log is your record; nothing was changed on Eventbrite or Posh.",
+  ].join("\n");
+  const html = `<p><strong>Attendance for ${escapeHtml(name)}</strong>${
+    data.event?.date ? ` (${escapeHtml(data.event.date)})` : ""
+  }</p><p>${data.admitted.length} ${data.admitted.length === 1 ? "person" : "people"} let in.</p><ul>${totals
+    .map((t) => `<li>${escapeHtml(t.label)}: ${t.count}</li>`)
+    .join(
+      "",
+    )}</ul><p>The attached file lists everyone scanned in, with platform, order number, time and staff. EventLink's scan log is your record; nothing was changed on Eventbrite or Posh.</p>`;
+  const filename = `attendance-${(data.event?.date || "event").replace(/[^0-9A-Za-z-]/g, "")}.csv`;
+  const attachment = {
+    filename,
+    content: base64Utf8(attendanceCsv(data.admitted)),
+    contentType: "text/csv",
+  };
+  for (const to of data.recipients) {
+    await deliverEmail(
+      { to, subject: `Attendance: ${name}`, text, html, attachments: [attachment] },
+      accounts.email,
+    );
+  }
+}
+
 Deno.serve(async (request) => {
   if (request.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   try {
@@ -527,6 +590,24 @@ Deno.serve(async (request) => {
             ? await dispatchCampaign(admin, id)
             : await dispatchAutomation(admin, id);
           if (result.failed > 0) throw new Error(`${result.failed} deliveries failed; retrying`);
+          await admin
+            .from("ticketing_outbox_jobs")
+            .update({
+              status: "succeeded",
+              locked_at: null,
+              last_error: null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", job.id);
+          succeeded += 1;
+          continue;
+        }
+        if (job.job_kind === "attendance_report") {
+          await sendAttendanceReport(
+            admin,
+            job.organization_id,
+            String(job.payload?.eventId || job.event_id || ""),
+          );
           await admin
             .from("ticketing_outbox_jobs")
             .update({

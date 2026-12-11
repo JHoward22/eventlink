@@ -7,14 +7,20 @@ import {
   serviceClient,
 } from "../_shared/http.ts";
 
-const inputSchema = z.object({
-  ticketId: z.string().uuid(),
-  eventId: z.string().min(1),
-  deviceId: z.string().uuid(),
-  clientEventRef: z.string().uuid(),
-  occurredAt: z.string().datetime(),
-  deviceSignature: z.string().min(40).max(500),
-});
+// Undo a check-in: an EventLink ticket (ticketId) or one admission of an imported guest (externalTicketId).
+const inputSchema = z
+  .object({
+    ticketId: z.string().uuid().optional(),
+    externalTicketId: z.string().uuid().optional(),
+    eventId: z.string().min(1),
+    deviceId: z.string().uuid(),
+    clientEventRef: z.string().uuid(),
+    occurredAt: z.string().datetime(),
+    deviceSignature: z.string().min(40).max(500),
+  })
+  .refine((input) => Boolean(input.ticketId) !== Boolean(input.externalTicketId), {
+    message: "Send one ticket to undo",
+  });
 
 const decode = (value: string) => {
   const normalized = value.replaceAll("-", "+").replaceAll("_", "/");
@@ -54,13 +60,21 @@ Deno.serve(async (request) => {
       new TextEncoder().encode(payload),
     );
     if (!valid) throw new Error("Scanner device proof is invalid");
-    const reversal = await admin.rpc("ticketing_reverse_scan", {
-      p_ticket: input.ticketId,
-      p_device: input.deviceId,
-      p_actor: user.id,
-      p_client_event_ref: input.clientEventRef,
-      p_occurred_at: input.occurredAt,
-    });
+    const reversal = input.externalTicketId
+      ? await admin.rpc("ticketing_reverse_external_scan", {
+          p_external: input.externalTicketId,
+          p_device: input.deviceId,
+          p_actor: user.id,
+          p_client_ref: input.clientEventRef,
+          p_occurred_at: input.occurredAt,
+        })
+      : await admin.rpc("ticketing_reverse_scan", {
+          p_ticket: input.ticketId,
+          p_device: input.deviceId,
+          p_actor: user.id,
+          p_client_event_ref: input.clientEventRef,
+          p_occurred_at: input.occurredAt,
+        });
     if (reversal.error) throw reversal.error;
     return json(reversal.data);
   } catch (error) {

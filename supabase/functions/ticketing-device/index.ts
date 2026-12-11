@@ -92,7 +92,7 @@ Deno.serve(async (request) => {
         .eq("organization_id", settings.data!.organization_id)
         .single();
       if (!gate.data?.door_enabled) throw new Error("Door operations are disabled");
-      const [tickets, keys] = await Promise.all([
+      const [tickets, keys, externalTickets] = await Promise.all([
         admin
           .from("ticketing_tickets")
           .select(
@@ -103,9 +103,12 @@ Deno.serve(async (request) => {
           .from("ticketing_credential_keys")
           .select("id,public_jwk,status,valid_from,valid_until")
           .in("status", ["active", "retired"]),
+        // Imported Eventbrite/Posh tickets with a code: barcode hashes and admissions left, for offline scans.
+        admin.rpc("ticketing_external_manifest", { p_event: input.eventId }),
       ]);
       if (tickets.error) throw tickets.error;
       if (keys.error) throw keys.error;
+      if (externalTickets.error) throw externalTickets.error;
       const latest = await admin
         .from("ticketing_manifests")
         .select("version")
@@ -123,6 +126,7 @@ Deno.serve(async (request) => {
         issuedAt: new Date().toISOString(),
         expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
         tickets: tickets.data,
+        externalTickets: externalTickets.data ?? [],
         keys: keys.data,
       };
       const manifest = await admin.from("ticketing_manifests").insert({

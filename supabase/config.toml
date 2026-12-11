@@ -50,3 +50,9 @@ verify_jwt = true
 
 [functions.ticketing-sms-inbound]
 verify_jwt = false
+
+[functions.ticketing-eventbrite]
+verify_jwt = false
+
+[functions.ticketing-posh-capture]
+verify_jwt = false

@@ -163,8 +163,9 @@ export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
     }
   }
   const missing: string[] = [];
-  if (index.order === undefined) missing.push("Order Number");
-  if (index.name === undefined && index.first === undefined) missing.push("First Name or Name");
+  if (index["order"] === undefined) missing.push("Order Number");
+  if (index["name"] === undefined && index["first"] === undefined)
+    missing.push("First Name or Name");
   const warnings: string[] = [];
   if (missing.length) return { rows: [], columns, missing, warnings };
 
@@ -197,4 +198,68 @@ export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
     });
   });
   return { rows: [...byOrder.values()], columns, missing, warnings };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Attendance report (emailed after each event)
+// ---------------------------------------------------------------------------------------------
+
+export type AdmittedRow = {
+  platform: string;
+  occurredAt: string;
+  holderName: string;
+  orderRef: string;
+  ticketType: string;
+  staff: string;
+  method: string;
+};
+
+export const PLATFORM_LABELS: Record<string, string> = {
+  eventlink: "EventLink",
+  eventbrite: "Eventbrite",
+  posh: "Posh",
+  unknown: "Unknown",
+};
+
+/** People let in, per platform, in a fixed order (EventLink, Eventbrite, Posh, then anything else). */
+export function admittedByPlatform(
+  rows: AdmittedRow[],
+): { platform: string; label: string; count: number }[] {
+  const counts = new Map<string, number>();
+  for (const row of rows) counts.set(row.platform, (counts.get(row.platform) || 0) + 1);
+  const order = ["eventlink", "eventbrite", "posh"];
+  return [...counts.entries()]
+    .sort(
+      ([a], [b]) =>
+        (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b),
+    )
+    .map(([platform, count]) => ({
+      platform,
+      label: PLATFORM_LABELS[platform] || platform,
+      count,
+    }));
+}
+
+/** The report's CSV: one row per person let in. Names from other platforms can't become formulas. */
+export function attendanceCsv(rows: AdmittedRow[]): string {
+  const escape = (value: string) => {
+    const text = value ?? "";
+    const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    return `"${safe.replaceAll('"', '""')}"`;
+  };
+  const header = ["Name", "Platform", "Order number", "Ticket type", "Time (UTC)", "Staff", "How"];
+  const lines = rows.map((row) =>
+    [
+      row.holderName,
+      PLATFORM_LABELS[row.platform] || row.platform,
+      row.orderRef,
+      row.ticketType,
+      row.occurredAt,
+      row.staff,
+      row.method === "manual" ? "Checked in by name" : "Scanned",
+    ]
+      .map(escape)
+      .join(","),
+  );
+  return "﻿" + [header.map(escape).join(","), ...lines].join("\r\n");
 }
