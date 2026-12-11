@@ -1,0 +1,187 @@
+/**
+ * Tickets sold on other platforms, scanned at an EventLink door. Plain functions with no imports,
+ * shared by the edge functions, the app and its tests. EventLink only reads from other platforms;
+ * nothing here writes back to them.
+ */
+
+export type ExternalPlatform = "eventbrite" | "posh";
+
+/** One imported ticket (an Eventbrite attendee, or a Posh order that may admit several people). */
+export type ExternalTicketInput = {
+  platform: ExternalPlatform;
+  externalEventRef: string;
+  externalOrderRef: string;
+  externalAttendeeRef: string;
+  barcode: string | null;
+  holderName: string;
+  email: string;
+  phone: string;
+  ticketType: string;
+  admissions: number;
+  status: "valid" | "cancelled" | "refunded";
+};
+
+/** An EventLink ticket credential is a signed token (header.body.signature); anything else is a plain code. */
+export function isEventLinkCredential(code: string): boolean {
+  return /^[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{16,}$/.test(code.trim());
+}
+
+/**
+ * Does a scanned QR match an imported barcode? Eventbrite doesn't document what its QR holds, so
+ * the barcode can be the whole code or part of it (a long enough barcode, to avoid false matches).
+ */
+export function scannedMatchesBarcode(scanned: string, barcode: string): boolean {
+  const code = scanned.trim();
+  if (!code || !barcode) return false;
+  return code === barcode || (barcode.length >= 8 && code.includes(barcode));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Eventbrite
+// ---------------------------------------------------------------------------------------------
+
+type EventbriteAttendee = {
+  id?: string;
+  order_id?: string;
+  event_id?: string;
+  ticket_class_name?: string;
+  status?: string;
+  cancelled?: boolean;
+  refunded?: boolean;
+  profile?: { name?: string; first_name?: string; last_name?: string; email?: string; cell_phone?: string };
+  barcodes?: { barcode?: string | null; status?: string }[];
+};
+
+/** An Eventbrite attendee as an EventLink door ticket (read-only import). */
+export function eventbriteTicket(attendee: EventbriteAttendee, eventRef: string): ExternalTicketInput | null {
+  if (!attendee.id) return null;
+  const profile = attendee.profile || {};
+  const barcode = (attendee.barcodes || []).find((b) => b.barcode)?.barcode || null;
+  const refunded =
+    attendee.refunded === true ||
+    /refund/i.test(attendee.status || "") ||
+    (attendee.barcodes || []).some((b) => b.status === "refunded");
+  const cancelled = attendee.cancelled === true || /not attending|cancel/i.test(attendee.status || "");
+  const name =
+    (profile.name || "").trim() || [profile.first_name, profile.last_name].filter(Boolean).join(" ").trim();
+  return {
+    platform: "eventbrite",
+    externalEventRef: attendee.event_id || eventRef,
+    externalOrderRef: attendee.order_id || "",
+    externalAttendeeRef: attendee.id,
+    barcode,
+    holderName: name || "Guest",
+    email: (profile.email || "").trim().toLowerCase(),
+    phone: (profile.cell_phone || "").trim(),
+    ticketType: attendee.ticket_class_name || "",
+    admissions: 1,
+    status: refunded ? "refunded" : cancelled ? "cancelled" : "valid",
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Posh guest list (Event Report CSV)
+// ---------------------------------------------------------------------------------------------
+
+/** RFC 4180 CSV: quoted fields, doubled quotes, commas and line breaks inside quotes, CRLF, BOM. */
+export function parseCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = "";
+  let quoted = false;
+  const input = text.replace(/^﻿/, "");
+  for (let i = 0; i < input.length; i += 1) {
+    const char = input[i]!;
+    if (quoted) {
+      if (char === '"') {
+        if (input[i + 1] === '"') {
+          field += '"';
+          i += 1;
+        } else quoted = false;
+      } else field += char;
+    } else if (char === '"') quoted = true;
+    else if (char === ",") {
+      row.push(field);
+      field = "";
+    } else if (char === "\n" || char === "\r") {
+      if (char === "\r" && input[i + 1] === "\n") i += 1;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = "";
+    } else field += char;
+  }
+  if (field !== "" || row.length) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter((r) => r.some((cell) => cell.trim() !== ""));
+}
+
+const HEADERS: Record<string, string[]> = {
+  order: ["order number", "order #", "order no", "order id", "order"],
+  first: ["first name", "first"],
+  last: ["last name", "last"],
+  name: ["name", "full name", "guest name"],
+  email: ["email", "email address"],
+  phone: ["phone number", "phone", "mobile"],
+  tickets: ["# of tickets", "tickets purchased", "number of tickets", "quantity", "tickets", "qty"],
+  status: ["order status", "status"],
+};
+
+export type PoshImport = {
+  rows: ExternalTicketInput[];
+  /** Columns that were found, by what they mean. */
+  columns: Record<string, string>;
+  /** Columns it needs but couldn't find. */
+  missing: string[];
+  warnings: string[];
+};
+
+/** A Posh "Export event report" CSV as door tickets: one per order, admitting its number of tickets. */
+export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
+  const [header, ...body] = parseCsv(text);
+  const columns: Record<string, string> = {};
+  const index: Record<string, number> = {};
+  const names = (header || []).map((h) => h.trim().toLowerCase());
+  for (const [key, aliases] of Object.entries(HEADERS)) {
+    const at = names.findIndex((name) => aliases.includes(name));
+    if (at >= 0) {
+      index[key] = at;
+      columns[key] = header![at]!.trim();
+    }
+  }
+  const missing: string[] = [];
+  if (index.order === undefined) missing.push("Order Number");
+  if (index.name === undefined && index.first === undefined) missing.push("First Name or Name");
+  const warnings: string[] = [];
+  if (missing.length) return { rows: [], columns, missing, warnings };
+
+  const byOrder = new Map<string, ExternalTicketInput>();
+  body.forEach((cells, i) => {
+    const cell = (key: string) => (index[key] === undefined ? "" : (cells[index[key]!] || "").trim());
+    const order = cell("order");
+    if (!order) {
+      warnings.push(`Row ${i + 2} has no order number, so it was skipped.`);
+      return;
+    }
+    const tickets = Number.parseInt(cell("tickets") || "1", 10);
+    const status = cell("status").toLowerCase();
+    const name = cell("name") || [cell("first"), cell("last")].filter(Boolean).join(" ");
+    if (byOrder.has(order)) warnings.push(`Order ${order} appears more than once; the last row was used.`);
+    byOrder.set(order, {
+      platform: "posh",
+      externalEventRef: eventRef,
+      externalOrderRef: order,
+      externalAttendeeRef: order,
+      barcode: null,
+      holderName: name || "Guest",
+      email: cell("email").toLowerCase(),
+      phone: cell("phone"),
+      ticketType: "",
+      admissions: Number.isFinite(tickets) && tickets > 0 ? Math.min(tickets, 100) : 1,
+      status: /refund/.test(status) ? "refunded" : /cancel/.test(status) ? "cancelled" : "valid",
+    });
+  });
+  return { rows: [...byOrder.values()], columns, missing, warnings };
+}
