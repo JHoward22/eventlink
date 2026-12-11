@@ -442,8 +442,7 @@ export function PlatformAdminView({
                         {money(p.amount, p.currency)}
                       </span>
                       <span className="text-[11px] text-[#8C92A0]">
-                        {formatDay(p.createdAt)} · {p.method} ·{" "}
-                        {p.status.replace("_", " ")}
+                        {formatDay(p.createdAt)} · {p.method} · {p.status.replace("_", " ")}
                       </span>
                     </div>
                   ))}
