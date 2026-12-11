@@ -29,7 +29,16 @@ const inputSchema = z.discriminatedUnion("action", [
     instantBps: z.number().int().min(0).max(1000),
     instantMinMinor: z.number().int().min(0).max(10000),
     instantPassThrough: z.boolean(),
+    // Blast texts included each month, and the overage price (hundredths of a cent; not billed yet).
+    smsIncluded: z.number().int().min(0).max(10000000),
+    smsOverageCenticents: z.number().int().min(0).max(100000),
     version: z.number().int().min(0),
+    ...range,
+  }),
+  z.object({
+    action: z.literal("org-sms-cap"),
+    organizationId: z.string().uuid(),
+    segments: z.number().int().min(0).max(10000000).nullable(),
     ...range,
   }),
   z.object({
@@ -109,6 +118,8 @@ Deno.serve(async (request) => {
         p_instant_bps: input.instantBps,
         p_instant_min_minor: input.instantMinMinor,
         p_instant_pass_through: input.instantPassThrough,
+        p_sms_included: input.smsIncluded,
+        p_sms_overage_centicents: input.smsOverageCenticents,
         p_version: input.version,
       });
       if (saved.error) throw saved.error;
@@ -118,6 +129,14 @@ Deno.serve(async (request) => {
       const saved = await user.rpc("ticketing_set_org_fee_override", {
         p_org: input.organizationId,
         p_bps: input.bps,
+      });
+      if (saved.error) throw saved.error;
+    }
+
+    if (input.action === "org-sms-cap") {
+      const saved = await user.rpc("ticketing_set_org_sms_cap", {
+        p_org: input.organizationId,
+        p_segments: input.segments,
       });
       if (saved.error) throw saved.error;
     }

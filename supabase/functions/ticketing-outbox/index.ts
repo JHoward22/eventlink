@@ -19,9 +19,41 @@ import {
   type TeamAccounts,
 } from "../_shared/delivery.ts";
 import { linksIn, openPixel, trackBase, withTrackedLinks } from "../_shared/tracking.ts";
+import { isBlastTrigger, smsSegments, withOptOut } from "../_shared/smsSegments.ts";
 import QRCode from "npm:qrcode@1.5.4";
 
 type Admin = ReturnType<typeof serviceClient>;
+
+/** A blast text past the organization's monthly texts: not sent (emails still go). */
+class MonthlyTextsUsedUp extends Error {
+  constructor() {
+    super("Monthly texts used up");
+  }
+}
+
+/**
+ * Blast texts (campaigns and marketing automations) carry the STOP line and count toward the
+ * organization's monthly texts. The segments are reserved before sending; through EventLink's
+ * Twilio a text past the allowance is refused (paused), through the team's own Twilio it is only
+ * counted. Returns the final text and a release function in case the provider rejects it.
+ */
+async function reserveBlastText(admin: Admin, organizationId: string, text: string, ownAccount: boolean) {
+  const message = withOptOut(text);
+  const segments = smsSegments(message).segments;
+  const reserved = await admin.rpc("ticketing_reserve_sms", {
+    p_org: organizationId,
+    p_segments: segments,
+    p_capped: !ownAccount,
+  });
+  if (reserved.error) throw new Error(reserved.error.message);
+  if (reserved.data !== true) throw new MonthlyTextsUsedUp();
+  return {
+    message,
+    release: async () => {
+      await admin.rpc("ticketing_release_sms", { p_org: organizationId, p_segments: segments });
+    },
+  };
+}
 type Recipient = {
   id?: string;
   fanId: string;
@@ -86,12 +118,22 @@ async function sendMessage(
   subject: string,
   template: string,
   meta: Record<string, unknown>,
+  blast = false,
 ) {
   const accounts = await accountsFor(admin, organizationId);
   const variables = variablesFor(recipient);
   const message = renderTemplate(template, variables);
-  if (recipient.channel === "sms")
-    return await sendSms(recipient.destination, message, meta, accounts.sms);
+  if (recipient.channel === "sms") {
+    // Service messages (order, refund, entry, event changes) are never counted or capped.
+    if (!blast) return await sendSms(recipient.destination, message, meta, accounts.sms);
+    const text = await reserveBlastText(admin, organizationId, message, Boolean(accounts.sms));
+    try {
+      return await sendSms(recipient.destination, text.message, meta, accounts.sms);
+    } catch (error) {
+      await text.release();
+      throw error;
+    }
+  }
   return await sendEmail(
     {
       to: recipient.destination,
@@ -138,13 +180,20 @@ async function sendCampaignMessage(
     }
   }
   if (recipient.channel === "sms") {
-    return await deliverSms(
-      recipient.destination,
-      message,
-      meta,
-      accounts.sms,
-      tracked ? { statusCallback: `${base}?s=${recipient.id}` } : {},
-    );
+    // A campaign is a blast: STOP line, counted, and paused past the monthly texts.
+    const text = await reserveBlastText(admin, organizationId, message, Boolean(accounts.sms));
+    try {
+      return await deliverSms(
+        recipient.destination,
+        text.message,
+        meta,
+        accounts.sms,
+        tracked ? { statusCallback: `${base}?s=${recipient.id}` } : {},
+      );
+    } catch (error) {
+      await text.release();
+      throw error;
+    }
   }
   return await deliverEmail(
     {
@@ -202,6 +251,24 @@ async function dispatchCampaign(admin: Admin, campaignId: string) {
         .in("status", ["pending", "queued"]);
       delivered += 1;
     } catch (error) {
+      if (error instanceof MonthlyTextsUsedUp) {
+        // Paused, not failed: no retry; the composer and the campaign show how many were held.
+        await admin.from("ticketing_delivery_attempts").insert({
+          organization_id: campaign.organizationId,
+          campaign_id: campaignId,
+          recipient_id: recipient.id,
+          fan_id: recipient.fanId,
+          channel: recipient.channel,
+          provider: "none",
+          status: "suppressed",
+          error_message: error.message,
+        });
+        await admin
+          .from("ticketing_campaign_recipients")
+          .update({ status: "skipped", updated_at: new Date().toISOString() })
+          .eq("id", recipient.id);
+        continue;
+      }
       const message =
         error instanceof Error ? error.message.slice(0, 1000) : "Campaign delivery failed";
       await noteTeamFailure(admin, campaign.organizationId, recipient.channel, message);
@@ -263,6 +330,7 @@ async function dispatchAutomation(admin: Admin, runId: string) {
           trigger: run.triggerKind,
           eventId: run.eventId,
         },
+        isBlastTrigger(String(run.triggerKind || "")),
       );
       await admin.from("ticketing_delivery_attempts").insert({
         organization_id: run.organizationId,
@@ -274,6 +342,18 @@ async function dispatchAutomation(admin: Admin, runId: string) {
       });
       delivered += 1;
     } catch (error) {
+      if (error instanceof MonthlyTextsUsedUp) {
+        await admin.from("ticketing_delivery_attempts").insert({
+          organization_id: run.organizationId,
+          automation_run_id: runId,
+          fan_id: recipient.fanId,
+          channel: recipient.channel,
+          provider: "none",
+          status: "suppressed",
+          error_message: error.message,
+        });
+        continue;
+      }
       lastError =
         error instanceof Error ? error.message.slice(0, 1000) : "Automation delivery failed";
       await noteTeamFailure(admin, run.organizationId, recipient.channel, lastError);
