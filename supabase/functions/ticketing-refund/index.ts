@@ -7,13 +7,14 @@ import {
   json,
   serviceClient,
 } from "../_shared/http.ts";
-import { stripe, stripeErrorResponse, type Stripe } from "../_shared/stripe.ts";
+import { stripe, stripeErrorResponse } from "../_shared/stripe.ts";
+import { refundParams } from "../_shared/stripeParams.ts";
 
 const refundSchema = z.object({
   orderId: z.string().uuid(),
   amountMinor: z.number().int().positive().optional(),
   ticketIds: z.array(z.string().uuid()).max(500).default([]),
-  // Ignored: refunds always include the fee part, which the organization covers.
+  // Ignored: refunds always include the fee part, which the organization covers (EventLink keeps its own fee).
   refundFees: z.boolean().optional(),
   reason: z.string().trim().min(3).max(1000),
   requestId: z.string().uuid().optional(),
@@ -43,93 +44,30 @@ const STRIPE_STATUS: Record<string, "succeeded" | "failed" | "cancelled" | undef
 };
 
 /**
- * Card refunds on destination charges. The buyer always gets back what they paid for the refunded
- * tickets, service fee included, and the organization pays for all of it, the way Posh and other
- * ticketing platforms work: the platform keeps the service fee it collected.
- *
- * Money moves in three steps, each with its own idempotency key so a retry never repeats one:
- *  1. Pull the ticket part back from the promoter (reverse part of the original transfer).
- *  2. Debit the fee part from the promoter's Stripe balance (an account debit).
- *  3. Refund the buyer from the platform.
- * If a later step fails, the earlier ones are put back so nobody is left out of pocket.
- * Stripe's own reverse_transfer is not used: it splits the refund in proportion and would take part
- * of it out of the platform's fee.
+ * Card refunds on direct charges. The payment was made on the promoter's own Stripe account, so the
+ * refund comes from that account's balance. The buyer gets back what they paid for the refunded
+ * tickets, service fee included; EventLink keeps its application fee (refund_application_fee:
+ * false), the way Posh and other ticketing platforms work. One idempotent call, nothing to undo.
  */
-async function refundStripePayment(refund: CreatedRefund) {
-  const client = stripe();
-  const intent = await client.paymentIntents.retrieve(refund.providerReference, {
-    expand: ["latest_charge"],
-  });
-  const charge =
-    intent.latest_charge && typeof intent.latest_charge !== "string" ? intent.latest_charge : null;
-  if (!charge) throw new Error("Stripe has no charge for this payment");
-  const transferId = typeof charge.transfer === "string" ? charge.transfer : charge.transfer?.id;
-  const target = charge.transfer_data?.destination;
-  const destination = typeof target === "string" ? target : target?.id;
-  const ticketPart = refund.amountMinor - refund.feeRefundMinor;
-  const feePart = refund.feeRefundMinor;
-  const metadata = { refund_id: refund.refundId };
-
-  let recovered = 0;
-  const restore = async () => {
-    if (!recovered || !destination) return;
-    await client.transfers
-      .create(
-        {
-          amount: recovered,
-          currency: charge.currency,
-          destination,
-          source_transaction: charge.id,
-          metadata: { ...metadata, reason: "refund_failed_restore" },
-        },
-        { idempotencyKey: `restore-${refund.refundId}` },
-      )
-      .catch((restoreError) =>
-        console.error(
-          `Could not return ${recovered} to ${destination} for refund ${refund.refundId}`,
-          restoreError,
-        ),
-      );
-  };
-
-  try {
-    if (transferId && ticketPart > 0) {
-      await client.transfers.createReversal(
-        transferId,
-        { amount: ticketPart, metadata },
-        { idempotencyKey: `reversal-${refund.refundId}` },
-      );
-      recovered += ticketPart;
-    }
-    if (destination && feePart > 0) {
-      try {
-        await client.charges.create(
-          {
-            amount: feePart,
-            currency: charge.currency,
-            source: destination,
-            description: "Service fee returned to a buyer on a refund",
-            metadata: { ...metadata, reason: "refund_service_fee" },
-          },
-          { idempotencyKey: `feedebit-${refund.refundId}` },
-        );
-      } catch (error) {
-        const message = error instanceof Error ? error.message : "";
-        throw new Error(
-          `Your Stripe balance doesn't have enough to cover the service fee on this refund. ${message}`.trim(),
-        );
-      }
-      recovered += feePart;
-    }
-    return await client.refunds.create(
-      { payment_intent: intent.id, amount: refund.amountMinor, metadata },
-      { idempotencyKey: `refund-${refund.refundId}` },
-    );
-  } catch (error) {
-    // The buyer was not refunded, so give the promoter back whatever was taken.
-    await restore();
-    throw error;
-  }
+async function refundStripePayment(admin: ReturnType<typeof serviceClient>, refund: CreatedRefund) {
+  const { data: payment, error } = await admin
+    .from("ticketing_payments")
+    .select("destination_account")
+    .eq("provider", "stripe")
+    .eq("provider_reference", refund.providerReference)
+    .maybeSingle();
+  if (error) throw error;
+  const account = payment?.destination_account as string | null | undefined;
+  if (!account)
+    throw new Error("This payment isn't linked to a Stripe account, so it can't be refunded here.");
+  return await stripe().refunds.create(
+    refundParams({
+      paymentIntent: refund.providerReference,
+      amountMinor: refund.amountMinor,
+      refundId: refund.refundId,
+    }),
+    { stripeAccount: account, idempotencyKey: `refund-${refund.refundId}` },
+  );
 }
 
 Deno.serve(async (request) => {
@@ -158,7 +96,7 @@ Deno.serve(async (request) => {
 
     const admin = serviceClient();
     try {
-      const stripeRefund = await refundStripePayment(refund);
+      const stripeRefund = await refundStripePayment(admin, refund);
       const processing = await admin.rpc("ticketing_mark_refund_processing", {
         p_refund: refund.refundId,
         p_provider_reference: stripeRefund.id,

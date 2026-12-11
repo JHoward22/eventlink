@@ -1,5 +1,11 @@
 import Stripe from "npm:stripe@17.7.0";
 import { json } from "./http.ts";
+import { connectModeFrom, type ConnectMode } from "./stripeParams.ts";
+
+/** How connected accounts are made (the STRIPE_CONNECT_MODE secret; see stripeParams.ts). */
+export function connectMode(): ConnectMode {
+  return connectModeFrom(Deno.env.get("STRIPE_CONNECT_MODE"));
+}
 
 /** Pinned so a Stripe dashboard upgrade never changes payloads under us. Matches stripe@17.7.0. */
 export const STRIPE_API_VERSION = "2025-02-24.acacia";

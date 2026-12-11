@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { stripe, type Stripe } from "./stripe.ts";
+import { disputeEvidence, orderFailedRefundParams, type DisputeFacts } from "./stripeParams.ts";
 
 /** Errors that will never succeed on retry; the buyer paid, so their money goes back automatically. */
 const PERMANENT = [
@@ -9,33 +10,39 @@ const PERMANENT = [
   "Checkout was not prepared",
   "Email is already linked",
   "Checkout email must match",
+  "different Stripe account",
 ];
 
+const id = (value: string | { id: string } | null | undefined) =>
+  typeof value === "string" ? value : (value?.id ?? null);
+
 /**
- * Turns a paid Checkout Session into an order. Safe to call any number of times (the webhook
- * and the buyer's return page both may): ticketing_finalize_paid_order is idempotent per payment.
+ * Turns a paid Checkout Session into an order. The session is a direct charge on the promoter's
+ * connected account (`account`). Safe to call any number of times (the webhook and the buyer's
+ * return page both may): ticketing_finalize_paid_order is idempotent per payment, and refuses money
+ * that landed in a different account or with a different EventLink fee than the order's.
  */
 export async function fulfillCheckoutSession(
   admin: SupabaseClient,
   session: Stripe.Checkout.Session,
+  account: string,
 ) {
   const holdId = session.metadata?.hold_id || session.client_reference_id;
   if (!holdId) return { status: "ignored" as const, reason: "No hold on this session" };
   if (session.payment_status !== "paid") return { status: "pending" as const };
-  const paymentIntentId =
-    typeof session.payment_intent === "string"
-      ? session.payment_intent
-      : session.payment_intent?.id;
+  const paymentIntentId = id(session.payment_intent);
   if (!paymentIntentId) return { status: "pending" as const };
-  const intent = await stripe().paymentIntents.retrieve(paymentIntentId, {
-    expand: ["latest_charge"],
-  });
+  const intent = await stripe().paymentIntents.retrieve(
+    paymentIntentId,
+    { expand: ["latest_charge.balance_transaction"] },
+    { stripeAccount: account },
+  );
   const charge =
     intent.latest_charge && typeof intent.latest_charge !== "string" ? intent.latest_charge : null;
-  const destination =
-    typeof intent.transfer_data?.destination === "string"
-      ? intent.transfer_data.destination
-      : (intent.transfer_data?.destination?.id ?? null);
+  const balance =
+    charge?.balance_transaction && typeof charge.balance_transaction !== "string"
+      ? charge.balance_transaction
+      : null;
   const result = await admin.rpc("ticketing_finalize_paid_order", {
     p_hold: holdId,
     p_provider: "stripe",
@@ -44,23 +51,108 @@ export async function fulfillCheckoutSession(
     p_amount_minor: session.amount_total ?? intent.amount_received,
     p_currency: (session.currency || intent.currency).toUpperCase(),
     p_application_fee_minor: intent.application_fee_amount ?? 0,
-    p_destination: destination,
+    p_destination: account,
+    // Stripe's own fee on the promoter's account (the application fee is listed separately).
+    p_stripe_fee_minor: balance
+      ? balance.fee_details
+          .filter((detail) => detail.type === "stripe_fee")
+          .reduce((sum, detail) => sum + detail.amount, 0)
+      : null,
   });
   if (!result.error) return { status: "confirmed" as const, order: result.data };
   const message = result.error.message || "";
   if (!PERMANENT.some((fragment) => message.includes(fragment))) throw new Error(message);
-  // The order can't be created (for example the hold was released). Give the money back in full.
-  await stripe().refunds.create(
-    {
-      payment_intent: intent.id,
-      reverse_transfer: true,
-      refund_application_fee: true,
-      metadata: { hold_id: holdId, reason: "order_not_created" },
-    },
-    { idempotencyKey: `autorefund-${intent.id}` },
-  );
-  console.error(`Refunded ${intent.id}: order could not be created (${message})`);
+  // The order can't be created (for example the hold was released). Give the money back in full,
+  // EventLink's fee included, from the account it was paid into.
+  await stripe().refunds.create(orderFailedRefundParams({ paymentIntent: intent.id, holdId }), {
+    stripeAccount: account,
+    idempotencyKey: `autorefund-${intent.id}`,
+  });
+  console.error(`Refunded ${intent.id} on ${account}: order could not be created (${message})`);
   return { status: "refunded" as const, reason: message };
+}
+
+/**
+ * Records a dispute on a promoter's account and, the first time, attaches EventLink's evidence
+ * draft (order, tickets, scan log, refund policy) without submitting it: the promoter reviews it
+ * and presses Submit in Finances › Disputes.
+ */
+export async function recordDispute(
+  admin: SupabaseClient,
+  dispute: Stripe.Dispute,
+  account: string,
+) {
+  let paymentIntent = id(dispute.payment_intent);
+  if (!paymentIntent) {
+    const charge = await stripe().charges.retrieve(
+      id(dispute.charge)!,
+      {},
+      { stripeAccount: account },
+    );
+    paymentIntent = id(charge.payment_intent);
+  }
+  if (!paymentIntent) return { status: "ignored" as const };
+  const { data, error } = await admin.rpc("ticketing_record_dispute", {
+    p_account: account,
+    p_dispute: {
+      id: dispute.id,
+      paymentIntent,
+      amount: dispute.amount,
+      currency: dispute.currency,
+      reason: dispute.reason,
+      status: dispute.status,
+      evidenceDueBy: dispute.evidence_details?.due_by
+        ? new Date(dispute.evidence_details.due_by * 1000).toISOString()
+        : null,
+    },
+  });
+  if (error) throw new Error(`ticketing_record_dispute: ${error.message}`);
+  const recorded = data as {
+    status: string;
+    disputeId?: string;
+    organizationId?: string;
+    evidenceStaged?: boolean;
+  };
+  if (recorded.status !== "recorded" || !recorded.disputeId) return { status: "ignored" as const };
+  if (!recorded.evidenceStaged && dispute.status === "needs_response") {
+    await stageEvidence(admin, recorded.disputeId, dispute.id, account, false);
+  }
+  return { status: "processed" as const, organizationId: recorded.organizationId, paymentIntent };
+}
+
+/** Sends EventLink's evidence to Stripe; `submit` makes it final (only when the promoter says so). */
+export async function stageEvidence(
+  admin: SupabaseClient,
+  disputeId: string,
+  providerDisputeRef: string,
+  account: string,
+  submit: boolean,
+  actor: string | null = null,
+  note: string | null = null,
+) {
+  if (note !== null) {
+    const saved = await admin.rpc("ticketing_mark_dispute_evidence", {
+      p_dispute: disputeId,
+      p_submitted: false,
+      p_actor: actor,
+      p_note: note,
+    });
+    if (saved.error) throw new Error(saved.error.message);
+  }
+  const facts = await admin.rpc("ticketing_dispute_facts", { p_dispute: disputeId });
+  if (facts.error || !facts.data) throw new Error(facts.error?.message || "Dispute not found");
+  await stripe().disputes.update(
+    providerDisputeRef,
+    { evidence: disputeEvidence(facts.data as DisputeFacts), submit },
+    { stripeAccount: account },
+  );
+  const marked = await admin.rpc("ticketing_mark_dispute_evidence", {
+    p_dispute: disputeId,
+    p_submitted: submit,
+    p_actor: actor,
+    p_note: null,
+  });
+  if (marked.error) throw new Error(marked.error.message);
 }
 
 /** Payout account fields as ticketing_upsert_payout_account expects them. */
@@ -113,81 +205,4 @@ export function payoutRecord(payout: Stripe.Payout) {
       : "",
     failureMessage: payout.failure_message || "",
   };
-}
-
-/**
- * Chargebacks on destination charges are taken from the platform's balance. Like refunds, the
- * organization is responsible, so recover the disputed amount from its Stripe account: first by
- * reversing the original transfer, then by debiting the rest (the service fee part). The amount
- * recovered is saved on the dispute so it can be returned exactly if the dispute is won.
- */
-export async function recoverDispute(dispute: Stripe.Dispute) {
-  const client = stripe();
-  if (dispute.metadata?.recovered_minor) return Number(dispute.metadata.recovered_minor);
-  const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge.id;
-  const charge = await client.charges.retrieve(chargeId, { expand: ["transfer"] });
-  const transfer = charge.transfer && typeof charge.transfer !== "string" ? charge.transfer : null;
-  const target = charge.transfer_data?.destination;
-  const destination = typeof target === "string" ? target : target?.id;
-  if (!transfer || !destination) return 0;
-  const reversible = Math.max(transfer.amount - transfer.amount_reversed, 0);
-  const reversal = Math.min(dispute.amount, reversible);
-  const debit = dispute.amount - reversal;
-  const metadata = { dispute_id: dispute.id };
-  if (reversal > 0) {
-    await client.transfers.createReversal(
-      transfer.id,
-      { amount: reversal, metadata },
-      { idempotencyKey: `dispute-reversal-${dispute.id}` },
-    );
-  }
-  let debited = 0;
-  if (debit > 0) {
-    try {
-      await client.charges.create(
-        {
-          amount: debit,
-          currency: charge.currency,
-          source: destination,
-          description: "Chargeback on a ticket order",
-          metadata: { ...metadata, reason: "dispute" },
-        },
-        { idempotencyKey: `dispute-debit-${dispute.id}` },
-      );
-      debited = debit;
-    } catch (error) {
-      // Not enough balance: the transfer reversal still recovered the ticket money.
-      console.error(
-        `Could not debit ${debit} from ${destination} for dispute ${dispute.id}`,
-        error,
-      );
-    }
-  }
-  const recovered = reversal + debited;
-  await client.disputes.update(dispute.id, {
-    metadata: { ...dispute.metadata, recovered_minor: String(recovered), destination },
-  });
-  return recovered;
-}
-
-/** A won dispute returns the money to the platform; pass back what was recovered from the organization. */
-export async function returnDispute(dispute: Stripe.Dispute) {
-  const recovered = Number(dispute.metadata?.recovered_minor || 0);
-  const destination = dispute.metadata?.destination;
-  if (!recovered || !destination || dispute.metadata?.returned === "true") return 0;
-  const chargeId = typeof dispute.charge === "string" ? dispute.charge : dispute.charge.id;
-  await stripe().transfers.create(
-    {
-      amount: recovered,
-      currency: dispute.currency,
-      destination,
-      metadata: { dispute_id: dispute.id, reason: "dispute_won" },
-      transfer_group: `dispute-${chargeId}`,
-    },
-    { idempotencyKey: `dispute-return-${dispute.id}` },
-  );
-  await stripe().disputes.update(dispute.id, {
-    metadata: { ...dispute.metadata, returned: "true" },
-  });
-  return recovered;
 }

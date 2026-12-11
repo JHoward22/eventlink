@@ -11,6 +11,7 @@ import {
 } from "../_shared/http.ts";
 import {
   assertModeMatches,
+  connectMode,
   safeAppUrl,
   stripe,
   stripeConfigured,
@@ -19,7 +20,8 @@ import {
   withQuery,
   type Stripe,
 } from "../_shared/stripe.ts";
-import { accountFields, balanceFor, payoutRecord } from "../_shared/payments.ts";
+import { accountFields, balanceFor, payoutRecord, stageEvidence } from "../_shared/payments.ts";
+import { connectAccountParams, instantPayoutFeeMinor } from "../_shared/stripeParams.ts";
 
 const inputSchema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("overview") }),
@@ -30,6 +32,12 @@ const inputSchema = z.discriminatedUnion("action", [
     amountMinor: z.number().int().min(100),
     method: z.enum(["standard", "instant"]).default("standard"),
     idempotencyKey: z.string().min(16).max(200),
+  }),
+  // Finances › Disputes: the promoter submits EventLink's evidence draft (with their note).
+  z.object({
+    action: z.literal("submit_dispute"),
+    disputeId: z.string().uuid(),
+    note: z.string().max(5000).default(""),
   }),
 ]);
 
@@ -45,6 +53,7 @@ type PayoutAccountRow = {
   bank_name: string | null;
   bank_last4: string | null;
   instant_eligible: boolean;
+  disconnected_at: string | null;
 };
 
 const isMissing = (error: unknown) =>
@@ -98,8 +107,15 @@ async function overview(admin: SupabaseClient, org: string) {
     service_fee_cap_minor: number | null;
     currency: string;
     stripe_mode: "off" | "test" | "live";
+    platform_fee_share_bps: number;
+    stripe_fee_estimate_bps: number;
+    stripe_fee_estimate_fixed_minor: number;
+    instant_payout_fee_bps: number;
+    instant_payout_fee_min_minor: number;
+    instant_payout_pass_through: boolean;
   };
   let account = await loadAccount(admin, org);
+  if (account?.disconnected_at) account = null;
   let missing = false;
   let balance = {
     availableMinor: 0,
@@ -158,7 +174,16 @@ async function overview(admin: SupabaseClient, org: string) {
       bps: overrideResult.data?.service_fee_bps_override ?? settings.service_fee_bps,
       fixedMinor: settings.service_fee_fixed_minor,
       capMinor: settings.service_fee_cap_minor,
+      // How each order's money splits (direct charges on the promoter's own account).
+      shareBps: settings.platform_fee_share_bps,
+      stripeBps: settings.stripe_fee_estimate_bps,
+      stripeFixedMinor: Number(settings.stripe_fee_estimate_fixed_minor),
+      instantBps: settings.instant_payout_fee_bps,
+      instantMinMinor: Number(settings.instant_payout_fee_min_minor),
+      instantPassThrough: settings.instant_payout_pass_through,
     },
+    // Standard accounts manage payouts in their own Stripe dashboard.
+    payoutsInEventLink: connectMode() === "express_stripe_liability",
   };
 }
 
@@ -189,7 +214,39 @@ Deno.serve(async (request) => {
     if (input.action === "overview") return json(await overview(admin, org));
 
     assertModeMatches(await stripeMode(admin));
-    const existing = await loadAccount(admin, org);
+
+    if (input.action === "submit_dispute") {
+      // Only this organization's disputes, and only once.
+      const { data: dispute, error } = await admin
+        .from("ticketing_disputes")
+        .select(
+          "id,provider_dispute_ref,stripe_account,evidence_submitted_at,evidence_due_by,status",
+        )
+        .eq("id", input.disputeId)
+        .eq("organization_id", org)
+        .maybeSingle();
+      if (error) throw error;
+      if (!dispute) throw new Error("Access denied");
+      if (dispute.evidence_submitted_at) throw new Error("This evidence was already submitted.");
+      if (dispute.evidence_due_by && new Date(dispute.evidence_due_by).getTime() < Date.now()) {
+        throw new Error("The deadline for this dispute has passed.");
+      }
+      await stageEvidence(
+        admin,
+        dispute.id,
+        dispute.provider_dispute_ref,
+        dispute.stripe_account,
+        true,
+        user.id,
+        input.note.trim(),
+      );
+      return json({ submitted: true });
+    }
+
+    const loaded = await loadAccount(admin, org);
+    // A promoter who disconnected their account starts again with a new one.
+    const existing = loaded?.disconnected_at ? null : loaded;
+    const mode = connectMode();
 
     if (input.action === "onboard") {
       const returnUrl = safeAppUrl(input.returnUrl, request);
@@ -207,17 +264,17 @@ Deno.serve(async (request) => {
           .select("name")
           .eq("id", org)
           .maybeSingle();
+        // The one place account settings come from (STRIPE_CONNECT_MODE). Existing accounts are
+        // never changed; only new ones follow the setting.
         account = await stripe().accounts.create(
+          connectAccountParams(mode, {
+            email: user.email,
+            organizationName: organization?.name,
+            organizationId: org,
+          }),
           {
-            type: "express",
-            email: user.email || undefined,
-            capabilities: { card_payments: { requested: true }, transfers: { requested: true } },
-            business_profile: organization?.name ? { name: organization.name } : undefined,
-            // Money stays in the balance until the promoter presses Withdraw.
-            settings: { payouts: { schedule: { interval: "manual" } } },
-            metadata: { organization_id: org },
+            idempotencyKey: `acct-${org}-${stripeKeyMode()}-${mode}-${loaded?.disconnected_at ?? "first"}`,
           },
-          { idempotencyKey: `acct-${org}-${stripeKeyMode()}` },
         );
       }
       await saveAccount(admin, org, account);
@@ -235,11 +292,16 @@ Deno.serve(async (request) => {
     if (input.action === "manage") {
       if (!existing.details_submitted)
         throw new Error("Finish setting up your Stripe account first.");
+      // Standard accounts use the full Stripe dashboard; Express accounts get a login link.
+      if (mode === "standard") return json({ url: "https://dashboard.stripe.com/" });
       const link = await stripe().accounts.createLoginLink(existing.stripe_account);
       return json({ url: link.url });
     }
 
     // Withdraw.
+    if (mode === "standard") {
+      throw new Error("Withdraw from your own Stripe dashboard (Manage opens it).");
+    }
     const account = await saveAccount(
       admin,
       org,
@@ -261,6 +323,29 @@ Deno.serve(async (request) => {
       throw new Error(
         `You can withdraw up to ${(available / 100).toFixed(2)} ${currency} right now.`,
       );
+    }
+    if (input.method === "instant") {
+      // Stripe's instant payout cost is passed on at cost from the balance once the payout lands.
+      const { data: fees, error: feesError } = await admin
+        .from("ticketing_platform_settings")
+        .select("instant_payout_fee_bps,instant_payout_fee_min_minor,instant_payout_pass_through")
+        .eq("id", true)
+        .single();
+      if (feesError) throw feesError;
+      const cost = fees.instant_payout_pass_through
+        ? instantPayoutFeeMinor(
+            {
+              instantBps: fees.instant_payout_fee_bps,
+              instantMinMinor: Number(fees.instant_payout_fee_min_minor),
+            },
+            input.amountMinor,
+          )
+        : 0;
+      if (input.amountMinor + cost > balance.availableMinor) {
+        throw new Error(
+          `Leave ${(cost / 100).toFixed(2)} ${currency} in your balance for Stripe's instant payout fee.`,
+        );
+      }
     }
     const payout = await stripe().payouts.create(
       {

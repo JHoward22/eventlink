@@ -127,7 +127,13 @@ update public.ticketing_payout_accounts set disconnected_at = now() where stripe
 select pg_temp.expect_error('no checkout once the promoter disconnected their account',
   $$select public.ticketing_prepare_paid_checkout(pg_temp.v('hold')::uuid, '{"email":"fan@example.test"}', 'checkout-key-123456')$$,
   'not available');
-update public.ticketing_payout_accounts set disconnected_at = null where stripe_account = 'acct_alpha';
+select pg_temp.expect_true('connecting a new account clears the disconnect',
+  $$(public.ticketing_upsert_payout_account(pg_temp.v('alpha')::uuid, 'acct_alpha2', '{"chargesEnabled":true}')).disconnected_at is null$$);
+select pg_temp.expect_true('the same account stays disconnected on a plain update',
+  $$(select (public.ticketing_disconnect_payout_account('acct_alpha2') is not null))
+    and (public.ticketing_upsert_payout_account(pg_temp.v('alpha')::uuid, 'acct_alpha2', '{"chargesEnabled":true}')).disconnected_at is not null$$);
+update public.ticketing_payout_accounts set stripe_account = 'acct_alpha', disconnected_at = null, charges_enabled = true
+ where organization_id = pg_temp.v('alpha')::uuid;
 
 -- ---------------------------------------------------------------------------------------------
 -- Disputes belong to the organization whose account holds the payment.

@@ -5,15 +5,15 @@ import {
   accountFields,
   fulfillCheckoutSession,
   payoutRecord,
-  recoverDispute,
-  returnDispute,
+  recordDispute,
 } from "../_shared/payments.ts";
+import { instantFeeDebitParams, instantPayoutFeeMinor } from "../_shared/stripeParams.ts";
 
 /**
  * Stripe webhooks. Two endpoints in the Stripe dashboard point here: one for the platform's own
- * events (checkout, refunds, disputes, the owner's payouts) signed with STRIPE_WEBHOOK_SECRET, and
- * one for connected accounts (account.updated, promoter payouts) signed with
- * STRIPE_CONNECT_WEBHOOK_SECRET. Every event is recorded once in ticketing_webhook_receipts, and
+ * events (application fees, the owner's payouts) signed with STRIPE_WEBHOOK_SECRET, and one for
+ * connected accounts (checkout, refunds and disputes on promoters' direct charges, account updates,
+ * promoter payouts) signed with STRIPE_CONNECT_WEBHOOK_SECRET. Every event is recorded once in ticketing_webhook_receipts, and
  * every handler is safe to run twice, so Stripe's retries never double anything.
  */
 
@@ -91,7 +91,44 @@ async function applyRefund(admin: SupabaseClient, refund: Stripe.Refund): Promis
   return { status: "processed" };
 }
 
+/** Stripe's instant payout cost, passed on at cost when the platform setting says so. */
+async function recoverInstantPayoutFee(
+  admin: SupabaseClient,
+  payout: Stripe.Payout,
+  account: string,
+) {
+  if (payout.method !== "instant" || payout.status !== "paid") return;
+  const { data: settings, error } = await admin
+    .from("ticketing_platform_settings")
+    .select("instant_payout_fee_bps,instant_payout_fee_min_minor,instant_payout_pass_through")
+    .eq("id", true)
+    .single();
+  if (error) throw error;
+  if (!settings.instant_payout_pass_through) return;
+  const fee = instantPayoutFeeMinor(
+    {
+      instantBps: settings.instant_payout_fee_bps,
+      instantMinMinor: Number(settings.instant_payout_fee_min_minor),
+    },
+    payout.amount,
+  );
+  if (fee <= 0) return;
+  await stripe().charges.create(
+    instantFeeDebitParams({
+      account,
+      amountMinor: fee,
+      currency: payout.currency,
+      payoutId: payout.id,
+    }),
+    { idempotencyKey: `instantfee-${payout.id}` },
+  );
+  await rpc(admin, "ticketing_note_payout_fee", { p_payout_ref: payout.id, p_fee_minor: fee });
+}
+
 async function handle(admin: SupabaseClient, event: Stripe.Event): Promise<Outcome> {
+  // Payments, refunds and disputes happen on promoters' connected accounts (direct charges); those
+  // events arrive through the Connect endpoint with event.account set.
+  const account = event.account ?? null;
   switch (event.type) {
     case "checkout.session.completed":
     case "checkout.session.async_payment_succeeded": {
@@ -100,9 +137,10 @@ async function handle(admin: SupabaseClient, event: Stripe.Event): Promise<Outco
         organizationId: session.metadata?.organization_id,
         eventId: session.metadata?.event_id,
       };
+      if (!account) return { status: "ignored", ...scope };
       // Bank debits and similar finish later with async_payment_succeeded.
       if (session.payment_status !== "paid") return { status: "ignored", ...scope };
-      const result = await fulfillCheckoutSession(admin, session);
+      const result = await fulfillCheckoutSession(admin, session, account);
       return { status: result.status === "ignored" ? "ignored" : "processed", ...scope };
     }
     case "checkout.session.async_payment_failed":
@@ -123,7 +161,11 @@ async function handle(admin: SupabaseClient, event: Stripe.Event): Promise<Outco
       return applyRefund(admin, event.data.object);
     case "charge.refunded": {
       const charge = event.data.object;
-      const refunds = await stripe().refunds.list({ charge: charge.id, limit: 100 });
+      if (!account) return { status: "ignored" };
+      const refunds = await stripe().refunds.list(
+        { charge: charge.id, limit: 100 },
+        { stripeAccount: account },
+      );
       let outcome: Outcome = { status: "ignored" };
       for (const refund of refunds.data) {
         if ((await applyRefund(admin, refund)).status === "processed")
@@ -132,43 +174,58 @@ async function handle(admin: SupabaseClient, event: Stripe.Event): Promise<Outco
       return outcome;
     }
     case "charge.dispute.created":
+    case "charge.dispute.updated":
     case "charge.dispute.closed": {
+      if (!account) return { status: "ignored" };
       const dispute = event.data.object;
-      let paymentIntent = id(dispute.payment_intent);
-      if (!paymentIntent)
-        paymentIntent = id((await stripe().charges.retrieve(id(dispute.charge)!)).payment_intent);
-      if (!paymentIntent) return { status: "ignored" };
-      const outcome =
-        event.type === "charge.dispute.created"
-          ? "open"
-          : dispute.status === "lost"
-            ? "lost"
-            : "won";
-      const result = await rpc(admin, "ticketing_apply_dispute", {
-        p_provider: "stripe",
-        p_payment_ref: paymentIntent,
-        p_outcome: outcome,
-      });
-      if ((result as { status?: string })?.status !== "ignored") {
-        // The organization covers chargebacks, the same as refunds; a won dispute gives it back.
-        const current = await stripe().disputes.retrieve(dispute.id);
-        if (outcome === "open") await recoverDispute(current);
-        if (outcome === "won") await returnDispute(current);
+      // Records it (and drafts the evidence the promoter submits) on the account it belongs to.
+      const recorded = await recordDispute(admin, dispute, account);
+      if (recorded.status === "ignored" || !recorded.paymentIntent) return { status: "ignored" };
+      if (event.type !== "charge.dispute.updated") {
+        await rpc(admin, "ticketing_apply_dispute", {
+          p_provider: "stripe",
+          p_payment_ref: recorded.paymentIntent,
+          p_outcome:
+            event.type === "charge.dispute.created"
+              ? "open"
+              : dispute.status === "lost"
+                ? "lost"
+                : "won",
+        });
       }
-      return {
-        status: (result as { status?: string })?.status === "ignored" ? "ignored" : "processed",
-      };
+      return { status: "processed", organizationId: recorded.organizationId };
     }
     case "account.updated": {
-      const account = event.data.object;
-      const org = account.metadata?.organization_id || (await orgForAccount(admin, account.id));
+      const updated = event.data.object;
+      // The database mapping decides which organization an account belongs to; the metadata
+      // EventLink set at creation is only used before the first save.
+      const org = (await orgForAccount(admin, updated.id)) || updated.metadata?.organization_id;
       if (!org) return { status: "ignored" };
       await rpc(admin, "ticketing_upsert_payout_account", {
         p_org: org,
-        p_account: account.id,
-        p_fields: accountFields(account),
+        p_account: updated.id,
+        p_fields: accountFields(updated),
       });
       return { status: "processed", organizationId: org };
+    }
+    case "account.application.deauthorized": {
+      if (!account) return { status: "ignored" };
+      const org = await rpc(admin, "ticketing_disconnect_payout_account", { p_account: account });
+      return {
+        status: org ? "processed" : "ignored",
+        organizationId: (org as string | null) ?? null,
+      };
+    }
+    case "application_fee.created": {
+      const fee = event.data.object;
+      const chargeRef = id(fee.charge);
+      if (!chargeRef) return { status: "ignored" };
+      await rpc(admin, "ticketing_note_application_fee", {
+        p_charge_ref: chargeRef,
+        p_fee_ref: fee.id,
+        p_amount_minor: fee.amount,
+      });
+      return { status: "processed" };
     }
     case "payout.created":
     case "payout.updated":
@@ -176,12 +233,13 @@ async function handle(admin: SupabaseClient, event: Stripe.Event): Promise<Outco
     case "payout.failed":
     case "payout.canceled": {
       const payout = event.data.object;
-      if (event.account) {
-        const org = await orgForAccount(admin, event.account);
+      if (account) {
+        const org = await orgForAccount(admin, account);
         if (!org) return { status: "ignored" };
         await rpc(admin, "ticketing_record_payout", {
           p_payout: { ...payoutRecord(payout), scope: "organization", organizationId: org },
         });
+        if (event.type === "payout.paid") await recoverInstantPayoutFee(admin, payout, account);
         return { status: "processed", organizationId: org };
       }
       await rpc(admin, "ticketing_record_payout", {

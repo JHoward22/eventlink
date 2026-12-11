@@ -1,5 +1,4 @@
 import { z } from "https://esm.sh/zod@4";
-import { canSaveCards, fanCustomer } from "../_shared/fanPayments.ts";
 import {
   authenticatedClient,
   corsHeaders,
@@ -15,6 +14,7 @@ import {
   withQuery,
 } from "../_shared/stripe.ts";
 import { fulfillCheckoutSession } from "../_shared/payments.ts";
+import { checkoutSessionParams, type PreparedOrder } from "../_shared/stripeParams.ts";
 
 const customerSchema = z.object({
   name: z.string().min(1).max(200),
@@ -136,124 +136,36 @@ Deno.serve(async (request) => {
         p_auth_user_id: actorId,
       });
       if (prepared.error) throw prepared.error;
-      const order = prepared.data as {
-        holdId: string;
-        organizationId: string;
-        eventId: string;
-        eventName: string;
-        currency: string;
-        subtotalMinor: number;
-        discountMinor: number;
-        feeMinor: number;
-        taxMinor: number;
-        totalMinor: number;
+      const order = prepared.data as PreparedOrder & {
         expiresAt: string;
         stripeAccount: string;
         stripeMode: string;
-        email: string;
         existingSession: string | null;
-        items: { name: string; quantity: number; unitPriceMinor: number }[];
       };
       assertModeMatches(order.stripeMode);
+      // A direct charge: the session (and the payment) lives on the promoter's own account.
+      const onAccount = { stripeAccount: order.stripeAccount };
       if (order.existingSession) {
-        const existing = await stripe().checkout.sessions.retrieve(order.existingSession);
+        const existing = await stripe().checkout.sessions.retrieve(
+          order.existingSession,
+          {},
+          onAccount,
+        );
         if (existing.status === "open" && existing.url) {
           return json({ redirectUrl: existing.url, sessionId: existing.id });
         }
         throw new Error("This checkout already finished. Start again to buy more tickets.");
       }
-      const currency = order.currency.toLowerCase();
-      const ticketsMinor = order.subtotalMinor - order.discountMinor;
-      const description = order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ");
-      // One line for the tickets (after any promo code) keeps Stripe's total equal to the hold's.
-      const lineItems = [
-        {
-          quantity: 1,
-          price_data: {
-            currency,
-            unit_amount: ticketsMinor,
-            product_data: {
-              name: `${order.eventName} tickets`,
-              description: description.slice(0, 500),
-            },
-          },
-        },
-        ...(order.feeMinor > 0
-          ? [
-              {
-                quantity: 1,
-                price_data: {
-                  currency,
-                  unit_amount: order.feeMinor,
-                  product_data: { name: "Service fee" },
-                },
-              },
-            ]
-          : []),
-        ...(order.taxMinor > 0
-          ? [
-              {
-                quantity: 1,
-                price_data: {
-                  currency,
-                  unit_amount: order.taxMinor,
-                  product_data: { name: "Tax" },
-                },
-              },
-            ]
-          : []),
-      ];
-      const metadata = {
-        hold_id: order.holdId,
-        organization_id: order.organizationId,
-        event_id: order.eventId,
-      };
-      // Signed-in fans pay as their own Stripe Customer: Checkout lists the cards they saved and
-      // offers to save this one. A lookup failure never blocks the sale; it falls back to guest.
-      let fanCustomerRef: string | null = null;
-      if (canSaveCards(actor)) {
-        try {
-          fanCustomerRef = await fanCustomer(
-            admin,
-            stripe(),
-            actor!,
-            order.stripeMode as "test" | "live",
-            true,
-          );
-        } catch (error) {
-          console.error("fan customer unavailable", error instanceof Error ? error.message : error);
-        }
-      }
       const session = await stripe().checkout.sessions.create(
-        {
-          mode: "payment",
-          ...(fanCustomerRef
-            ? {
-                customer: fanCustomerRef,
-                saved_payment_method_options: {
-                  payment_method_save: "enabled" as const,
-                  allow_redisplay_filters: ["always", "limited", "unspecified"] as (
-                    "always" | "limited" | "unspecified"
-                  )[],
-                },
-              }
-            : { customer_email: order.email }),
-          client_reference_id: order.holdId,
-          line_items: lineItems,
-          payment_intent_data: {
-            ...(order.feeMinor > 0 ? { application_fee_amount: order.feeMinor } : {}),
-            transfer_data: { destination: order.stripeAccount },
-            on_behalf_of: order.stripeAccount,
-            description: `${order.eventName}: ${description}`.slice(0, 1000),
-            metadata,
+        checkoutSessionParams(
+          order,
+          {
+            successUrl: withQuery(returnUrl, "checkout=success&session_id={CHECKOUT_SESSION_ID}"),
+            cancelUrl: withQuery(cancelUrl, "checkout=cancelled"),
           },
-          metadata,
-          success_url: withQuery(returnUrl, "checkout=success&session_id={CHECKOUT_SESSION_ID}"),
-          cancel_url: withQuery(cancelUrl, "checkout=cancelled"),
-          // Stripe's shortest allowed window; the hold was extended to outlast it.
-          expires_at: Math.floor(Date.now() / 1000) + 30 * 60 + 15,
-        },
-        { idempotencyKey: `checkout-${order.holdId}-${input.idempotencyKey}` },
+          Math.floor(Date.now() / 1000),
+        ),
+        { ...onAccount, idempotencyKey: `checkout-${order.holdId}-${input.idempotencyKey}` },
       );
       const attached = await admin.rpc("ticketing_attach_checkout_session", {
         p_hold: order.holdId,
@@ -270,9 +182,22 @@ Deno.serve(async (request) => {
       if (status.error) throw status.error;
       if ((status.data as { status: string }).status !== "pending") return json(status.data);
       // The webhook may be slow or misconfigured; Stripe's own record is just as trustworthy.
-      const session = await stripe().checkout.sessions.retrieve(input.sessionId);
+      // The session lives on the account of the organization whose hold it paid for.
+      const hold = await admin
+        .from("ticketing_inventory_holds")
+        .select("id")
+        .eq("provider_checkout_ref", input.sessionId)
+        .maybeSingle();
+      if (hold.error || !hold.data) return json(status.data);
+      const account = await admin.rpc("ticketing_hold_account", { p_hold: hold.data.id });
+      if (account.error || !account.data) return json(status.data);
+      const session = await stripe().checkout.sessions.retrieve(
+        input.sessionId,
+        {},
+        { stripeAccount: String(account.data) },
+      );
       if (session.status === "complete" && session.payment_status === "paid") {
-        await fulfillCheckoutSession(admin, session);
+        await fulfillCheckoutSession(admin, session, String(account.data));
         const again = await admin.rpc("ticketing_paid_checkout_status", {
           p_session: input.sessionId,
           p_idempotency_key: input.idempotencyKey,

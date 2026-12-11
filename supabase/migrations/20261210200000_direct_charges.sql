@@ -162,10 +162,11 @@ begin
   return result;
 end $$;
 
-create or replace function public.ticketing_note_application_fee(p_payment_ref text, p_fee_ref text, p_amount_minor bigint)
+-- Stripe's application fee object names the charge it came from.
+create or replace function public.ticketing_note_application_fee(p_charge_ref text, p_fee_ref text, p_amount_minor bigint)
 returns void language sql security definer set search_path = public as $$
   update public.ticketing_payments set application_fee_ref = p_fee_ref, updated_at = now()
-   where provider = 'stripe' and provider_reference = p_payment_ref and application_fee_ref is null
+   where provider = 'stripe' and provider_charge_ref = p_charge_ref and application_fee_ref is null
 $$;
 
 -- ---------------------------------------------------------------------------------------------
@@ -304,6 +305,37 @@ begin
   if org is not null then perform public.ticketing_sync_provider_state(org); end if;
   return org;
 end $$;
+
+-- A new account for an organization (for example after it disconnected the old one) starts connected.
+create or replace function public.ticketing_upsert_payout_account(p_org uuid, p_account text, p_fields jsonb)
+returns public.ticketing_payout_accounts language plpgsql security definer set search_path = public as $
+declare saved public.ticketing_payout_accounts%rowtype;
+begin
+  insert into public.ticketing_payout_accounts(organization_id,stripe_account,charges_enabled,payouts_enabled,
+    details_submitted,requirements_due,disabled_reason,default_currency,bank_name,bank_last4,instant_eligible)
+  values(p_org,p_account,coalesce((p_fields->>'chargesEnabled')::boolean,false),
+    coalesce((p_fields->>'payoutsEnabled')::boolean,false),coalesce((p_fields->>'detailsSubmitted')::boolean,false),
+    coalesce(p_fields->'requirementsDue','[]'::jsonb),nullif(p_fields->>'disabledReason',''),
+    upper(coalesce(nullif(p_fields->>'defaultCurrency',''),'USD')),nullif(p_fields->>'bankName',''),
+    nullif(p_fields->>'bankLast4',''),coalesce((p_fields->>'instantEligible')::boolean,false))
+  on conflict (organization_id) do update set
+    stripe_account=excluded.stripe_account,
+    disconnected_at=case when excluded.stripe_account is distinct from ticketing_payout_accounts.stripe_account
+      then null else ticketing_payout_accounts.disconnected_at end,
+    charges_enabled=case when p_fields ? 'chargesEnabled' then excluded.charges_enabled else ticketing_payout_accounts.charges_enabled end,
+    payouts_enabled=case when p_fields ? 'payoutsEnabled' then excluded.payouts_enabled else ticketing_payout_accounts.payouts_enabled end,
+    details_submitted=case when p_fields ? 'detailsSubmitted' then excluded.details_submitted else ticketing_payout_accounts.details_submitted end,
+    requirements_due=case when p_fields ? 'requirementsDue' then excluded.requirements_due else ticketing_payout_accounts.requirements_due end,
+    disabled_reason=case when p_fields ? 'disabledReason' then excluded.disabled_reason else ticketing_payout_accounts.disabled_reason end,
+    default_currency=case when p_fields ? 'defaultCurrency' then excluded.default_currency else ticketing_payout_accounts.default_currency end,
+    bank_name=case when p_fields ? 'bankName' then excluded.bank_name else ticketing_payout_accounts.bank_name end,
+    bank_last4=case when p_fields ? 'bankLast4' then excluded.bank_last4 else ticketing_payout_accounts.bank_last4 end,
+    instant_eligible=case when p_fields ? 'instantEligible' then excluded.instant_eligible else ticketing_payout_accounts.instant_eligible end,
+    updated_at=now()
+  returning * into saved;
+  perform public.ticketing_sync_provider_state(p_org);
+  return saved;
+end $;
 
 create or replace function public.ticketing_note_payout_fee(p_payout_ref text, p_fee_minor bigint)
 returns void language sql security definer set search_path = public as $$
