@@ -582,6 +582,12 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
     currency: "USD",
     stripeMode: "test",
     version: 1,
+    shareBps: 6000,
+    stripeBps: 290,
+    stripeFixed: 0.3,
+    instantBps: 100,
+    instantMin: 0.5,
+    instantPassThrough: true,
   } as const;
   const events: Event[] = BLUEPRINTS.map((blueprint, eventIndex) => {
     const eventDate = new Date(anchor.getTime() + blueprint.dayOffset * DAY_MS);

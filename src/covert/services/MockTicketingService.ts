@@ -60,21 +60,42 @@ const nowIso = () => new Date().toISOString();
 const shortTime = () => new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 const money = (value: number) => Math.round(value * 100) / 100;
 const DAY_MS = 86400000;
-/** How a demo card order's money splits: the platform defaults (60%, Stripe estimate 2.9% + 30¢). */
-const DEMO_SPLIT = { shareBps: 6000, stripeBps: 290, stripeFixedMinor: 30 };
-/** Stripe's instant payout price, passed on at cost. */
-const DEMO_INSTANT = { instantBps: 100, instantMinMinor: 50, instantPassThrough: true };
+/** EventLink's split and Stripe's instant price: the platform defaults (older demo data lacks them). */
+const SPLIT_DEFAULTS = {
+  shareBps: 6000,
+  stripeBps: 290,
+  stripeFixed: 0.3,
+  instantBps: 100,
+  instantMin: 0.5,
+  instantPassThrough: true,
+};
+/** The demo platform's money settings (what Platform › Fees saved). */
+const platformOf = (snap: TicketingSnapshot): PlatformFeeSettings => ({
+  ...SPLIT_DEFAULTS,
+  ...(snap.mockFinance?.platform || defaultFinance().platform),
+});
 /** A card order's split, in cents (EventLink's fee, Stripe's estimated fee, what the promoter gets). */
-const splitOf = (o: Order) =>
-  orderSplit(DEMO_SPLIT, {
-    netMinor: toMinor(o.subtotal - o.discount),
-    serviceFeeMinor: toMinor(o.serviceFee),
-  });
+const splitOf = (o: Order, platform: PlatformFeeSettings) =>
+  orderSplit(
+    {
+      shareBps: platform.shareBps,
+      stripeBps: platform.stripeBps,
+      stripeFixedMinor: toMinor(platform.stripeFixed),
+    },
+    { netMinor: toMinor(o.subtotal - o.discount), serviceFeeMinor: toMinor(o.serviceFee) },
+  );
 /** Demo stand-in for Stripe's settlement delay: sales become withdrawable after two days. */
 const SETTLE_MS = 2 * DAY_MS;
 
 const defaultFinance = (): MockFinanceState => ({
-  platform: { bps: 1000, fixed: 0.99, currency: "USD", stripeMode: "test", version: 1 },
+  platform: {
+    bps: 1000,
+    fixed: 0.99,
+    currency: "USD",
+    stripeMode: "test",
+    version: 1,
+    ...SPLIT_DEFAULTS,
+  },
   feeOverrides: {},
   payouts: [],
   platformPayouts: [],
@@ -1216,6 +1237,7 @@ export class MockTicketingService implements TicketingService {
 
   private financeFor(snap: TicketingSnapshot): FinanceOverview {
     const finance = snap.mockFinance || defaultFinance();
+    const platform = platformOf(snap);
     const now = Date.now();
     let available = 0;
     let pending = 0;
@@ -1224,7 +1246,7 @@ export class MockTicketingService implements TicketingService {
       // and Stripe's fee; refunds (service fee part included) come out of it.
       const amount =
         o.channel === "online"
-          ? splitOf(o).promoterNet / 100 - (o.refundedAmount || 0)
+          ? splitOf(o, platform).promoterNet / 100 - (o.refundedAmount || 0)
           : ticketNet(o) - (o.feeRefunded || 0);
       if (now - new Date(o.createdAt).getTime() >= SETTLE_MS) available += amount;
       else pending += amount;
@@ -1258,8 +1280,12 @@ export class MockTicketingService implements TicketingService {
         bps: finance.platform.bps,
         fixed: finance.platform.fixed,
         ...(finance.platform.cap != null ? { cap: finance.platform.cap } : {}),
-        ...DEMO_SPLIT,
-        ...DEMO_INSTANT,
+        shareBps: platform.shareBps,
+        stripeBps: platform.stripeBps,
+        stripeFixedMinor: toMinor(platform.stripeFixed),
+        instantBps: platform.instantBps,
+        instantMinMinor: toMinor(platform.instantMin),
+        instantPassThrough: platform.instantPassThrough,
       },
       payoutsInEventLink: true,
     };
@@ -1321,19 +1347,19 @@ export class MockTicketingService implements TicketingService {
       eventLinkFees: money(
         scoped
           .filter((o) => o.channel === "online")
-          .reduce((sum, o) => sum + splitOf(o).eventLinkFee, 0) / 100,
+          .reduce((sum, o) => sum + splitOf(o, platformOf(snap)).eventLinkFee, 0) / 100,
       ),
       stripeFees: money(
         scoped
           .filter((o) => o.channel === "online")
-          .reduce((sum, o) => sum + splitOf(o).stripeEstimate, 0) / 100,
+          .reduce((sum, o) => sum + splitOf(o, platformOf(snap)).stripeEstimate, 0) / 100,
       ),
       recentOrders: scoped
         .filter((o) => o.channel === "online")
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
         .slice(0, 50)
         .map((o) => {
-          const split = splitOf(o);
+          const split = splitOf(o, platformOf(snap));
           return {
             orderId: o.id,
             eventId: o.eventId,
@@ -1394,6 +1420,7 @@ export class MockTicketingService implements TicketingService {
 
   private platformFor(snap: TicketingSnapshot, range: FinanceRange = {}): PlatformOverview {
     const finance = snap.mockFinance || defaultFinance();
+    const platform = platformOf(snap);
     const from = range.from ? new Date(range.from).getTime() : -Infinity;
     const to = range.to ? new Date(range.to).getTime() : Infinity;
     const online = snap.orders.filter((o) => isPaidOrder(o) && o.channel === "online");
@@ -1414,8 +1441,8 @@ export class MockTicketingService implements TicketingService {
     let available = 0,
       pending = 0;
     online.forEach((o) => {
-      // The platform keeps every fee; organizations cover fee refunds.
-      const net = o.serviceFee;
+      // Card orders are direct charges: EventLink's balance gets its application fee.
+      const net = splitOf(o, platform).eventLinkFee / 100;
       if (now - new Date(o.createdAt).getTime() >= SETTLE_MS) available += net;
       else pending += net;
     });
@@ -1423,7 +1450,7 @@ export class MockTicketingService implements TicketingService {
       .filter((p) => p.status !== "failed" && p.status !== "canceled")
       .reduce((s, p) => s + p.amount, 0);
     return {
-      settings: structuredClone(finance.platform),
+      settings: structuredClone(platform),
       configured: true,
       balance: {
         available: money(Math.max(available - withdrawn, 0)),
@@ -1477,6 +1504,8 @@ export class MockTicketingService implements TicketingService {
         throw new Error("Fee settings changed elsewhere; refresh and try again.");
       if (settings.bps < 0 || settings.bps > 3000)
         throw new Error("The percentage must be between 0% and 30%.");
+      if (settings.shareBps < 0 || settings.shareBps > 10000)
+        throw new Error("EventLink's share must be between 0% and 100%.");
       draft.mockFinance.platform = { ...settings, version: current.version + 1 };
     });
     return this.platformFor(snapshot);
@@ -1681,7 +1710,7 @@ export class MockTicketingService implements TicketingService {
       fees:
         order.channel === "online"
           ? (() => {
-              const split = splitOf(order);
+              const split = splitOf(order, platformOf(current));
               return {
                 serviceFee: order.serviceFee,
                 eventLinkFee: split.eventLinkFee / 100,

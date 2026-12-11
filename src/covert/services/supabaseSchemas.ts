@@ -342,6 +342,12 @@ export const platformOverviewSchema = z.object({
       currency: z.string(),
       stripe_mode: z.enum(["off", "test", "live"]),
       version: z.coerce.number(),
+      platform_fee_share_bps: z.coerce.number().catch(6000),
+      stripe_fee_estimate_bps: z.coerce.number().catch(290),
+      stripe_fee_estimate_fixed_minor: z.coerce.number().catch(30),
+      instant_payout_fee_bps: z.coerce.number().catch(100),
+      instant_payout_fee_min_minor: z.coerce.number().catch(50),
+      instant_payout_pass_through: z.boolean().catch(true),
     }),
     organizations: z.array(
       z.object({

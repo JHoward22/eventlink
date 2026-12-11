@@ -21,6 +21,14 @@ const inputSchema = z.discriminatedUnion("action", [
     fixedMinor: z.number().int().min(0).max(10000),
     capMinor: z.number().int().min(0).nullable(),
     stripeMode: z.enum(["off", "test", "live"]),
+    // EventLink's share of the service fee after the estimated Stripe fee, and Stripe's instant
+    // payout price (same limits as the database checks).
+    shareBps: z.number().int().min(0).max(10000),
+    stripeBps: z.number().int().min(0).max(2000),
+    stripeFixedMinor: z.number().int().min(0).max(1000),
+    instantBps: z.number().int().min(0).max(1000),
+    instantMinMinor: z.number().int().min(0).max(10000),
+    instantPassThrough: z.boolean(),
     version: z.number().int().min(0),
     ...range,
   }),
@@ -89,11 +97,18 @@ Deno.serve(async (request) => {
           );
         }
       }
-      const saved = await user.rpc("ticketing_update_platform_fees", {
+      // One save for every money setting, so the buyer fee and EventLink's share never drift.
+      const saved = await user.rpc("ticketing_update_platform_settings", {
         p_bps: input.bps,
         p_fixed_minor: input.fixedMinor,
         p_cap_minor: input.capMinor,
         p_stripe_mode: input.stripeMode,
+        p_share_bps: input.shareBps,
+        p_stripe_bps: input.stripeBps,
+        p_stripe_fixed_minor: input.stripeFixedMinor,
+        p_instant_bps: input.instantBps,
+        p_instant_min_minor: input.instantMinMinor,
+        p_instant_pass_through: input.instantPassThrough,
         p_version: input.version,
       });
       if (saved.error) throw saved.error;

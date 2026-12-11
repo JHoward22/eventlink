@@ -36,6 +36,13 @@ begin
   end;
 end $$;
 
+-- The shipped defaults (migration 20261210300000) are exactly the tested numbers.
+select pg_temp.expect_true('shipped defaults: $15 ticket is fee $2.49, EventLink $1.01, Stripe estimate $0.81',
+  $$public.ticketing_service_fee(null, 1500, 1) = 249 and public.ticketing_stripe_fee_estimate(1749) = 81
+    and public.ticketing_application_fee(249, 1749) = 101
+    and (select service_fee_cap_minor is null and instant_payout_fee_bps = 100 and instant_payout_fee_min_minor = 50
+           and instant_payout_pass_through from public.ticketing_platform_settings where id)$$);
+
 -- 10% + $0.99, no cap; EventLink keeps 60% after a 2.9% + 30¢ Stripe estimate.
 update public.ticketing_platform_settings set service_fee_bps = 1000, service_fee_fixed_minor = 99,
   service_fee_cap_minor = null, platform_fee_share_bps = 6000, stripe_fee_estimate_bps = 290,
@@ -172,8 +179,8 @@ select pg_temp.expect_true('finance summary totals EventLink''s and Stripe''s fe
   $$(public.ticketing_finance_summary(null, null, null, pg_temp.v('alpha')::uuid) ->> 'eventLinkFeesMinor')::bigint = 158
     and (public.ticketing_finance_summary(null, null, null, pg_temp.v('alpha')::uuid) ->> 'stripeFeesMinor')::bigint = 136
     and jsonb_array_length(public.ticketing_finance_summary(null, null, null, pg_temp.v('alpha')::uuid) -> 'recentOrders') = 1$$);
-select pg_temp.expect_error('fee split settings are for the platform owner only',
-  $$select public.ticketing_update_fee_split(10000, 0, 0, 0, 0, false, 0)$$, 'access denied');
+select pg_temp.expect_error('platform money settings are for the platform owner only',
+  $$select public.ticketing_update_platform_settings(0, 0, null, 'off', 10000, 0, 0, 0, 0, false, 0)$$, 'access denied');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
 select pg_temp.expect_error('beta can''t list alpha''s disputes', $$select public.ticketing_list_disputes(pg_temp.v('alpha')::uuid)$$, 'access denied');
@@ -182,6 +189,27 @@ select pg_temp.expect_true('beta''s own list is empty', $$jsonb_array_length(pub
 select pg_temp.expect_error('beta can''t read alpha''s order fees', $$select public.ticketing_order_details(pg_temp.v('order')::uuid)$$, 'access denied');
 select pg_temp.expect_error('signed-in users can''t call the money functions directly',
   $$select public.ticketing_application_fee(1000, 5000)$$, 'permission denied');
+reset role;
+
+-- Platform owner: one save for every money setting, versioned, within the limits.
+insert into public.ticketing_platform_admins(user_id) values ('00000000-0000-0000-0000-0000000000b1');
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
+insert into t select 'version', version::text from public.ticketing_platform_settings where id;
+select pg_temp.expect_true('the platform owner saves every money setting at once',
+  format($q$(public.ticketing_update_platform_settings(900, 89, 2000, 'test', 5500, 300, 31, 120, 60, false, %s)).platform_fee_share_bps = 5500$q$,
+         pg_temp.v('version')));
+select pg_temp.expect_true('all of it was saved',
+  $$(select service_fee_bps = 900 and service_fee_fixed_minor = 89 and service_fee_cap_minor = 2000 and stripe_fee_estimate_bps = 300
+      and stripe_fee_estimate_fixed_minor = 31 and instant_payout_fee_bps = 120 and instant_payout_fee_min_minor = 60
+      and not instant_payout_pass_through from public.ticketing_platform_settings where id)$$);
+select pg_temp.expect_error('a stale version is refused',
+  format($q$select public.ticketing_update_platform_settings(1000, 99, null, 'test', 6000, 290, 30, 100, 50, true, %s)$q$,
+         pg_temp.v('version')),
+  'changed elsewhere');
+select pg_temp.expect_error('a share over 100% is refused',
+  $$select public.ticketing_update_platform_settings(1000, 99, null, 'test', 10001, 290, 30, 100, 50, true,
+      (select version from public.ticketing_platform_settings where id))$$,
+  'share_check');
 reset role;
 
 select n, case when ok then 'PASS' else 'FAIL' end as result, check_name, left(coalesce(detail, ''), 90) as detail from results order by n;

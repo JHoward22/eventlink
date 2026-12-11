@@ -146,6 +146,39 @@ describe("MockTicketingService contract", () => {
     ).rejects.toThrow(/valid email/);
   });
 
+  test("platform money settings round-trip and Finances follows them", async () => {
+    const service = new MockTicketingService();
+    await service.resetDemo();
+    const before = await service.getPlatformOverview({});
+    expect(before.settings).toMatchObject({
+      bps: 1000,
+      fixed: 0.99,
+      shareBps: 6000,
+      stripeBps: 290,
+      stripeFixed: 0.3,
+    });
+    const saved = await service.updatePlatformFees({
+      ...before.settings,
+      shareBps: 5000,
+      instantMin: 0.75,
+      instantPassThrough: false,
+    });
+    expect(saved.settings).toMatchObject({
+      shareBps: 5000,
+      instantMin: 0.75,
+      instantPassThrough: false,
+    });
+    const finance = await service.getFinanceOverview();
+    expect(finance.fee).toMatchObject({
+      shareBps: 5000,
+      instantMinMinor: 75,
+      instantPassThrough: false,
+    });
+    await expect(
+      service.updatePlatformFees({ ...saved.settings, shareBps: 10001 }),
+    ).rejects.toThrow(/share/);
+  });
+
   test("the demo owner has no invitations to answer", async () => {
     const service = new MockTicketingService();
     await service.resetDemo();

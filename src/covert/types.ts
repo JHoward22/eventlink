@@ -510,6 +510,15 @@ export interface PlatformFeeSettings {
   currency: string;
   stripeMode: "off" | "test" | "live";
   version: number;
+  /** EventLink's share (basis points) of the service fee left after the estimated Stripe fee. */
+  shareBps: number;
+  /** Estimated Stripe card fee: basis points of the charge plus a fixed amount (dollars). */
+  stripeBps: number;
+  stripeFixed: number;
+  /** Stripe's instant payout price: basis points with a minimum (dollars); passed on when set. */
+  instantBps: number;
+  instantMin: number;
+  instantPassThrough: boolean;
 }
 
 export interface PlatformOverview {

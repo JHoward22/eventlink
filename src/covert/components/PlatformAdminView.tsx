@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowDownToLine, RefreshCcw, ShieldCheck, X } from "lucide-react";
 import type { PlatformFeeSettings, PlatformOverview } from "../types";
 import { getTicketingService } from "../services";
-import { serviceFeeFor } from "../fees";
+import { orderSplit, serviceFeeFor, toMinor } from "../fees";
 import {
   Button,
   Card,
@@ -15,10 +15,6 @@ import { formatDay } from "../dates";
 
 const money = (value: number, currency = "USD") =>
   new Intl.NumberFormat("en-US", { style: "currency", currency }).format(value);
-
-/** Stripe's standard US card price, used only for the estimate on this page. */
-const STRIPE_PERCENT = 0.029;
-const STRIPE_FIXED = 0.3;
 
 const RANGES = [
   { id: "30d", label: "30 days", days: 30 },
@@ -50,6 +46,12 @@ export function PlatformAdminView({
     fixed: string;
     cap: string;
     mode: PlatformFeeSettings["stripeMode"];
+    share: string;
+    stripePercent: string;
+    stripeFixed: string;
+    instantPercent: string;
+    instantMin: string;
+    passThrough: boolean;
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [withdrawOpen, setWithdrawOpen] = useState(false);
@@ -69,6 +71,12 @@ export function PlatformAdminView({
             fixed: next.settings.fixed.toFixed(2),
             cap: next.settings.cap != null ? next.settings.cap.toFixed(2) : "",
             mode: next.settings.stripeMode,
+            share: String(next.settings.shareBps / 100),
+            stripePercent: String(next.settings.stripeBps / 100),
+            stripeFixed: next.settings.stripeFixed.toFixed(2),
+            instantPercent: String(next.settings.instantBps / 100),
+            instantMin: next.settings.instantMin.toFixed(2),
+            passThrough: next.settings.instantPassThrough,
           },
       );
       setError(null);
@@ -86,6 +94,12 @@ export function PlatformAdminView({
         bps: Math.round(Number(form.percent || 0) * 100),
         fixed: Number(form.fixed || 0),
         cap: form.cap.trim() === "" ? undefined : Number(form.cap),
+        shareBps: Math.round(Number(form.share || 0) * 100),
+        stripeBps: Math.round(Number(form.stripePercent || 0) * 100),
+        stripeFixed: Number(form.stripeFixed || 0),
+        instantBps: Math.round(Number(form.instantPercent || 0) * 100),
+        instantMin: Number(form.instantMin || 0),
+        instantPassThrough: form.passThrough,
       }
     : null;
   const draftValid =
@@ -95,18 +109,43 @@ export function PlatformAdminView({
     draft.bps <= 3000 &&
     draft.fixed >= 0 &&
     draft.fixed <= 100 &&
-    (draft.cap == null || draft.cap >= 0);
+    (draft.cap == null || draft.cap >= 0) &&
+    draft.shareBps >= 0 &&
+    draft.shareBps <= 10000 &&
+    draft.stripeBps >= 0 &&
+    draft.stripeBps <= 2000 &&
+    draft.stripeFixed >= 0 &&
+    draft.stripeFixed <= 10 &&
+    draft.instantBps >= 0 &&
+    draft.instantBps <= 1000 &&
+    draft.instantMin >= 0 &&
+    draft.instantMin <= 100;
+  // The real split (direct charges): the buyer pays ticket + fee on the promoter's account, Stripe
+  // takes its fee there, and EventLink's share of what's left of the fee arrives as its fee.
   const fee = draft && draftValid ? serviceFeeFor(draft, example, 1) : 0;
-  const buyerPays = example + fee;
-  const stripeCost =
-    buyerPays > 0 ? Math.round((buyerPays * STRIPE_PERCENT + STRIPE_FIXED) * 100) / 100 : 0;
-  const yourNet = Math.round((fee - stripeCost) * 100) / 100;
+  const split =
+    draft && draftValid
+      ? orderSplit(
+          {
+            shareBps: draft.shareBps,
+            stripeBps: draft.stripeBps,
+            stripeFixedMinor: toMinor(draft.stripeFixed),
+          },
+          { netMinor: toMinor(example), serviceFeeMinor: toMinor(fee) },
+        )
+      : { chargeTotal: 0, eventLinkFee: 0, stripeEstimate: 0, promoterNet: 0 };
   const changed =
     data && draft
       ? draft.bps !== data.settings.bps ||
         Math.round(draft.fixed * 100) !== Math.round(data.settings.fixed * 100) ||
         (draft.cap ?? null) !== (data.settings.cap ?? null) ||
-        form?.mode !== data.settings.stripeMode
+        form?.mode !== data.settings.stripeMode ||
+        draft.shareBps !== data.settings.shareBps ||
+        draft.stripeBps !== data.settings.stripeBps ||
+        toMinor(draft.stripeFixed) !== toMinor(data.settings.stripeFixed) ||
+        draft.instantBps !== data.settings.instantBps ||
+        toMinor(draft.instantMin) !== toMinor(data.settings.instantMin) ||
+        draft.instantPassThrough !== data.settings.instantPassThrough
       : false;
 
   const save = async () => {
@@ -122,6 +161,12 @@ export function PlatformAdminView({
         ...(draft.cap != null ? { cap: draft.cap } : {}),
         currency: data.settings.currency,
         stripeMode: form.mode,
+        shareBps: draft.shareBps,
+        stripeBps: draft.stripeBps,
+        stripeFixed: draft.stripeFixed,
+        instantBps: draft.instantBps,
+        instantMin: draft.instantMin,
+        instantPassThrough: draft.instantPassThrough,
         version: data.settings.version,
       });
       setData(next);
@@ -255,6 +300,96 @@ export function PlatformAdminView({
                   </label>
                 </div>
 
+                <div className="space-y-1">
+                  <p className="text-[12px] font-semibold text-[#F0F1F5]">EventLink's share</p>
+                  <p className="text-[11px] text-[#676C7A]">
+                    Card sales are paid on each promoter's own Stripe account. EventLink keeps this
+                    share of the service fee left after Stripe's estimated card fee; the promoter
+                    keeps the rest.
+                  </p>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-[#8C92A0]">Share %</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      value={form.share}
+                      onChange={(e) => setForm({ ...form, share: e.target.value })}
+                      className="co-input"
+                      aria-label="EventLink share percent"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-[#8C92A0]">Stripe est. %</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.stripePercent}
+                      onChange={(e) => setForm({ ...form, stripePercent: e.target.value })}
+                      className="co-input"
+                      aria-label="Stripe fee estimate percent"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-[#8C92A0]">+ per charge</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.stripeFixed}
+                      onChange={(e) => setForm({ ...form, stripeFixed: e.target.value })}
+                      className="co-input"
+                      aria-label="Stripe fee estimate per charge"
+                    />
+                  </label>
+                </div>
+
+                <div className="space-y-1">
+                  <p className="text-[12px] font-semibold text-[#F0F1F5]">Instant payouts</p>
+                  <p className="text-[11px] text-[#676C7A]">
+                    Stripe's price for a promoter's instant payout. When passed on, promoters pay
+                    exactly this, nothing added.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-[#8C92A0]">Stripe %</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.instantPercent}
+                      onChange={(e) => setForm({ ...form, instantPercent: e.target.value })}
+                      className="co-input"
+                      aria-label="Instant payout percent"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-semibold text-[#8C92A0]">Minimum</span>
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.instantMin}
+                      onChange={(e) => setForm({ ...form, instantMin: e.target.value })}
+                      className="co-input"
+                      aria-label="Instant payout minimum"
+                    />
+                  </label>
+                </div>
+                <label className="flex items-center gap-2 text-[12px] text-[#F0F1F5]">
+                  <input
+                    type="checkbox"
+                    checked={form.passThrough}
+                    onChange={(e) => setForm({ ...form, passThrough: e.target.checked })}
+                    aria-label="Pass Stripe's instant payout cost on to promoters"
+                  />
+                  Pass Stripe's instant payout cost on to promoters
+                </label>
+
                 <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[#101218] p-3 text-[12px] tabular-nums">
                   <label className="flex items-center justify-between gap-2 text-[#8C92A0]">
                     <span>Example ticket price</span>
@@ -268,22 +403,23 @@ export function PlatformAdminView({
                       aria-label="Example ticket price"
                     />
                   </label>
-                  <Row label="Buyer pays" value={money(buyerPays, currency)} strong />
-                  <Row label="Promoter gets" value={money(example, currency)} />
-                  <Row label="Your service fee" value={money(fee, currency)} />
+                  <Row label="Buyer pays" value={money(split.chargeTotal / 100, currency)} strong />
+                  <Row label="Service fee" value={money(fee, currency)} />
                   <Row
-                    label="Stripe's cost (est. 2.9% + 30¢ of the charge)"
-                    value={`−${money(stripeCost, currency)}`}
+                    label="Stripe's fee (est., paid by the promoter)"
+                    value={`−${money(split.stripeEstimate / 100, currency)}`}
                   />
                   <Row
-                    label="You keep"
-                    value={money(yourNet, currency)}
+                    label="EventLink keeps"
+                    value={money(split.eventLinkFee / 100, currency)}
                     strong
-                    tone={yourNet < 0 ? "text-red-300" : "text-[#34D399]"}
+                    tone="text-[#34D399]"
                   />
-                  {yourNet < 0 && (
+                  <Row label="Promoter receives" value={money(split.promoterNet / 100, currency)} />
+                  {split.eventLinkFee === 0 && fee > 0 && (
                     <p className="text-[11px] text-red-300">
-                      At this price the fee doesn't cover Stripe's cost.
+                      At this price the fee doesn't cover Stripe's estimated cost, so EventLink
+                      keeps nothing.
                     </p>
                   )}
                 </div>
@@ -312,7 +448,8 @@ export function PlatformAdminView({
 
                 {!draftValid && (
                   <p className="text-[11px] text-red-300">
-                    The percent must be 0 to 30 and amounts can't be negative.
+                    The fee percent must be 0 to 30, the share 0 to 100, and amounts can't be
+                    negative.
                   </p>
                 )}
                 <Button
