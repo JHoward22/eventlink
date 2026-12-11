@@ -18,7 +18,9 @@ import {
   XCircle,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { AccessInfo, Event, TicketRecord } from "../types";
+import { AccessInfo, DoorPlatform, Event, ExternalTicket, TicketRecord } from "../types";
+import { PlatformBadge } from "./PlatformBadge";
+import { admissionsLabel } from "../scanLog";
 import { GuideView } from "./GuideView";
 import { resolveEventImage } from "../eventAssets";
 import {
@@ -36,7 +38,34 @@ export interface ScanOutcome {
   title: string;
   subtitle: string;
   ticket?: TicketRecord;
+  platform?: DoorPlatform;
+  externalOrderRef?: string;
+  externalTicketId?: string;
+  holderName?: string;
+  admissions?: number;
+  admitted?: number;
+  /** A code on no list (a Posh QR, say): staff can search the guest list instead. */
+  unknownCode?: boolean;
 }
+
+/** One row of the door's guest search: an EventLink ticket or an imported Eventbrite/Posh guest. */
+type GuestRow =
+  | {
+      kind: "eventlink";
+      id: string;
+      name: string;
+      detail: string;
+      inside: boolean;
+      ticket: TicketRecord;
+    }
+  | {
+      kind: "external";
+      id: string;
+      name: string;
+      detail: string;
+      inside: boolean;
+      guest: ExternalTicket;
+    };
 
 /** Door scanner staff see the scanner help (used when the app hasn't said who's scanning). */
 const DOOR_ONLY_ACCESS: AccessInfo = {
@@ -59,6 +88,9 @@ export function DoorStaffLayout({
   onSignOut,
   loadError,
   access,
+  onLoadExternalGuests,
+  onCheckInExternal,
+  onUndoExternalCheckIn,
 }: {
   events: Event[];
   tickets: TicketRecord[];
@@ -81,6 +113,10 @@ export function DoorStaffLayout({
   loadError?: string | null;
   /** Who's scanning, so the Guide shows the help their access covers. */
   access?: AccessInfo;
+  /** Guests imported from Eventbrite and Posh for this event (checked in by name or barcode). */
+  onLoadExternalGuests?: (eventId: string) => Promise<ExternalTicket[]>;
+  onCheckInExternal?: (externalTicketId: string, eventId: string) => Promise<ScanOutcome>;
+  onUndoExternalCheckIn?: (eventId: string, externalTicketId: string) => Promise<void>;
 }) {
   const liveEvents = events.filter(
     (e) => e.status !== "Draft" && e.status !== "Ended" && !e.isPast && !e.isTemplate,
@@ -155,6 +191,22 @@ export function DoorStaffLayout({
     };
   }, []);
 
+  // Eventbrite and Posh guests for this door, refreshed after each of their check-ins.
+  const [externalGuests, setExternalGuests] = useState<ExternalTicket[]>([]);
+  const loadExternalGuests = async (eventId: string | undefined) => {
+    if (!eventId || !onLoadExternalGuests) return;
+    try {
+      setExternalGuests(await onLoadExternalGuests(eventId));
+    } catch {
+      // The door still works for EventLink tickets; the list loads again on the next action.
+    }
+  };
+  useEffect(() => {
+    setExternalGuests([]);
+    void loadExternalGuests(activeEvent?.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeEvent?.id]);
+
   if (!activeEvent) {
     return (
       <MobileScreen
@@ -210,11 +262,39 @@ export function DoorStaffLayout({
     const clean = codeRaw.trim();
     if (!clean) return;
     setIsScanning(true);
-    const outcome = await onScanTicket(clean, activeEvent.id);
+    let outcome: ScanOutcome;
+    try {
+      outcome = await onScanTicket(clean, activeEvent.id);
+    } catch (cause) {
+      outcome = {
+        status: "error",
+        title: "Not checked in",
+        subtitle: cause instanceof Error ? cause.message : "Try again.",
+      };
+    }
     hapticFeedback(outcome.status === "success" ? "success" : "error");
     setScanResult(outcome);
     if (outcome.status === "success") setManualCode("");
+    if (outcome.platform === "eventbrite" || outcome.platform === "posh")
+      void loadExternalGuests(activeEvent.id);
     setIsScanning(false);
+  };
+
+  const checkInExternal = async (guest: ExternalTicket) => {
+    if (!onCheckInExternal) return;
+    let outcome: ScanOutcome;
+    try {
+      outcome = await onCheckInExternal(guest.id, activeEvent.id);
+    } catch (cause) {
+      outcome = {
+        status: "error",
+        title: "Not checked in",
+        subtitle: cause instanceof Error ? cause.message : "Try again.",
+      };
+    }
+    hapticFeedback(outcome.status === "success" ? "success" : "error");
+    setScanResult(outcome);
+    await loadExternalGuests(activeEvent.id);
   };
 
   const startLiveCameraScan = async () => {
@@ -533,6 +613,7 @@ export function DoorStaffLayout({
   }
 
   if (doorSubPage === "history") {
+    const externalInside = externalGuests.filter((g) => g.admitted > 0);
     return (
       <MobileScreen
         header={
@@ -544,13 +625,39 @@ export function DoorStaffLayout({
         }
       >
         <div>
-          {scannedTickets.length === 0 ? (
+          {scannedTickets.length === 0 && externalInside.length === 0 ? (
             <Card className="py-12 text-center space-y-2">
               <History size={32} className="mx-auto text-zinc-600" />
               <p className="text-sm text-zinc-400">No tickets checked in yet for this show.</p>
             </Card>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+              {externalInside.map((guest) => (
+                <Card key={guest.id} className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2">
+                      <PlatformBadge platform={guest.platform} />
+                      <p className="font-bold text-[15px] truncate">{guest.holderName}</p>
+                    </div>
+                    <p className="text-[12px] text-[#8C92A0] truncate tabular-nums">
+                      {guest.orderRef} · {admissionsLabel(guest.admitted, guest.admissions)}
+                    </p>
+                  </div>
+                  {onUndoExternalCheckIn && (
+                    <Button
+                      variant="ghost"
+                      onClick={async () => {
+                        await onUndoExternalCheckIn(activeEvent.id, guest.id);
+                        await loadExternalGuests(activeEvent.id);
+                      }}
+                      className="text-red-400 hover:text-red-300 text-xs shrink-0"
+                    >
+                      <RotateCcw size={15} />
+                      Undo
+                    </Button>
+                  )}
+                </Card>
+              ))}
               {scannedTickets.map((tk) => (
                 <Card key={tk.id} className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -624,14 +731,40 @@ export function DoorStaffLayout({
   }
 
   if (doorSubPage === "search") {
-    const filtered = eventTickets.filter((t) => {
+    const q = searchQuery.trim().toLowerCase();
+    const rows: GuestRow[] = [
+      ...eventTickets.map((t) => ({
+        kind: "eventlink" as const,
+        id: t.id,
+        name: t.customerName,
+        detail: `${t.tierName} · ${t.code}`,
+        inside: t.checkedIn,
+        ticket: t,
+        haystack: [t.customerName, t.customerPhone, t.customerEmail, t.code, t.orderId],
+      })),
+      ...externalGuests.map((g) => ({
+        kind: "external" as const,
+        id: g.id,
+        name: g.holderName,
+        detail: [
+          g.orderRef,
+          g.ticketType,
+          g.status === "valid" ? admissionsLabel(g.admitted, g.admissions) : g.status,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        inside: g.admitted >= g.admissions,
+        guest: g,
+        haystack: [g.holderName, g.email, g.phone, g.orderRef, g.barcode],
+      })),
+    ];
+    const insideCount = rows.filter((r) => r.inside).length;
+    const filtered = rows.filter((r) => {
       const matchesQuery =
-        t.customerName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        t.customerPhone.includes(searchQuery) ||
-        t.code.toLowerCase().includes(searchQuery.toLowerCase());
+        !q || r.haystack.some((value) => (value || "").toLowerCase().includes(q));
       if (!matchesQuery) return false;
-      if (scanFilter === "scanned") return t.checkedIn;
-      if (scanFilter === "not-scanned") return !t.checkedIn;
+      if (scanFilter === "scanned") return r.inside;
+      if (scanFilter === "not-scanned") return !r.inside;
       return true;
     });
     return (
@@ -654,11 +787,10 @@ export function DoorStaffLayout({
               autoFocus
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search name, phone, or code..."
+              placeholder="Search name, email, phone, order or code..."
               className="co-input pl-10"
             />
           </div>
-          {/* Posh segment control */}
           <div className="flex items-center justify-between gap-3">
             <div className="posh-tab-bar min-w-0 flex-1">
               <button
@@ -666,61 +798,89 @@ export function DoorStaffLayout({
                 onClick={() => setScanFilter("all")}
                 className={scanFilter === "all" ? "is-active" : ""}
               >
-                All ({eventTickets.length})
+                All ({rows.length})
               </button>
               <button
                 type="button"
                 onClick={() => setScanFilter("scanned")}
                 className={scanFilter === "scanned" ? "is-active" : ""}
               >
-                Scanned ({scannedTickets.length})
+                Scanned ({insideCount})
               </button>
               <button
                 type="button"
                 onClick={() => setScanFilter("not-scanned")}
                 className={scanFilter === "not-scanned" ? "is-active" : ""}
               >
-                Not scanned ({eventTickets.length - scannedTickets.length})
+                Not scanned ({rows.length - insideCount})
               </button>
             </div>
           </div>
           <div className="space-y-2.5">
-            {filtered.map((tk) => (
-              <div
-                key={tk.id}
-                className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111111] px-4 py-3.5"
-              >
-                <div className="min-w-0 flex items-center gap-3">
-                  <div
-                    className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${tk.checkedIn ? "bg-[#56D99F]/15 text-[#56D99F]" : "bg-white/[0.06] text-white/40"}`}
-                  >
-                    <User size={16} />
+            {filtered.map((row) => {
+              const platform: DoorPlatform =
+                row.kind === "eventlink" ? "eventlink" : row.guest.platform;
+              const blocked = row.kind === "external" && row.guest.status !== "valid";
+              return (
+                <div
+                  key={row.id}
+                  className="flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111111] px-4 py-3.5"
+                >
+                  <div className="min-w-0 flex items-center gap-3">
+                    <div
+                      className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${row.inside ? "bg-[#56D99F]/15 text-[#56D99F]" : "bg-white/[0.06] text-white/40"}`}
+                    >
+                      <User size={16} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <p className="font-bold text-[14px] text-white truncate">{row.name}</p>
+                        <PlatformBadge platform={platform} />
+                      </div>
+                      <p className="text-[11px] text-white/35 truncate tabular-nums">
+                        {row.detail}
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0">
-                    <p className="font-bold text-[14px] text-white truncate">{tk.customerName}</p>
-                    <p className="text-[11px] text-white/35 truncate tabular-nums">
-                      {tk.tierName} · {tk.code}
-                    </p>
-                  </div>
+                  {row.inside ? (
+                    <span className="shrink-0 rounded-full bg-[#56D99F]/12 px-2.5 py-1 text-[11px] font-bold text-[#56D99F]">
+                      Scanned
+                    </span>
+                  ) : blocked ? (
+                    <span className="shrink-0 rounded-full bg-red-400/10 px-2.5 py-1 text-[11px] font-bold text-red-300">
+                      {row.kind === "external" && row.guest.status === "refunded"
+                        ? "Refunded"
+                        : "Cancelled"}
+                    </span>
+                  ) : row.kind === "external" && !onCheckInExternal ? null : (
+                    <Button
+                      variant="primary"
+                      className="min-h-[36px] px-4 text-[12px] shrink-0"
+                      onClick={async () => {
+                        if (row.kind === "external") {
+                          await checkInExternal(row.guest);
+                          return;
+                        }
+                        try {
+                          const out = await onCheckInTicket(row.ticket.id, activeEvent.id);
+                          hapticFeedback(out.status === "success" ? "success" : "error");
+                          setScanResult(out);
+                        } catch (cause) {
+                          hapticFeedback("error");
+                          setScanResult({
+                            status: "error",
+                            title: "Not checked in",
+                            subtitle: cause instanceof Error ? cause.message : "Try again.",
+                          });
+                        }
+                      }}
+                    >
+                      Scan In
+                    </Button>
+                  )}
                 </div>
-                {tk.checkedIn ? (
-                  <span className="shrink-0 rounded-full bg-[#56D99F]/12 px-2.5 py-1 text-[11px] font-bold text-[#56D99F]">
-                    Scanned
-                  </span>
-                ) : (
-                  <Button
-                    variant="primary"
-                    className="min-h-[36px] px-4 text-[12px] shrink-0"
-                    onClick={async () => {
-                      const out = await onCheckInTicket(tk.id, activeEvent.id);
-                      hapticFeedback(out.status === "success" ? "success" : "error");
-                    }}
-                  >
-                    Scan In
-                  </Button>
-                )}
-              </div>
-            ))}
+              );
+            })}
             {filtered.length === 0 && (
               <div className="rounded-2xl border border-white/[0.07] bg-[#111111] py-12 text-center">
                 <p className="text-[13px] text-white/35">
@@ -884,9 +1044,19 @@ export function DoorStaffLayout({
                   <p className="text-xs font-bold text-[#34D399] uppercase tracking-wider">
                     {scanResult.title}
                   </p>
+                  {scanResult.platform && (
+                    <div className="mt-1 flex justify-center">
+                      <PlatformBadge platform={scanResult.platform} />
+                    </div>
+                  )}
                   <p className="text-xl font-bold text-[#F0F1F5] mt-0.5">
-                    {scanResult.ticket?.customerName}
+                    {scanResult.ticket?.customerName || scanResult.holderName}
                   </p>
+                  {scanResult.externalOrderRef && (
+                    <p className="text-[12px] text-[#8C92A0] mt-0.5 tabular-nums">
+                      Order {scanResult.externalOrderRef}
+                    </p>
+                  )}
                   <p className="text-[13px] text-[#C8CDD8] mt-0.5">{scanResult.subtitle}</p>
                   {scanResult.ticket?.seatOrTable && (
                     <p className="text-[12px] font-semibold text-[#F5A524] mt-1">
@@ -915,8 +1085,37 @@ export function DoorStaffLayout({
                   <p className="text-xs font-bold text-[#F87171] uppercase tracking-wider">
                     {scanResult.title}
                   </p>
+                  {scanResult.platform && scanResult.platform !== "unknown" && (
+                    <div className="mt-1 flex justify-center">
+                      <PlatformBadge platform={scanResult.platform} />
+                    </div>
+                  )}
+                  {(scanResult.ticket?.customerName || scanResult.holderName) && (
+                    <p className="text-[15px] font-bold text-[#F0F1F5] mt-1">
+                      {scanResult.ticket?.customerName || scanResult.holderName}
+                    </p>
+                  )}
                   <p className="text-[13px] text-[#C8CDD8] mt-1">{scanResult.subtitle}</p>
+                  {scanResult.externalOrderRef && (
+                    <p className="text-[12px] text-[#8C92A0] mt-0.5 tabular-nums">
+                      Order {scanResult.externalOrderRef}
+                    </p>
+                  )}
                 </div>
+                {scanResult.unknownCode && (
+                  <Button
+                    variant="primary"
+                    className="w-full max-w-xs mx-auto"
+                    onClick={() => {
+                      setScanResult(null);
+                      setSearchQuery("");
+                      setDoorSubPage("search");
+                    }}
+                  >
+                    <Search size={15} />
+                    Search the guest list
+                  </Button>
+                )}
                 <Button
                   variant="secondary"
                   className="w-full max-w-xs mx-auto"
@@ -937,7 +1136,7 @@ export function DoorStaffLayout({
                 <div className="text-center space-y-1">
                   <p className="font-bold text-base text-[#F0F1F5]">Open Camera QR Scanner</p>
                   <p className="text-[12px] text-[#8C92A0]">
-                    {cameraError || "Reads signed Covert Tickets pass codes live"}
+                    {cameraError || "Reads EventLink, Eventbrite and Posh codes"}
                   </p>
                 </div>
                 <button
@@ -955,12 +1154,12 @@ export function DoorStaffLayout({
           {/* Manual Code Validation */}
           <Card className="space-y-2.5">
             <label className="text-[12px] font-semibold text-[#8C92A0] block">
-              Manual Ticket Code Check-In
+              Type a ticket code or barcode
             </label>
             <div className="flex gap-2">
               <input
                 value={manualCode}
-                onChange={(e) => setManualCode(e.target.value.toUpperCase())}
+                onChange={(e) => setManualCode(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") validateAndCheckInCode(manualCode);
                 }}

@@ -644,6 +644,26 @@ export default function App() {
     showToast("Check-in reversed.");
   };
 
+  // Guests imported from Eventbrite and Posh: checked in by name (or by barcode through handleScanTicket).
+  const handleLoadExternalGuests = (eventId: string) => service.listExternalTickets(eventId);
+  const handleCheckInExternal = async (
+    externalTicketId: string,
+    eventId: string,
+  ): Promise<ScanOutcome> => {
+    const data = await service.scan({
+      externalTicketId,
+      eventId,
+      deviceId: "mock-door-01",
+      offline: !navigator.onLine,
+    });
+    applyBootstrap(data.snapshot);
+    return data.outcome;
+  };
+  const handleUndoExternalCheckIn = async (eventId: string, externalTicketId: string) => {
+    await service.reverseExternalCheckIn(eventId, externalTicketId);
+    showToast("Check-in reversed.");
+  };
+
   const handleIssueWalkUp = async (payload: {
     eventId: string;
     productId: string;
@@ -1016,6 +1036,9 @@ export default function App() {
               onScanTicket={handleScanTicket}
               onCheckInTicket={handleCheckInTicket}
               onUndoTicketCheckIn={handleUndoTicketCheckIn}
+              onLoadExternalGuests={handleLoadExternalGuests}
+              onCheckInExternal={handleCheckInExternal}
+              onUndoExternalCheckIn={handleUndoExternalCheckIn}
               onIssueWalkUp={handleIssueWalkUp}
               covertOsBaseUrl={covertOsBaseUrl || undefined}
               loadError={loadError}

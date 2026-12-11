@@ -850,3 +850,10 @@
 .animate-scan-line {
   animation: scan-line 2s ease-in-out infinite;
 }
+
+/* Event › Door › Evidence sheet: print only the sheet. */
+@media print {
+  body:has(> .evidence-sheet) > :not(.evidence-sheet) {
+    display: none !important;
+  }
+}

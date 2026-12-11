@@ -87,6 +87,8 @@ import { EventEditor } from "./EventEditor";
 import type { EventScreenSave } from "../services/TicketingService";
 import { IntegrationsView } from "./IntegrationsView";
 import { EventTeamPanel } from "./EventTeamPanel";
+import { EventDoorPanel } from "./EventDoorPanel";
+import { EVENTBRITE_RETURN_KEY } from "../doorOutcome";
 import { PlatformAdminView } from "./PlatformAdminView";
 import { getTicketingService } from "../services";
 import type { DirectMessageInput } from "../domain/contracts";
@@ -277,6 +279,53 @@ export function PromoterLayout({
     liveEvents.find((e) => !e.isPast) ||
     liveEvents[0];
   const viewingEvent = events.find((e) => e.id === viewingEventId) || null;
+  // Back from Eventbrite's sign-in (?eventbrite=connected|error): reopen that event on its Door tab.
+  const [eventInitialTab, setEventInitialTab] = useState<"door" | undefined>(undefined);
+  const eventbriteReturnHandled = useRef(false);
+  useEffect(() => {
+    if (eventbriteReturnHandled.current) return;
+    const params = new URLSearchParams(window.location.search);
+    const outcome = params.get("eventbrite");
+    if (!outcome) {
+      eventbriteReturnHandled.current = true;
+      return;
+    }
+    const eventId = sessionStorage.getItem(EVENTBRITE_RETURN_KEY);
+    if (eventId && !events.some((e) => e.id === eventId)) return; // wait for the events to load
+    eventbriteReturnHandled.current = true;
+    sessionStorage.removeItem(EVENTBRITE_RETURN_KEY);
+    const reason = (params.get("reason") || "").slice(0, 120);
+    const code = params.get("code") || "";
+    const state = params.get("state") || "";
+    // The one-time code leaves the address bar straight away.
+    for (const key of ["eventbrite", "reason", "code", "state"]) params.delete(key);
+    const query = params.toString();
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}`,
+    );
+    const openDoor = () => {
+      if (!eventId) return;
+      setViewingEventId(eventId);
+      setEventInitialTab("door");
+      setSubPage("event-stats");
+    };
+    if (outcome === "callback" && code && state) {
+      getTicketingService()
+        .completeEventbrite(code, state)
+        .then(() => showToast("Eventbrite connected. Choose an Eventbrite event to import."))
+        .catch((cause) =>
+          showToast(
+            `Eventbrite didn't connect: ${cause instanceof Error ? cause.message : "try again"}`,
+          ),
+        )
+        .finally(openDoor);
+      return;
+    }
+    showToast(`Eventbrite didn't connect${reason ? `: ${reason}` : "."}`);
+    openDoor();
+  }, [events, showToast]);
   const viewingCustomer = customers.find((c) => c.id === viewingCustomerId) || null;
   // Orders › Message buyers opens Campaigns › New with those buyers.
   const [campaignPreset, setCampaignPreset] = useState<{
@@ -655,7 +704,9 @@ export function PromoterLayout({
           onBack={() => {
             setSubPage(null);
             setViewingEventId(null);
+            setEventInitialTab(undefined);
           }}
+          initialTab={eventInitialTab}
           showToast={showToast}
           cancellationRequests={cancellationRequests.filter((r) => r.eventId === viewingEvent.id)}
           onResolveCancellation={onResolveCancellation}
@@ -1505,6 +1556,7 @@ function EventManagementView({
   onRefundOrder,
   onManageTeam,
   onOpenScanner,
+  initialTab,
 }: {
   event: Event;
   tickets: TicketRecord[];
@@ -1530,6 +1582,8 @@ function EventManagementView({
   onManageTeam?: () => void;
   /** Door scanner for this event (managers and admins can always scan). */
   onOpenScanner?: () => void;
+  /** Open on this tab (Door, when Eventbrite's sign-in sends the manager back). */
+  initialTab?: "door";
   /** Managers: open Settings › Integrations when nothing can send. */
   onOpenIntegrations?: () => void;
   covertOsBaseUrl?: string | undefined;
@@ -1538,12 +1592,13 @@ function EventManagementView({
     | "overview"
     | "analytics"
     | "attendees"
+    | "door"
     | "tickets"
     | "orders"
     | "marketing"
     | "team"
     | "settings";
-  const [tab, setTab] = useState<MgmtTab>("overview");
+  const [tab, setTab] = useState<MgmtTab>(initialTab ?? "overview");
 
   const [newPromo, setNewPromo] = useState({
     code: "",
@@ -1710,6 +1765,7 @@ function EventManagementView({
     { id: "overview", label: "Overview" },
     { id: "analytics", label: "Analytics" },
     { id: "attendees", label: `Attendees (${tickets.length})` },
+    { id: "door", label: "Door" },
     { id: "tickets", label: "Tickets" },
     { id: "orders", label: `Orders (${orders.length})` },
     { id: "marketing", label: "Marketing" },
@@ -2587,6 +2643,9 @@ function EventManagementView({
               {...(onOpenIntegrations ? { onOpenIntegrations } : {})}
             />
           )}
+
+          {/* Door: other platforms' guests, scan log, evidence */}
+          {tab === "door" && <EventDoorPanel event={event} showToast={showToast} />}
 
           {/* Team */}
           {tab === "team" && (
