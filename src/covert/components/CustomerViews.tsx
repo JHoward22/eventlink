@@ -77,6 +77,7 @@ export function CustomerLayout({
     accessCode?: string;
     promoCode?: string;
     customerInfo: { name: string; email: string; phone: string };
+    buyerTermsVersion: string;
     marketingConsent?: { email: boolean; sms: boolean };
     demoPaymentResult?: "success" | "cancelled" | "failed";
   }) => Promise<TicketRecord>;
@@ -335,6 +336,7 @@ export function CustomerLayout({
           customerInfo,
           marketingConsent,
           demoPaymentResult,
+          buyerTermsVersion,
         ) => {
           const newTicket = await onPurchaseComplete({
             event: activeSelectedEvent,
@@ -343,6 +345,7 @@ export function CustomerLayout({
             accessCode,
             promoCode,
             customerInfo,
+            buyerTermsVersion,
             marketingConsent,
             demoPaymentResult,
           });
@@ -653,6 +656,22 @@ export function CustomerLayout({
   return (
     <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
       <div className="space-y-8">
+        {!pageSlug && (
+          <Card className="flex flex-col gap-4 border-[#F5A524]/20 bg-[#F5A524]/[0.06] sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <p className="text-[16px] font-bold text-white">Hosting an event?</p>
+              <p className="mt-1 text-[13px] text-white/50">
+                Create your promoter page and start selling tickets with EventLink.
+              </p>
+            </div>
+            <a
+              href="/app"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-[#F5A524] px-5 text-[13px] font-bold text-black"
+            >
+              Sell tickets
+            </a>
+          </Card>
+        )}
         {org && <PromoterProfileHeader org={org} />}
         {pageMissing && (
           <Card className="space-y-2 py-12 text-center">
@@ -1878,7 +1897,7 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
   );
 }
 
-function CheckoutView({
+export function CheckoutView({
   event,
   tier,
   quantity,
@@ -1899,6 +1918,7 @@ function CheckoutView({
     customerInfo: { name: string; email: string; phone: string },
     marketingConsent: { email: boolean; sms: boolean },
     demoPaymentResult: "success" | "cancelled" | "failed",
+    buyerTermsVersion: string,
   ) => Promise<void>;
   onBack: () => void;
   userProfile: { name: string; email: string; phone: string } | null;
@@ -1908,7 +1928,9 @@ function CheckoutView({
   initialPromoCode?: string;
   dataMode: "mock" | "supabase";
 }) {
-  const [agreed, setAgreed] = useState(true);
+  const [agreed, setAgreed] = useState(false);
+  const [buyerTermsVersion, setBuyerTermsVersion] = useState("");
+  const [legalError, setLegalError] = useState<string | null>(null);
   const [marketingEmail, setMarketingEmail] = useState(false);
   const [marketingSms, setMarketingSms] = useState(false);
   const [demoPaymentResult, setDemoPaymentResult] = useState<"success" | "cancelled" | "failed">(
@@ -1948,6 +1970,23 @@ function CheckoutView({
         if (data.session) setAccountChoice("account");
       });
   }, [productionCheckout]);
+
+  useEffect(() => {
+    let active = true;
+    getTicketingService()
+      .getLegalDocuments()
+      .then((documents) => {
+        if (!active) return;
+        setBuyerTermsVersion(
+          documents.find((item) => item.document === "buyer_terms")?.version || "",
+        );
+        setLegalError(null);
+      })
+      .catch(() => active && setLegalError("Buyer terms are unavailable. Try again shortly."));
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const authenticateFan = async () => {
     setAccountBusy(true);
@@ -2038,6 +2077,7 @@ function CheckoutView({
     !feeLoading &&
     accountChoice !== null &&
     agreed &&
+    Boolean(buyerTermsVersion) &&
     customerInfo.name.trim().length > 1 &&
     customerInfo.phone.replace(/\D/g, "").length >= 7 &&
     customerInfo.email.includes("@");
@@ -2054,6 +2094,7 @@ function CheckoutView({
         customerInfo,
         { email: marketingEmail, sms: marketingSms },
         demoPaymentResult,
+        buyerTermsVersion,
       );
       hapticFeedback("success");
     } catch (err) {
@@ -2319,13 +2360,29 @@ function CheckoutView({
             )}
 
             <section className="space-y-1" aria-label="Agreements">
+              <div className="mb-3 rounded-xl border border-white/[0.07] bg-white/[0.02] p-3 text-[12.5px] leading-5 text-white/55">
+                <p className="font-semibold text-white/80">Refund policy</p>
+                <p className="mt-1">{event.ticketingPolicy.refund}</p>
+              </div>
+              {legalError && <p className="mb-2 text-[12px] text-red-300">{legalError}</p>}
               <label className="co-check">
                 <input
                   type="checkbox"
                   checked={agreed}
                   onChange={(e) => setAgreed(e.target.checked)}
                 />
-                <span>I accept the event policies. Order and pass messages are always sent.</span>
+                <span>
+                  I accept this event&rsquo;s refund policy and the{" "}
+                  <a
+                    href="/legal/buyer-terms"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="font-semibold text-[#F5A524] underline underline-offset-2"
+                  >
+                    Buyer Terms
+                  </a>
+                  . Order and pass messages are always sent.
+                </span>
               </label>
               <label className="co-check">
                 <input

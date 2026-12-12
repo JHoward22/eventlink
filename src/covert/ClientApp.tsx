@@ -5,6 +5,7 @@ const App = lazy(() => import("./App"));
 const UnsubscribePage = lazy(() =>
   import("./components/UnsubscribePage").then((m) => ({ default: m.UnsubscribePage })),
 );
+const LegalPage = lazy(() => import("./legal/documents").then((m) => ({ default: m.LegalPage })));
 
 /** The ported app reads window/IndexedDB during render, so it only mounts in the browser. */
 export function ClientApp() {
@@ -17,6 +18,21 @@ export function ClientApp() {
     return (
       <Suspense fallback={fallback}>
         <UnsubscribePage token={new URLSearchParams(window.location.search).get("t") || ""} />
+      </Suspense>
+    );
+  }
+  const legalDocument =
+    window.location.pathname === "/legal/promoter-agreement"
+      ? "promoter_agreement"
+      : window.location.pathname === "/legal/terms"
+        ? "platform_terms"
+        : window.location.pathname === "/legal/buyer-terms"
+          ? "buyer_terms"
+          : null;
+  if (legalDocument) {
+    return (
+      <Suspense fallback={fallback}>
+        <LegalPage document={legalDocument} />
       </Suspense>
     );
   }

@@ -35,6 +35,7 @@ describe.skipIf(!enabled)("SupabaseTicketingService contract", () => {
       },
       marketingConsent: { email: false, sms: false },
       demoPaymentResult: "success",
+      buyerTermsVersion: "2026-12-placeholder-v1",
     });
     expect(checkout.order.status).toBe("confirmed");
     expect(checkout.order.paymentStatus).toBe("free");

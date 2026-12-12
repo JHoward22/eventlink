@@ -64,6 +64,9 @@ import type {
   MyOrganization,
   ProfileLink,
   PublicOrganization,
+  LegalDocumentVersion,
+  LegalStatus,
+  OrganizationSignupInput,
 } from "../types";
 import { describeDoorResult } from "../doorOutcome";
 import { fanMatches, totalSpentMinor } from "../fanFilter";
@@ -370,6 +373,57 @@ export class MockTicketingService implements TicketingService {
   async bootstrap() {
     await this.wait();
     return structuredClone(await this.current());
+  }
+
+  async getLegalDocuments(): Promise<LegalDocumentVersion[]> {
+    const publishedAt = "2026-12-01T00:00:00.000Z";
+    return [
+      {
+        document: "promoter_agreement",
+        version: "2026-12-placeholder-v1",
+        title: "Promoter Agreement",
+        publishedAt,
+      },
+      {
+        document: "platform_terms",
+        version: "2026-12-placeholder-v1",
+        title: "Platform Terms",
+        publishedAt,
+      },
+      {
+        document: "buyer_terms",
+        version: "2026-12-placeholder-v1",
+        title: "Buyer Terms",
+        publishedAt,
+      },
+    ];
+  }
+
+  async getLegalStatus(): Promise<LegalStatus> {
+    return { organizationId: DEMO_ORGANIZATION.id, required: false, missing: [] };
+  }
+
+  async acceptLegal(_documents: OrganizationSignupInput["documents"]): Promise<LegalStatus> {
+    return this.getLegalStatus();
+  }
+
+  async createOrganization(input: OrganizationSignupInput) {
+    if (!isValidOrgSlug(input.slug))
+      throw new Error("That page address is not available. Try another one.");
+    await this.mutate((draft) => {
+      draft.mockOrganization = {
+        id: DEMO_ORGANIZATION.id,
+        name: input.name.trim(),
+        slug: input.slug.trim().toLowerCase(),
+        bio: "",
+        links: [],
+      };
+    });
+    return {
+      id: DEMO_ORGANIZATION.id,
+      name: input.name.trim(),
+      slug: input.slug.trim().toLowerCase(),
+    };
   }
 
   async refreshEventData() {
@@ -2131,6 +2185,26 @@ export class MockTicketingService implements TicketingService {
       ],
       webhookFailures: 0,
       payouts: structuredClone(finance.platformPayouts),
+      disputes: [
+        {
+          organizationId: "demo-org",
+          name: "Covert Operations (demo)",
+          paidOrders: scoped.length,
+          disputes: (snap.mockDisputes || []).length,
+          open: (snap.mockDisputes || []).filter((d) => d.outcome === null).length,
+          won: (snap.mockDisputes || []).filter((d) => d.outcome === "won").length,
+          lost: (snap.mockDisputes || []).filter((d) => d.outcome === "lost").length,
+          disputedAmount: money(
+            (snap.mockDisputes || []).reduce((sum, dispute) => sum + dispute.amountMinor, 0) / 100,
+          ),
+          disputeRate: scoped.length
+            ? ((snap.mockDisputes || []).length * 100) / scoped.length
+            : null,
+          ...((snap.mockDisputes || [])[0]?.createdAt
+            ? { lastDisputeAt: (snap.mockDisputes || [])[0].createdAt }
+            : {}),
+        },
+      ],
     };
   }
 

@@ -392,6 +392,49 @@ export const platformOverviewSchema = z.object({
       }),
     ),
   }),
+  disputes: z
+    .array(
+      z.object({
+        organizationId: z.string().uuid(),
+        name: z.string(),
+        paidOrders: z.coerce.number(),
+        disputes: z.coerce.number(),
+        open: z.coerce.number(),
+        won: z.coerce.number(),
+        lost: z.coerce.number(),
+        disputedAmountMinor: minor,
+        disputeRate: z.coerce.number().nullable(),
+        lastDisputeAt: z.string().nullable(),
+      }),
+    )
+    .catch([]),
+});
+
+export const legalDocumentsSchema = z.array(
+  z.object({
+    document: z.enum(["promoter_agreement", "platform_terms", "buyer_terms"]),
+    version: z.string(),
+    title: z.string(),
+    publishedAt: z.string(),
+  }),
+);
+
+export const legalStatusSchema = z.object({
+  organizationId: z.string().uuid(),
+  required: z.boolean(),
+  missing: z.array(
+    z.object({
+      document: z.enum(["promoter_agreement", "platform_terms"]),
+      version: z.string(),
+      title: z.string(),
+    }),
+  ),
+});
+
+export const createdOrganizationSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  slug: z.string(),
 });
 
 export const freeOrderResultSchema = z.object({

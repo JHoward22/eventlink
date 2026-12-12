@@ -50,6 +50,22 @@ vi.mock("./services", () => {
       return Promise.resolve();
     },
     declineInvitation: () => Promise.resolve(),
+    getLegalDocuments: () =>
+      Promise.resolve([
+        {
+          document: "promoter_agreement",
+          version: "2026-12-placeholder-v1",
+          title: "Promoter Agreement",
+          publishedAt: "2026-12-01T00:00:00Z",
+        },
+        {
+          document: "platform_terms",
+          version: "2026-12-placeholder-v1",
+          title: "Platform Terms",
+          publishedAt: "2026-12-01T00:00:00Z",
+        },
+      ]),
+    createOrganization: () => Promise.resolve({ id: "org-new", name: "New", slug: "new" }),
     getPublicOrganization: () =>
       Promise.resolve({
         id: "org-1",
@@ -156,11 +172,12 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     expect(window.location.pathname).toBe("/alpha-events");
   });
 
-  it("a fan (no ticketing access) on a staff page goes back to the store", async () => {
+  it("a signed-in person with no team can create an organization", async () => {
     render(<App />);
     await waitFor(() => expect(loads.pending.length).toBe(1), { timeout: 5000 });
     await act(async () => loads.pending[0]!.resolve(snapshot("none")));
-    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    expect(await screen.findByText("Create your organization")).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/app");
     expect(screen.queryByText("You don't have access yet")).not.toBeInTheDocument();
   });
 

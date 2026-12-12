@@ -68,6 +68,9 @@ import type {
   MyOrganization,
   ProfileLink,
   PublicOrganization,
+  LegalDocumentVersion,
+  LegalStatus,
+  OrganizationSignupInput,
 } from "../types";
 import {
   EventCreatedError,
@@ -117,6 +120,9 @@ import {
   externalListingSchema,
   myOrgsSchema,
   publicOrganizationSchema,
+  legalDocumentsSchema,
+  legalStatusSchema,
+  createdOrganizationSchema,
 } from "./supabaseSchemas";
 import { describeDoorResult } from "../doorOutcome";
 import type { ExternalTicketInput } from "../../../supabase/functions/_shared/externalTickets";
@@ -479,6 +485,41 @@ export class SupabaseTicketingService implements TicketingService {
     const { data, error } = await call(fn, args);
     if (error) throw new Error(error.message);
     return schema.parse(data);
+  }
+
+  async getLegalDocuments(): Promise<LegalDocumentVersion[]> {
+    return this.rpc("ticketing_current_legal_documents", {}, legalDocumentsSchema);
+  }
+
+  async getLegalStatus(): Promise<LegalStatus | null> {
+    const org = getCurrentOrgId();
+    if (!org) return null;
+    return this.rpc("ticketing_legal_status", { p_org: org }, legalStatusSchema).catch(() => null);
+  }
+
+  async acceptLegal(documents: OrganizationSignupInput["documents"]): Promise<LegalStatus> {
+    const org = getCurrentOrgId();
+    if (!org) throw new Error("Choose an organization first.");
+    return this.rpc(
+      "ticketing_accept_legal",
+      { p_org: org, p_documents: documents, p_evidence: { source: "staff_prompt" } },
+      legalStatusSchema,
+    );
+  }
+
+  async createOrganization(input: OrganizationSignupInput) {
+    const created = await this.rpc(
+      "ticketing_create_organization",
+      {
+        p_name: input.name,
+        p_slug: input.slug,
+        p_logo_url: input.logoUrl || null,
+        p_documents: input.documents,
+      },
+      createdOrganizationSchema,
+    );
+    setCurrentOrgId(created.id);
+    return created;
   }
 
   private async queryAccess(): Promise<TicketingSnapshot["access"]> {
@@ -1395,6 +1436,10 @@ export class SupabaseTicketingService implements TicketingService {
       }));
       return { ...customer, history };
     });
+    const legalStatus =
+      sessionData.session && staffSurface && access.canManageTeam
+        ? await this.getLegalStatus()
+        : null;
 
     // Synthesize notifications from live data
     const readIds = new Set<string>(
@@ -1459,6 +1504,7 @@ export class SupabaseTicketingService implements TicketingService {
       automations,
       refunds,
       access,
+      ...(legalStatus ? { legalStatus } : {}),
       schemaVersion: this.schemaVersion,
       notifications: synthesizedNotifications,
     };
@@ -1959,6 +2005,7 @@ export class SupabaseTicketingService implements TicketingService {
         action: "finalize-free",
         holdId: hold.holdId,
         customer: { ...input.customerInfo, marketingConsent: input.marketingConsent },
+        buyerTermsVersion: input.buyerTermsVersion,
         idempotencyKey: `order-${mutationId}`,
       },
     });
@@ -2062,6 +2109,7 @@ export class SupabaseTicketingService implements TicketingService {
         action: "create-provider-checkout",
         holdId: hold.holdId,
         customer: { ...input.customerInfo, marketingConsent: input.marketingConsent },
+        buyerTermsVersion: input.buyerTermsVersion,
         idempotencyKey: orderKey,
         returnUrl: `${window.location.origin}/tickets`,
         cancelUrl: `${window.location.origin}/events/${encodeURIComponent(event.id)}`,
@@ -2390,6 +2438,18 @@ export class SupabaseTicketingService implements TicketingService {
       })),
       webhookFailures: data.overview.webhookFailures,
       payouts: data.overview.payouts.map(toPayoutRecord),
+      disputes: data.disputes.map((row) => ({
+        organizationId: row.organizationId,
+        name: row.name,
+        paidOrders: row.paidOrders,
+        disputes: row.disputes,
+        open: row.open,
+        won: row.won,
+        lost: row.lost,
+        disputedAmount: row.disputedAmountMinor / 100,
+        disputeRate: row.disputeRate,
+        ...(row.lastDisputeAt ? { lastDisputeAt: row.lastDisputeAt } : {}),
+      })),
     };
   }
 

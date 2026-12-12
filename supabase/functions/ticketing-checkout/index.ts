@@ -55,12 +55,14 @@ const inputSchema = z.discriminatedUnion("action", [
     holdId: z.string().uuid(),
     idempotencyKey: z.string().min(16).max(200),
     customer: customerSchema,
+    buyerTermsVersion: z.string().min(1).max(80),
   }),
   z.object({
     action: z.literal("create-provider-checkout"),
     holdId: z.string().uuid(),
     idempotencyKey: z.string().min(16).max(200),
     customer: customerSchema,
+    buyerTermsVersion: z.string().min(1).max(80),
     returnUrl: z.string().url().max(500),
     cancelUrl: z.string().url().max(500),
   }),
@@ -131,7 +133,7 @@ Deno.serve(async (request) => {
       const cancelUrl = safeAppUrl(input.cancelUrl, request);
       const prepared = await admin.rpc("ticketing_prepare_paid_checkout", {
         p_hold: input.holdId,
-        p_customer: input.customer,
+        p_customer: { ...input.customer, buyerTermsVersion: input.buyerTermsVersion },
         p_idempotency_key: input.idempotencyKey,
         p_auth_user_id: actorId,
       });
@@ -209,7 +211,7 @@ Deno.serve(async (request) => {
     }
     const result = await admin.rpc("ticketing_finalize_free_order", {
       p_hold: input.holdId,
-      p_customer: input.customer,
+      p_customer: { ...input.customer, buyerTermsVersion: input.buyerTermsVersion },
       p_idempotency_key: input.idempotencyKey,
       p_auth_user_id: actorId,
     });

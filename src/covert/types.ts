@@ -806,6 +806,21 @@ export interface PlatformOverview {
   }[];
   webhookFailures: number;
   payouts: PayoutRecord[];
+  disputes: PlatformDisputeSummary[];
+}
+
+export interface PlatformDisputeSummary {
+  organizationId: string;
+  name: string;
+  paidOrders: number;
+  disputes: number;
+  open: number;
+  won: number;
+  lost: number;
+  disputedAmount: number;
+  /** Percentage, so 0.75 means 0.75%. Null when there were no paid orders. */
+  disputeRate: number | null;
+  lastDisputeAt?: string;
 }
 
 /**
@@ -1032,6 +1047,29 @@ export interface MyOrganization extends PublicOrganization {
   /** Owners change the profile and address; managers manage events from other platforms. */
   canEditProfile: boolean;
   canManageListings: boolean;
+}
+
+// --- Trust and compliance (Phase 8) -----------------------------------------------------------
+
+export type LegalDocumentKey = "promoter_agreement" | "platform_terms" | "buyer_terms";
+export interface LegalDocumentVersion {
+  document: LegalDocumentKey;
+  version: string;
+  title: string;
+  publishedAt: string;
+}
+
+export interface LegalStatus {
+  organizationId: string;
+  required: boolean;
+  missing: Pick<LegalDocumentVersion, "document" | "version" | "title">[];
+}
+
+export interface OrganizationSignupInput {
+  name: string;
+  slug: string;
+  logoUrl?: string;
+  documents: Record<"promoter_agreement" | "platform_terms", string>;
 }
 
 /** An event sold on another platform, shown on the promoter's page and linking out. */

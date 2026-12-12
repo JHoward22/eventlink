@@ -23,6 +23,7 @@ import {
   AuditEvent,
   CancellationRequest,
   RefundRecord,
+  LegalStatus,
 } from "./types";
 import { captureTrackingRef } from "./trackingRef";
 import { storefrontSlug } from "./fanRoutes";
@@ -37,6 +38,7 @@ import { DEMO_VIEWER_CUSTOMER_ID } from "./demo/demoSeed";
 import { DemoBanner } from "./components/DemoBanner";
 import { StaffSignIn } from "./components/StaffAuthGate";
 import { ChoosePasswordScreen, InvitationPrompt } from "./components/InvitationPrompt";
+import { LegalAcceptancePrompt, OrganizationSetup } from "./components/TrustPrompts";
 import type { TeamInvitation } from "./types";
 // Buyers only download the storefront; staff screens (charts, scanner, PDF export) load on demand.
 const PromoterLayout = lazy(() =>
@@ -153,6 +155,8 @@ export default function App() {
   /** Team invitations waiting for this person (null until checked). */
   const [invites, setInvites] = useState<TeamInvitation[] | null>(null);
   const [invitesLater, setInvitesLater] = useState(false);
+  const [legalStatus, setLegalStatus] = useState<LegalStatus | null>(null);
+  const [legalLaterFor, setLegalLaterFor] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const requiresAuth = globalDemo || (service.mode === "supabase" && role !== "customer");
 
@@ -217,6 +221,7 @@ export default function App() {
     if (data.securityConfig) setSecurityConfig(data.securityConfig);
     if (data.providerState) setProviderState(data.providerState);
     if (data.access) setAccess(data.access);
+    if (data.legalStatus) setLegalStatus(data.legalStatus);
   };
 
   useEffect(() => {
@@ -256,6 +261,8 @@ export default function App() {
     }
     setLoadError(null);
     setAccessCheckFailed(false);
+    setLegalStatus(null);
+    setLegalLaterFor(null);
     // Until this load finishes nothing is decided from the previous person's (or a failed) access.
     setLoadedFor(null);
     let current = true;
@@ -401,7 +408,6 @@ export default function App() {
     if (!signedOutOnProtectedPage || globalDemo) return;
     const next = `${window.location.pathname}${window.location.search}`;
     replaceRoute(`/?signin=1&next=${encodeURIComponent(next)}`);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [signedOutOnProtectedPage, globalDemo]);
   useEffect(() => {
     if (!authEnabled || !authUser || !isHydrated || loadedFor !== authUserId) return;
@@ -419,10 +425,7 @@ export default function App() {
       else if (access.doorOnly) replaceRoute(safeNext.startsWith("/scan") ? safeNext : "/scan");
       return;
     }
-    // A fan (or crew without ticketing access) on a staff page goes back to the store, once any
-    // team invitations have been answered or put off.
-    if (access.level === "none" && invites !== null && (invites.length === 0 || invitesLater))
-      replaceRoute("/");
+    // Signed-in people without a team stay on /app so they can create an organization.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
     authUserId,
@@ -536,6 +539,7 @@ export default function App() {
     accessCode,
     promoCode,
     customerInfo,
+    buyerTermsVersion,
     marketingConsent,
     demoPaymentResult,
   }: {
@@ -545,6 +549,7 @@ export default function App() {
     accessCode?: string;
     promoCode?: string;
     customerInfo: { name: string; email: string; phone: string };
+    buyerTermsVersion: string;
     marketingConsent?: { email: boolean; sms: boolean };
     demoPaymentResult?: "success" | "cancelled" | "failed";
   }): Promise<TicketRecord> => {
@@ -555,6 +560,7 @@ export default function App() {
       accessCode,
       promoCode,
       customerInfo,
+      buyerTermsVersion,
       demoPaymentResult: demoPaymentResult ?? "success",
       marketingConsent: marketingConsent ?? { email: false, sms: false },
     });
@@ -860,21 +866,41 @@ export default function App() {
     );
   }
 
-  // Signed in, their own access has loaded, and a manager hasn't given them any ticketing access.
   if (
     service.mode === "supabase" &&
-    isHydrated &&
+    !globalDemo &&
     authUser &&
     !accessPending &&
-    loadedFor === authUserId &&
-    role !== "customer" &&
-    !loadError &&
-    access.level === "none"
+    role === "promoter" &&
+    access.level === "none" &&
+    invites !== null &&
+    (invites.length === 0 || invitesLater) &&
+    !loadError
   ) {
     return (
-      <div className="flex min-h-dvh items-center justify-center bg-background">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#F5A524]/25 border-t-[#F5A524]" />
-      </div>
+      <OrganizationSetup
+        onCreated={() => {
+          setLoadedFor(null);
+          setReloadKey((key) => key + 1);
+        }}
+      />
+    );
+  }
+
+  if (
+    service.mode === "supabase" &&
+    !globalDemo &&
+    authUser &&
+    !accessPending &&
+    legalStatus?.required &&
+    legalLaterFor !== legalStatus.organizationId
+  ) {
+    return (
+      <LegalAcceptancePrompt
+        status={legalStatus}
+        onAccepted={setLegalStatus}
+        onLater={() => setLegalLaterFor(legalStatus.organizationId)}
+      />
     );
   }
 

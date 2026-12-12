@@ -16,6 +16,7 @@ export const checkoutInputSchema = z.object({
   accessCode: z.string().trim().max(40).optional(),
   promoCode: z.string().trim().max(40).optional(),
   customerInfo: customerInfoSchema,
+  buyerTermsVersion: z.string().trim().min(1).max(80),
   demoPaymentResult: z.enum(["success", "cancelled", "failed"]).default("success"),
   marketingConsent: z
     .object({ email: z.boolean(), sms: z.boolean() })

@@ -62,6 +62,9 @@ import type {
   MyOrganization,
   ProfileLink,
   PublicOrganization,
+  LegalDocumentVersion,
+  LegalStatus,
+  OrganizationSignupInput,
 } from "../types";
 import type { ExternalTicketInput } from "../../../supabase/functions/_shared/externalTickets";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
@@ -99,6 +102,7 @@ export interface TicketingSnapshot {
   refunds: RefundRecord[];
   securityConfig: SecurityConfig;
   providerState: ProviderState;
+  legalStatus?: LegalStatus;
   /** Mock-only state. Supabase snapshots intentionally omit these fields. */
   mockTeam?: TeamMember[];
   mockFinance?: MockFinanceState;
@@ -203,6 +207,15 @@ export interface TicketingService {
   recordPageVisit?(eventId: string): Promise<void>;
   deleteEvent(id: string): Promise<TicketingSnapshot>;
   checkout(input: CheckoutInput): Promise<CheckoutResult>;
+  /** Current document versions used by signup and buyer checkout. */
+  getLegalDocuments(): Promise<LegalDocumentVersion[]>;
+  /** Owner's acceptance state for the current organization. */
+  getLegalStatus(): Promise<LegalStatus | null>;
+  acceptLegal(documents: OrganizationSignupInput["documents"]): Promise<LegalStatus>;
+  /** Signed-in self-serve promoter signup; organization and acceptances are one transaction. */
+  createOrganization(
+    input: OrganizationSignupInput,
+  ): Promise<{ id: string; name: string; slug: string }>;
   unlockEvent(eventId: string, accessCode: string): Promise<TicketingSnapshot>;
   claimOrder(token: string): Promise<TicketingSnapshot>;
   requestCancellation(input: {

@@ -22,7 +22,7 @@ import type {
 } from "../types";
 import type { MockFinanceState, TicketingSnapshot } from "../services/TicketingService";
 
-export const DEMO_SEED_VERSION = 4;
+export const DEMO_SEED_VERSION = 5;
 
 /** The demo's one organization: its public page is /demo. */
 export const DEMO_ORGANIZATION: PublicOrganization = {
@@ -1360,6 +1360,7 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
       canManageTeam: true,
       doorOnly: false,
     },
+    legalStatus: { organizationId: DEMO_ORGANIZATION.id, required: false, missing: [] },
     mockTeam: [
       {
         userId: "demo-owner",

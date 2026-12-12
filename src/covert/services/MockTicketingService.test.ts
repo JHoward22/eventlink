@@ -10,6 +10,7 @@ function checkoutFor(eventId: string, tierId: string, overrides: Record<string, 
     customerInfo: { name: "Contract Test Fan", email: "contract@example.com", phone: "7165550199" },
     marketingConsent: { email: true, sms: false },
     demoPaymentResult: "success" as const,
+    buyerTermsVersion: "2026-12-placeholder-v1",
     ...overrides,
   };
 }
