@@ -91,6 +91,8 @@ select pg_temp.expect_true('US numbers in any format are one number',
   $$public.ticketing_normalize_phone('(716) 555-0101') = '+17165550101'
     and public.ticketing_normalize_phone('1-716-555-0101') = '+17165550101'
     and public.ticketing_normalize_phone('+1 716.555.0101') = '+17165550101'$$);
+select pg_temp.expect_true('no promoter can take /unsubscribe as their page',
+  $$not public.organization_slug_available('unsubscribe')$$);
 select pg_temp.expect_true('international numbers keep their country code; scraps are not numbers',
   $$public.ticketing_normalize_phone('+44 20 7946 0958') = '+442079460958' and public.ticketing_normalize_phone('555-0101') is null$$);
 

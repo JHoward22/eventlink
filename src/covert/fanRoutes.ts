@@ -67,6 +67,7 @@ export const RESERVED_SLUGS = new Set([
   "terms",
   "ticket",
   "tickets",
+  "unsubscribe",
   "wallet",
   "www",
 ]);

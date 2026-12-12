@@ -781,6 +781,18 @@ begin
   return jsonb_build_object('fanId', keep.id, 'merged', gone.id);
 end $$;
 
+-- /unsubscribe is the fan's unsubscribe page, so no promoter can take it as their address.
+create or replace function public.organization_slug_reserved(p_slug text)
+returns boolean language sql immutable set search_path = public as $fn$
+  select lower(coalesce(p_slug, '')) = any (array[
+    'about','account','admin','api','app','apps','assets','auth','billing','blog','checkout',
+    'contact','dashboard','docs','e','event','eventlink','events','explore','faq','fan','fans',
+    'favicon','help','home','icons','legal','login','logout','manifest','me','new','offline',
+    'order','orders','organizer','organizers','pass','passes','pricing','privacy','profile','register','robots',
+    'scan','scanner','security','settings','signin','signup','start','static','status','support',
+    'sw','team','terms','ticket','tickets','unsubscribe','wallet','www'])
+$fn$;
+
 -- ---------------------------------------------------------------------------------------------
 -- The postal address marketing email footers carry (CAN-SPAM)
 -- ---------------------------------------------------------------------------------------------
