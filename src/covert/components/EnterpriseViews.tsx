@@ -927,10 +927,12 @@ export function SettingsView({
     <button
       type="button"
       onClick={onClick}
-      className={`w-full flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05] last:border-b-0 text-left transition-colors hover:bg-white/[0.02] ${destructive ? "text-[#F87171]" : ""}`}
+      className={`co-glass-list-row text-left ${destructive ? "text-[#F87171]" : ""}`}
     >
       <div>
-        <p className={`text-[14px] font-semibold ${destructive ? "text-[#F87171]" : "text-white"}`}>
+        <p
+          className={`text-[16px] font-medium tracking-[-0.01em] ${destructive ? "text-[#F87171]" : "text-white"}`}
+        >
           {label}
         </p>
         {desc && <p className="text-[12px] text-white/35 mt-0.5">{desc}</p>}
@@ -959,7 +961,7 @@ export function SettingsView({
     value: boolean,
     onToggle: (v: boolean) => void,
   ) => (
-    <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05] last:border-b-0">
+    <div className="co-glass-list-row">
       <div>
         <p className="text-[14px] font-semibold text-white">{label}</p>
         {desc && <p className="text-[12px] text-white/35 mt-0.5">{desc}</p>}
@@ -1011,7 +1013,7 @@ export function SettingsView({
           <p className="text-[13px] text-white/40">
             Control which in-app alerts appear in your Activity feed.
           </p>
-          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          <div className="co-glass-list">
             {toggleRow("New sales", "Alert when a ticket order is placed", notifSales, (v) => {
               setNotifSales(v);
               save("notif-sales", v);
@@ -1041,7 +1043,7 @@ export function SettingsView({
         {/* Each section rises in like the Home tiles; its label sticks while you scroll it. */}
         <Reveal as="section" index={0} className="space-y-2">
           <StickySectionHeader label="Help" />
-          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          <div className="co-glass-list">
             {settingsRow(
               "Guide",
               "How to set up tickets, scan at the door, message fans and more",
@@ -1057,7 +1059,7 @@ export function SettingsView({
 
         <Reveal as="section" index={1} className="space-y-2">
           <StickySectionHeader label="Organization" />
-          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          <div className="co-glass-list">
             {access.canManageTeam &&
               onViewTeam &&
               settingsRow(
@@ -1080,7 +1082,7 @@ export function SettingsView({
 
         <Reveal as="section" index={1} className="space-y-2">
           <StickySectionHeader label="Money & Campaigns" />
-          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          <div className="co-glass-list">
             {access.finance &&
               onViewFinances &&
               settingsRow(
@@ -1102,7 +1104,7 @@ export function SettingsView({
         {access.platformAdmin && onViewPlatform && (
           <Reveal as="section" index={2} className="space-y-2">
             <StickySectionHeader label="Platform (owner)" />
-            <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+            <div className="co-glass-list">
               {settingsRow(
                 "Platform console",
                 "Service fees, your fee balance and connected organizations",
@@ -1114,14 +1116,14 @@ export function SettingsView({
 
         <Reveal as="section" index={3} className="space-y-2">
           <StickySectionHeader label="Scanner & Door Access" />
-          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          <div className="co-glass-list">
             {settingsRow("Open Scanner", "Launch door scan mode on this device", onOpenScanner)}
           </div>
         </Reveal>
 
         <Reveal as="section" index={4} className="space-y-2">
           <StickySectionHeader label="Fan Store" />
-          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          <div className="co-glass-list">
             {(access.level === "owner" || access.level === "manager" || access.level === "full") &&
               settingsRow(
                 "Public page",
@@ -1144,7 +1146,7 @@ export function SettingsView({
 
         <Reveal as="section" index={5} className="space-y-2">
           <StickySectionHeader label="Data & App" />
-          <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+          <div className="co-glass-list">
             {onViewCRM &&
               settingsRow(
                 "Customer CRM",
@@ -1161,7 +1163,7 @@ export function SettingsView({
                 if (v) hapticFeedback("medium");
               },
             )}
-            <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05]">
+            <div className="co-glass-list-row">
               <div>
                 <p className="text-[14px] font-semibold text-white">Data Mode</p>
                 <p className="text-[12px] text-white/35 mt-0.5">

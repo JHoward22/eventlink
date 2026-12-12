@@ -426,6 +426,15 @@
     .co-press:active:not(:disabled) {
       transform: none;
     }
+
+    .co-glass-control,
+    .co-glass-list-row {
+      transition: none;
+    }
+
+    .co-glass-control:active:not(:disabled) {
+      transform: none;
+    }
   }
 
   /* A plain text action ("Add promo code", "Continue as guest"). */
@@ -521,6 +530,98 @@
     backdrop-filter: blur(24px);
     -webkit-backdrop-filter: blur(24px);
     border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+  }
+
+  /* Material is reserved for controls over imagery/camera and for temporary sheets. */
+  .co-glass-control,
+  .co-glass-panel {
+    color: rgba(255, 255, 255, 0.94);
+    background: rgba(24, 24, 24, 0.58);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.08),
+      0 12px 32px rgba(0, 0, 0, 0.28);
+    backdrop-filter: blur(20px) saturate(1.25);
+    -webkit-backdrop-filter: blur(20px) saturate(1.25);
+  }
+
+  .co-glass-control {
+    transition:
+      transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+      background-color 160ms ease,
+      border-color 160ms ease,
+      opacity 160ms ease;
+  }
+
+  .co-glass-control:active:not(:disabled) {
+    transform: scale(0.96);
+  }
+
+  .co-glass-control:focus-visible,
+  .co-glass-list-row:focus-visible {
+    outline: none;
+    box-shadow:
+      0 0 0 2px #080808,
+      0 0 0 4px rgba(245, 158, 11, 0.55);
+  }
+
+  .co-glass-list {
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.075);
+    border-radius: 1.4rem;
+    background: rgba(255, 255, 255, 0.045);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.035),
+      0 16px 48px rgba(0, 0, 0, 0.18);
+    backdrop-filter: blur(18px) saturate(1.15);
+    -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  }
+
+  .co-glass-list-row {
+    display: flex;
+    width: 100%;
+    min-height: 4.25rem;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 0.85rem 1rem;
+    color: rgba(255, 255, 255, 0.94);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.055);
+    background: transparent;
+    transition:
+      background-color 160ms ease,
+      transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  .co-glass-list-row:last-child {
+    border-bottom: 0;
+  }
+
+  .co-glass-list-row:active {
+    background: rgba(255, 255, 255, 0.075);
+  }
+
+  .co-scan-sheet {
+    color: #fff;
+    background: rgba(8, 8, 8, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.085);
+    border-bottom: 0;
+    box-shadow: 0 -20px 64px rgba(0, 0, 0, 0.46);
+    backdrop-filter: blur(28px) saturate(1.2);
+    -webkit-backdrop-filter: blur(28px) saturate(1.2);
+  }
+
+  .co-location-sheet {
+    color: #fff;
+    background: rgba(9, 9, 9, 0.94);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    backdrop-filter: blur(30px) saturate(1.18);
+    -webkit-backdrop-filter: blur(30px) saturate(1.18);
+  }
+
+  @media (hover: hover) {
+    .co-glass-list-row:hover {
+      background: rgba(255, 255, 255, 0.065);
+    }
   }
 
   .co-kicker {

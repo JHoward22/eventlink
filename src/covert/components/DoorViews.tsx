@@ -2,10 +2,14 @@
 import React, { useEffect, useRef, useState } from "react";
 import jsQR from "jsqr";
 import {
+  ArrowLeft,
   Camera,
   CheckCircle2,
   ChevronDown,
+  ChevronUp,
+  Flashlight,
   History,
+  Keyboard,
   LogOut,
   QrCode,
   RotateCcw,
@@ -17,7 +21,7 @@ import {
   X,
   XCircle,
 } from "lucide-react";
-import { motion } from "motion/react";
+import { AnimatePresence, motion } from "motion/react";
 import { AccessInfo, DoorPlatform, Event, ExternalTicket, TicketRecord } from "../types";
 import { PlatformBadge } from "./PlatformBadge";
 import { admissionsLabel } from "../scanLog";
@@ -135,6 +139,9 @@ export function DoorStaffLayout({
   const [isScanning, setIsScanning] = useState(false);
   const [cameraActive, setCameraActive] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchOn, setTorchOn] = useState(false);
+  const [sheetExpanded, setSheetExpanded] = useState(false);
   const [scanResult, setScanResult] = useState<ScanOutcome | null>(null);
   const [walkUpForm, setWalkUpForm] = useState({
     productId: "",
@@ -182,6 +189,8 @@ export function DoorStaffLayout({
       streamRef.current.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
     }
+    setTorchOn(false);
+    setTorchSupported(false);
     setCameraActive(false);
   };
 
@@ -206,6 +215,38 @@ export function DoorStaffLayout({
     void loadExternalGuests(activeEvent?.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeEvent?.id]);
+
+  // A door scanner is camera-first. Start after the full-screen surface mounts, while keeping the
+  // manual controls available when permission is denied or a desktop has no rear camera.
+  useEffect(() => {
+    if (!activeEvent || !navigator.mediaDevices?.getUserMedia) return;
+    const timer = window.setTimeout(() => void startLiveCameraScan(), 180);
+    return () => window.clearTimeout(timer);
+    // The selected event is the lifecycle boundary for a scan session.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeEvent?.id]);
+
+  const externalAdmissions = externalGuests.reduce((sum, guest) => sum + guest.admissions, 0);
+  const externalAdmitted = externalGuests.reduce((sum, guest) => sum + guest.admitted, 0);
+  const ticketAdmissions = eventTickets.reduce(
+    (sum, ticket) => sum + Math.max(1, ticket.quantity),
+    0,
+  );
+  const checkedInTicketAdmissions = eventTickets.reduce(
+    (sum, ticket) => sum + (ticket.checkedIn ? Math.max(1, ticket.quantity) : 0),
+    0,
+  );
+  const totalAdmissions = Math.max(
+    activeEvent?.ticketsSold || 0,
+    ticketAdmissions + externalAdmissions,
+  );
+  const checkedInAdmissions = Math.max(
+    activeEvent?.checkedIn || 0,
+    checkedInTicketAdmissions + externalAdmitted,
+  );
+  const scanProgress = totalAdmissions
+    ? Math.min(100, (checkedInAdmissions / totalAdmissions) * 100)
+    : 0;
 
   if (!activeEvent) {
     return (
@@ -315,6 +356,11 @@ export function DoorStaffLayout({
         audio: false,
       });
       streamRef.current = stream;
+      const videoTrack = stream.getVideoTracks()[0];
+      const capabilities = videoTrack?.getCapabilities?.() as MediaTrackCapabilities & {
+        torch?: boolean;
+      };
+      setTorchSupported(Boolean(capabilities?.torch));
       setCameraActive(true);
 
       const attachAndScan = () => {
@@ -354,6 +400,26 @@ export function DoorStaffLayout({
       setCameraError(
         "Camera permission denied or no camera detected. Use manual code or Demo Scan.",
       );
+    }
+  };
+
+  const toggleTorch = async () => {
+    const track = streamRef.current?.getVideoTracks()[0];
+    if (!track || !torchSupported) {
+      setCameraError("Flashlight is not available on this camera.");
+      hapticFeedback("error");
+      return;
+    }
+    const next = !torchOn;
+    try {
+      await track.applyConstraints({ advanced: [{ torch: next }] });
+      setTorchOn(next);
+      hapticFeedback("light");
+    } catch {
+      setCameraError("This browser could not control the flashlight.");
+      setTorchSupported(false);
+      setTorchOn(false);
+      hapticFeedback("error");
     }
   };
 
@@ -950,363 +1016,430 @@ export function DoorStaffLayout({
   }
 
   return (
-    <MobileScreen
-      header={
-        <MobileHeader
-          title="Door Scanner"
-          subtitle={activeEvent.name}
-          onBack={() => {
-            stopCamera();
-            onExitDoorMode?.();
-          }}
-          rightAction={
-            <div className="flex items-center gap-1">
+    <MobileScreen fullHeight noPadding className="bg-black">
+      <div className="relative flex min-h-0 flex-1 overflow-hidden bg-black text-white">
+        <canvas ref={canvasRef} className="hidden" />
+        <div className="absolute inset-0 overflow-hidden bg-[#080808]">
+          <EventImage
+            src={resolveEventImage(activeEvent.image)}
+            alt=""
+            className={
+              "absolute inset-[-8%] h-[116%] w-[116%] scale-110 transition-opacity duration-500 " +
+              (cameraActive ? "opacity-0" : "opacity-35 blur-3xl")
+            }
+          />
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            className={
+              "absolute inset-0 h-full w-full object-cover transition-opacity duration-300 " +
+              (cameraActive ? "opacity-100" : "opacity-0")
+            }
+          />
+          <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(0,0,0,.72)_0%,rgba(0,0,0,.08)_28%,rgba(0,0,0,.04)_62%,rgba(0,0,0,.62)_100%)]" />
+        </div>
+
+        <div className="safe-top absolute inset-x-0 top-0 z-30 flex min-h-[72px] items-center justify-between gap-3 px-4 pt-2 sm:px-6">
+          {onExitDoorMode ? (
+            <button
+              type="button"
+              aria-label="Go back"
+              onClick={() => {
+                stopCamera();
+                onExitDoorMode();
+              }}
+              className="co-glass-control grid size-11 shrink-0 place-items-center rounded-full"
+            >
+              <ArrowLeft size={20} />
+            </button>
+          ) : (
+            <span className="size-11" aria-hidden />
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              stopCamera();
+              setDoorSubPage("switcher");
+            }}
+            className="co-glass-control min-w-0 max-w-[68%] rounded-2xl px-4 py-2 text-center"
+          >
+            <span className="block text-[15px] font-bold leading-tight">Scan tickets</span>
+            <span className="mt-0.5 flex items-center justify-center gap-1 truncate text-[11px] text-white/55">
+              <span className="truncate">{activeEvent.name}</span>
+              <ChevronDown size={12} className="shrink-0" />
+            </span>
+          </button>
+          <button
+            type="button"
+            aria-label="Open scanner guide"
+            onClick={() => {
+              stopCamera();
+              setDoorSubPage("guide");
+            }}
+            className="co-glass-control grid size-11 shrink-0 place-items-center rounded-full text-[15px] font-bold"
+          >
+            ?
+          </button>
+        </div>
+
+        <div className="pointer-events-none absolute inset-x-0 top-[20%] z-10 flex justify-center px-8 sm:top-[18%]">
+          <div className="relative aspect-square w-[min(54vw,280px)]">
+            <span className="absolute left-0 top-0 h-[30%] w-[30%] rounded-tl-[34px] border-l-[5px] border-t-[5px] border-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,.55)]" />
+            <span className="absolute right-0 top-0 h-[30%] w-[30%] rounded-tr-[34px] border-r-[5px] border-t-[5px] border-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,.55)]" />
+            <span className="absolute bottom-0 left-0 h-[30%] w-[30%] rounded-bl-[34px] border-b-[5px] border-l-[5px] border-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,.55)]" />
+            <span className="absolute bottom-0 right-0 h-[30%] w-[30%] rounded-br-[34px] border-b-[5px] border-r-[5px] border-white/95 drop-shadow-[0_2px_10px_rgba(0,0,0,.55)]" />
+            {isScanning && (
+              <span className="animate-scan-line absolute inset-x-4 top-3 h-0.5 rounded-full bg-[#F5A524] shadow-[0_0_18px_rgba(245,165,36,.95)]" />
+            )}
+          </div>
+        </div>
+
+        {!cameraActive && !scanResult && !isScanning && (
+          <div className="absolute inset-x-0 top-[53%] z-20 flex -translate-y-1/2 justify-center px-6">
+            <button
+              type="button"
+              onClick={startLiveCameraScan}
+              className="co-glass-panel co-press flex max-w-xs items-center gap-3 rounded-2xl px-4 py-3 text-left"
+            >
+              <span className="grid size-11 shrink-0 place-items-center rounded-full bg-white text-black">
+                <Camera size={21} />
+              </span>
+              <span>
+                <span className="block text-[14px] font-bold">Start camera</span>
+                <span className="block text-[11px] text-white/50">
+                  EventLink, Eventbrite and Posh QR codes
+                </span>
+              </span>
+            </button>
+          </div>
+        )}
+
+        <AnimatePresence mode="wait">
+          {scanResult && (
+            <motion.div
+              key={scanResult.status + scanResult.title}
+              initial={{ opacity: 0, scale: 0.94, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="absolute inset-x-4 top-[17%] z-30 mx-auto max-w-sm"
+            >
+              <div
+                role="status"
+                className={
+                  "co-glass-panel rounded-[28px] border p-5 text-center shadow-2xl " +
+                  (scanResult.status === "success" ? "border-emerald-300/25" : "border-red-300/25")
+                }
+              >
+                <div
+                  className={
+                    "mx-auto grid size-16 place-items-center rounded-full " +
+                    (scanResult.status === "success"
+                      ? "bg-emerald-400 text-black"
+                      : "bg-red-500 text-white")
+                  }
+                >
+                  {scanResult.status === "success" ? (
+                    <CheckCircle2 size={34} />
+                  ) : (
+                    <XCircle size={34} />
+                  )}
+                </div>
+                <p
+                  className={
+                    "mt-3 text-[12px] font-extrabold uppercase tracking-[0.12em] " +
+                    (scanResult.status === "success" ? "text-emerald-300" : "text-red-300")
+                  }
+                >
+                  {scanResult.title}
+                </p>
+                {(scanResult.ticket?.customerName || scanResult.holderName) && (
+                  <p className="mt-1 text-[21px] font-bold tracking-tight">
+                    {scanResult.ticket?.customerName || scanResult.holderName}
+                  </p>
+                )}
+                {scanResult.platform && scanResult.platform !== "unknown" && (
+                  <div className="mt-2 flex justify-center">
+                    <PlatformBadge platform={scanResult.platform} />
+                  </div>
+                )}
+                <p className="mt-2 text-[13px] leading-relaxed text-white/65">
+                  {scanResult.subtitle}
+                </p>
+                <div className="mt-4 grid gap-2">
+                  {scanResult.unknownCode && (
+                    <Button
+                      variant="primary"
+                      className="w-full"
+                      onClick={() => {
+                        setScanResult(null);
+                        setSearchQuery("");
+                        setDoorSubPage("search");
+                      }}
+                    >
+                      <Search size={15} /> Search the guest list
+                    </Button>
+                  )}
+                  <Button
+                    variant={scanResult.status === "success" ? "primary" : "secondary"}
+                    className="w-full"
+                    onClick={() => {
+                      setScanResult(null);
+                      void startLiveCameraScan();
+                    }}
+                  >
+                    Scan next ticket
+                  </Button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {cameraError && !scanResult && (
+          <motion.p
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            role="alert"
+            className="co-glass-panel absolute inset-x-4 bottom-[228px] z-20 mx-auto max-w-md rounded-xl px-3 py-2 text-center text-[11px] text-amber-100"
+          >
+            {cameraError}
+          </motion.p>
+        )}
+
+        <motion.div
+          animate={{ opacity: sheetExpanded ? 0 : 1, y: sheetExpanded ? 12 : 0 }}
+          className={
+            "absolute bottom-[154px] right-4 z-20 flex gap-2 transition-[visibility] sm:right-6 " +
+            (sheetExpanded ? "invisible" : "visible")
+          }
+        >
+          <button
+            type="button"
+            aria-label={torchOn ? "Turn flashlight off" : "Turn flashlight on"}
+            aria-pressed={torchOn}
+            disabled={!cameraActive || !torchSupported}
+            onClick={() => void toggleTorch()}
+            className={
+              "co-glass-control grid size-14 place-items-center rounded-2xl disabled:cursor-not-allowed disabled:opacity-35 " +
+              (torchOn ? "bg-white !text-black" : "")
+            }
+          >
+            <Flashlight size={21} fill={torchOn ? "currentColor" : "none"} />
+          </button>
+        </motion.div>
+
+        <motion.section
+          aria-label="Door controls"
+          initial={false}
+          animate={{ height: sheetExpanded ? "min(68vh, 620px)" : "138px" }}
+          transition={{ type: "spring", stiffness: 360, damping: 38 }}
+          className="co-scan-sheet safe-bottom absolute inset-x-0 bottom-0 z-30 flex flex-col overflow-hidden rounded-t-[32px]"
+        >
+          <motion.button
+            type="button"
+            drag="y"
+            dragConstraints={{ top: 0, bottom: 0 }}
+            dragElastic={0.16}
+            onDragEnd={(_, info) => {
+              if (info.offset.y < -28) setSheetExpanded(true);
+              if (info.offset.y > 28) setSheetExpanded(false);
+            }}
+            onClick={() => setSheetExpanded((expanded) => !expanded)}
+            aria-label={sheetExpanded ? "Collapse door controls" : "Expand door controls"}
+            aria-expanded={sheetExpanded}
+            className="flex shrink-0 flex-col items-center px-5 pb-2 pt-3"
+          >
+            <span className="h-1.5 w-20 rounded-full bg-white/35" />
+            <span className="mt-2 flex items-center gap-1 text-[11px] font-semibold text-white/45">
+              {sheetExpanded ? "Swipe down to scan" : "Swipe up for door tools"}
+              {sheetExpanded ? <ChevronDown size={13} /> : <ChevronUp size={13} />}
+            </span>
+          </motion.button>
+
+          <div className="shrink-0 px-5 pb-3 sm:px-7">
+            <div className="h-1.5 overflow-hidden rounded-full bg-white/20">
+              <motion.div
+                className="h-full rounded-full bg-white"
+                initial={false}
+                animate={{ width: scanProgress + "%" }}
+                transition={{ duration: 0.35, ease: "easeOut" }}
+              />
+            </div>
+            <div className="mt-2 flex items-end justify-between gap-3">
+              <p className="text-[15px] font-semibold tabular-nums">
+                {checkedInAdmissions} ticket{checkedInAdmissions === 1 ? "" : "s"} scanned
+              </p>
+              <p className="text-[13px] text-white/45 tabular-nums">
+                of {totalAdmissions} ({Math.max(0, totalAdmissions - checkedInAdmissions)} left)
+              </p>
+            </div>
+          </div>
+
+          <div
+            aria-hidden={!sheetExpanded}
+            inert={!sheetExpanded}
+            className={
+              "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4 sm:px-6 " +
+              (sheetExpanded ? "opacity-100" : "pointer-events-none opacity-0")
+            }
+          >
+            {conflictTickets.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setDoorSubPage("conflicts")}
+                className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-red-300/20 bg-red-400/10 px-4 py-3 text-left"
+              >
+                <XCircle size={18} className="shrink-0 text-red-300" />
+                <span className="flex-1 text-[13px] font-semibold text-red-100">
+                  Review {conflictTickets.length} offline scan conflict
+                  {conflictTickets.length === 1 ? "" : "s"}
+                </span>
+                <ChevronDown size={15} className="-rotate-90 text-red-200/50" />
+              </button>
+            )}
+
+            <div className="grid grid-cols-4 gap-2">
+              {[
+                { label: "Lookup", icon: Search, page: "search" },
+                { label: "VIP List", icon: Star, page: "vip" },
+                { label: "Walk-Up", icon: UserPlus, page: "walkup" },
+                { label: "History", icon: History, page: "history" },
+              ].map((action) => {
+                const Icon = action.icon;
+                return (
+                  <button
+                    key={action.label}
+                    type="button"
+                    onClick={() => {
+                      stopCamera();
+                      setDoorSubPage(action.page);
+                    }}
+                    className="co-glass-list-row co-press flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-2xl px-2 text-[11px] font-semibold"
+                  >
+                    <Icon size={19} /> {action.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="mt-3 co-glass-list">
               <button
                 type="button"
                 onClick={() => {
                   stopCamera();
                   setDoorSubPage("switcher");
                 }}
-                className="min-h-[40px] px-3 rounded-xl bg-[#1B1E27] border border-white/[0.09] text-[12px] font-semibold flex items-center gap-1.5"
+                className="co-glass-list-row"
               >
-                Switch
-                <ChevronDown size={14} />
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.06]">
+                  <ChevronDown size={17} />
+                </span>
+                <span className="min-w-0 flex-1 text-left">
+                  <span className="block text-[14px] font-semibold">Switch event</span>
+                  <span className="block truncate text-[11px] text-white/40">
+                    {activeEvent.name}
+                  </span>
+                </span>
+                <ChevronDown size={15} className="-rotate-90 text-white/35" />
               </button>
               <button
                 type="button"
-                aria-label="Guide"
-                title="Guide"
                 onClick={() => {
                   stopCamera();
                   setDoorSubPage("guide");
                 }}
-                className="min-w-[40px] min-h-[40px] rounded-xl bg-[#1B1E27] border border-white/[0.09] flex items-center justify-center text-[13px] font-bold text-[#C8CDD8]"
+                className="co-glass-list-row"
               >
-                ?
+                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.06] text-[14px] font-bold">
+                  ?
+                </span>
+                <span className="flex-1 text-left text-[14px] font-semibold">Scanner guide</span>
+                <ChevronDown size={15} className="-rotate-90 text-white/35" />
               </button>
-              {communicationsUrl ? (
-                <a
-                  href={communicationsUrl}
-                  aria-label="Open event chat in Covert OS"
-                  className="min-w-[44px] min-h-[44px] rounded-xl bg-[#1B1E27] border border-white/[0.09] flex items-center justify-center text-[#C8CDD8]"
-                >
-                  <span className="text-[11px] font-semibold">OS</span>
-                </a>
-              ) : null}
             </div>
-          }
-        />
-      }
-    >
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 lg:gap-6 items-start">
-        <canvas ref={canvasRef} className="hidden" />
 
-        {/* Left Column: QR Scanner + Manual Code Validation */}
-        <div className="lg:col-span-6 space-y-4">
-          {/* Scanner Frame */}
-          <div className="relative h-[300px] md:h-[340px] lg:h-[360px] bg-[#13151B] rounded-3xl border border-white/[0.08] overflow-hidden flex items-center justify-center">
-            {cameraActive ? (
-              <div className="relative w-full h-full">
-                <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <div className="w-48 h-48 border-2 border-[#F5A524] rounded-2xl shadow-[0_0_0_9999px_rgba(7,8,11,0.5)]" />
-                </div>
-                <button
-                  type="button"
-                  aria-label="Close camera"
-                  onClick={stopCamera}
-                  className="absolute top-3 right-3 min-w-[40px] min-h-[40px] rounded-full bg-black/75 text-white flex items-center justify-center"
-                >
-                  <X size={18} />
-                </button>
-                <p className="absolute bottom-3 left-0 right-0 text-center text-[12px] font-semibold text-[#F0F1F5]">
-                  Point camera at fan QR pass
-                </p>
-              </div>
-            ) : isScanning ? (
-              <div className="relative w-full h-full">
-                <div className="absolute top-0 left-0 right-0 h-0.5 bg-[#F5A524] shadow-[0_0_16px_rgba(214,184,122,0.85)] animate-scan-line" />
-                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3">
-                  <Scan size={56} className="text-[#F5A524]/60" />
-                  <p className="text-sm font-semibold text-[#C8CDD8]">Verifying Pass...</p>
-                </div>
-              </div>
-            ) : scanResult?.status === "success" ? (
-              <motion.div
-                initial={{ scale: 0.92, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                className="text-center space-y-3 p-6 w-full"
-              >
-                <div className="w-16 h-16 bg-[#34D399] rounded-full flex items-center justify-center mx-auto text-[#0B0C10]">
-                  <CheckCircle2 size={34} />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-[#34D399] uppercase tracking-wider">
-                    {scanResult.title}
-                  </p>
-                  {scanResult.platform && (
-                    <div className="mt-1 flex justify-center">
-                      <PlatformBadge platform={scanResult.platform} />
-                    </div>
-                  )}
-                  <p className="text-xl font-bold text-[#F0F1F5] mt-0.5">
-                    {scanResult.ticket?.customerName || scanResult.holderName}
-                  </p>
-                  {scanResult.externalOrderRef && (
-                    <p className="text-[12px] text-[#8C92A0] mt-0.5 tabular-nums">
-                      Order {scanResult.externalOrderRef}
-                    </p>
-                  )}
-                  <p className="text-[13px] text-[#C8CDD8] mt-0.5">{scanResult.subtitle}</p>
-                  {scanResult.ticket?.seatOrTable && (
-                    <p className="text-[12px] font-semibold text-[#F5A524] mt-1">
-                      {scanResult.ticket.seatOrTable}
-                    </p>
-                  )}
-                </div>
+            <div className="mt-3 rounded-2xl border border-white/[0.08] bg-black/25 p-3">
+              <label className="mb-2 flex items-center gap-2 text-[12px] font-semibold text-white/55">
+                <Keyboard size={14} /> Enter a ticket code
+              </label>
+              <div className="flex gap-2">
+                <input
+                  value={manualCode}
+                  onChange={(event) => setManualCode(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void validateAndCheckInCode(manualCode);
+                  }}
+                  placeholder="e.g. CO-4R-8821"
+                  className="co-input min-w-0 flex-1 font-mono !text-sm"
+                />
                 <Button
-                  variant="secondary"
-                  className="w-full max-w-xs mx-auto"
-                  onClick={() => setScanResult(null)}
+                  variant="primary"
+                  disabled={!manualCode.trim() || isScanning}
+                  onClick={() => void validateAndCheckInCode(manualCode)}
                 >
-                  Scan Next Guest
+                  Verify
                 </Button>
-              </motion.div>
-            ) : scanResult?.status === "error" ? (
-              <motion.div
-                initial={{ scale: 0.92, opacity: 0 }}
-                animate={{ scale: 1, opacity: 1 }}
-                className="text-center space-y-3 p-6 w-full"
-              >
-                <div className="w-16 h-16 bg-[#EF4444] rounded-full flex items-center justify-center mx-auto text-white">
-                  <XCircle size={34} />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-[#F87171] uppercase tracking-wider">
-                    {scanResult.title}
-                  </p>
-                  {scanResult.platform && scanResult.platform !== "unknown" && (
-                    <div className="mt-1 flex justify-center">
-                      <PlatformBadge platform={scanResult.platform} />
-                    </div>
-                  )}
-                  {(scanResult.ticket?.customerName || scanResult.holderName) && (
-                    <p className="text-[15px] font-bold text-[#F0F1F5] mt-1">
-                      {scanResult.ticket?.customerName || scanResult.holderName}
-                    </p>
-                  )}
-                  <p className="text-[13px] text-[#C8CDD8] mt-1">{scanResult.subtitle}</p>
-                  {scanResult.externalOrderRef && (
-                    <p className="text-[12px] text-[#8C92A0] mt-0.5 tabular-nums">
-                      Order {scanResult.externalOrderRef}
-                    </p>
-                  )}
-                </div>
-                {scanResult.unknownCode && (
-                  <Button
-                    variant="primary"
-                    className="w-full max-w-xs mx-auto"
-                    onClick={() => {
-                      setScanResult(null);
-                      setSearchQuery("");
-                      setDoorSubPage("search");
-                    }}
-                  >
-                    <Search size={15} />
-                    Search the guest list
-                  </Button>
-                )}
-                <Button
-                  variant="secondary"
-                  className="w-full max-w-xs mx-auto"
-                  onClick={() => setScanResult(null)}
-                >
-                  Try Again
-                </Button>
-              </motion.div>
-            ) : (
-              <div className="flex flex-col items-center gap-4 p-6 w-full h-full justify-center">
-                <button
-                  type="button"
-                  onClick={startLiveCameraScan}
-                  className="w-24 h-24 rounded-full bg-[#ECEEF2] text-[#0B0C10] flex items-center justify-center shadow-xl active:scale-95 transition-transform"
-                >
-                  <Camera size={40} />
-                </button>
-                <div className="text-center space-y-1">
-                  <p className="font-bold text-base text-[#F0F1F5]">Open Camera QR Scanner</p>
-                  <p className="text-[12px] text-[#8C92A0]">
-                    {cameraError || "Reads EventLink, Eventbrite and Posh codes"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleDemoQuickScan}
-                  className="px-4 min-h-[36px] rounded-xl bg-[#1B1E27] border border-white/[0.09] text-[12px] font-semibold text-[#F5A524] flex items-center gap-1.5"
-                >
-                  <QrCode size={14} />
-                  Quick Test Scan Next Pass
-                </button>
               </div>
-            )}
-          </div>
+            </div>
 
-          {/* Manual Code Validation */}
-          <Card className="space-y-2.5">
-            <label className="text-[12px] font-semibold text-[#8C92A0] block">
-              Type a ticket code or barcode
-            </label>
-            <div className="flex gap-2">
-              <input
-                value={manualCode}
-                onChange={(e) => setManualCode(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") validateAndCheckInCode(manualCode);
-                }}
-                placeholder="e.g. CO-4R-8821"
-                className="co-input font-mono text-sm py-2.5 flex-1"
-              />
+            <div className="mt-3 grid grid-cols-2 gap-2">
               <Button
-                variant="gold"
-                className="min-h-[44px] px-4 text-xs"
-                onClick={() => validateAndCheckInCode(manualCode)}
+                variant="secondary"
+                className="w-full"
+                onClick={() => void handleDemoQuickScan()}
               >
-                Verify
+                <QrCode size={15} /> Quick test
               </Button>
-            </div>
-          </Card>
-        </div>
-
-        {/* Right Column: Live Capacity, Door Actions & Tablet/Desktop Check-In Log */}
-        <div className="lg:col-span-6 space-y-4">
-          {/* Live Capacity Metrics */}
-          <div className="grid grid-cols-2 gap-3">
-            <Card>
-              <p className="text-[12px] text-[#8C92A0]">Checked In</p>
-              <p className="text-2xl font-bold text-[#F0F1F5] tabular-nums mt-1">
-                {activeEvent.checkedIn}{" "}
-                <span className="text-sm font-normal text-[#676C7A]">
-                  / {activeEvent.ticketsSold}
-                </span>
-              </p>
-            </Card>
-            <Card>
-              <p className="text-[12px] text-[#8C92A0]">VIP / Ringside</p>
-              <p className="text-2xl font-bold text-[#F5A524] tabular-nums mt-1">
-                {vipTickets.filter((t) => t.checkedIn).length}{" "}
-                <span className="text-sm font-normal text-[#676C7A]">/ {vipTickets.length}</span>
-              </p>
-            </Card>
-          </div>
-
-          {/* Door Action Grid */}
-          {conflictTickets.length > 0 && (
-            <button
-              type="button"
-              onClick={() => setDoorSubPage("conflicts")}
-              className="w-full rounded-xl border border-red-400/25 bg-red-400/[0.07] p-3 text-left flex items-center gap-3"
-            >
-              <XCircle size={19} className="shrink-0 text-red-400" />
-              <span className="flex-1">
-                <span className="block text-[13px] font-bold text-red-200">
-                  {conflictTickets.length} offline scan conflict
-                  {conflictTickets.length === 1 ? "" : "s"}
-                </span>
-                <span className="block text-[11px] text-[#A0A5B1]">
-                  Review before closing the door session.
-                </span>
-              </span>
-            </button>
-          )}
-          <div className="grid grid-cols-4 gap-2">
-            <Button
-              variant="secondary"
-              onClick={() => setDoorSubPage("search")}
-              className="flex-col py-3 h-auto gap-1 text-[11px] px-2"
-            >
-              <Search size={17} />
-              Lookup
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => setDoorSubPage("vip")}
-              className="flex-col py-3 h-auto gap-1 text-[11px] px-2"
-            >
-              <Star size={17} className="text-[#F5A524]" />
-              VIP List
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => setDoorSubPage("walkup")}
-              className="flex-col py-3 h-auto gap-1 text-[11px] px-2"
-            >
-              <UserPlus size={17} className="text-[#34D399]" />
-              Walk-Up
-            </Button>
-            <Button
-              variant="secondary"
-              onClick={() => setDoorSubPage("history")}
-              className="flex-col py-3 h-auto gap-1 text-[11px] px-2"
-            >
-              <User size={17} />
-              History
-            </Button>
-          </div>
-          {onSignOut ? (
-            <Button
-              variant="secondary"
-              className="w-full gap-2 text-red-200 hover:border-red-400/30 hover:text-red-100"
-              onClick={() => {
-                stopCamera();
-                onSignOut();
-              }}
-            >
-              <LogOut size={16} />
-              Sign out of door scanner
-            </Button>
-          ) : null}
-
-          {/* Tablet / Desktop Live Check-In Feed */}
-          <section className="hidden md:block space-y-2.5 pt-1">
-            <div className="flex items-center justify-between">
-              <span className="text-[12px] font-semibold text-[#8C92A0]">Recent Check-Ins</span>
-              <button
-                type="button"
-                onClick={() => setDoorSubPage("history")}
-                className="text-[12px] font-semibold text-[#F5A524]"
-              >
-                View All ({scannedTickets.length})
-              </button>
-            </div>
-            <div className="bg-[#13151B] border border-white/[0.07] rounded-2xl divide-y divide-white/[0.06] overflow-hidden">
-              {scannedTickets.length === 0 ? (
-                <div className="py-8 text-center text-[13px] text-[#8C92A0]">
-                  Waiting for first door scan on {activeEvent.name}.
-                </div>
+              {cameraActive ? (
+                <Button variant="secondary" className="w-full" onClick={stopCamera}>
+                  <X size={15} /> Close camera
+                </Button>
               ) : (
-                scannedTickets.slice(0, 5).map((tk) => (
-                  <div key={tk.id} className="px-4 py-3 flex items-center justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-[13px] font-semibold text-[#F0F1F5] truncate">
-                        {tk.customerName}
-                      </p>
-                      <p className="text-[11px] text-[#8C92A0] truncate tabular-nums">
-                        {tk.tierName} × {tk.quantity} · {tk.code} · {tk.checkedInAt || "Just now"}
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onUndoTicketCheckIn(tk.id)}
-                      className="text-[11px] font-semibold text-[#F87171] hover:text-red-300 whitespace-nowrap"
-                    >
-                      Undo
-                    </button>
-                  </div>
-                ))
+                <Button variant="secondary" className="w-full" onClick={startLiveCameraScan}>
+                  <Camera size={15} /> Start camera
+                </Button>
               )}
             </div>
-          </section>
-        </div>
+
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="rounded-2xl border border-white/[0.07] bg-white/[0.035] p-3">
+                <p className="text-[11px] text-white/40">Checked in</p>
+                <p className="mt-1 text-xl font-bold tabular-nums">
+                  {checkedInAdmissions}
+                  <span className="text-[12px] font-normal text-white/35">
+                    {" "}
+                    / {totalAdmissions}
+                  </span>
+                </p>
+              </div>
+              <div className="rounded-2xl border border-white/[0.07] bg-white/[0.035] p-3">
+                <p className="text-[11px] text-white/40">VIP / Ringside</p>
+                <p className="mt-1 text-xl font-bold text-[#F5A524] tabular-nums">
+                  {vipTickets.filter((ticket) => ticket.checkedIn).length}
+                  <span className="text-[12px] font-normal text-white/35">
+                    {" "}
+                    / {vipTickets.length}
+                  </span>
+                </p>
+              </div>
+            </div>
+
+            {onSignOut && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  onSignOut();
+                }}
+                className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-2xl border border-red-300/15 bg-red-400/[0.07] text-[13px] font-semibold text-red-200"
+              >
+                <LogOut size={16} /> Sign out of door scanner
+              </button>
+            )}
+          </div>
+        </motion.section>
       </div>
     </MobileScreen>
   );

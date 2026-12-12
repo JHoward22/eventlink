@@ -51,6 +51,10 @@ const renderPage = (onChooseTickets = vi.fn()) =>
 beforeEach(() => {
   vi.clearAllMocks();
   service.getPublicEventDetails.mockResolvedValue(details);
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: vi.fn().mockResolvedValue(undefined) },
+  });
 });
 
 describe("fan event page", () => {
@@ -58,14 +62,26 @@ describe("fan event page", () => {
     renderPage();
     expect(screen.getByText("December 12, 2026 · 8:00 PM")).toBeInTheDocument();
     const about = screen.getByText("A night of championship wrestling.");
-    const map = await screen.findByRole("link", { name: /Open directions to Test Hall in Google Maps/ });
+    const map = await screen.findByRole("button", { name: /View location for Test Hall/ });
     const contact = await screen.findByRole("link", { name: /Contact Fourth Rope/ });
     expect(about.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(map.compareDocumentPosition(contact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(contact.getAttribute("href")).toBe(`mailto:hello@example.test?subject=${encodeURIComponent("Spring Clash")}`);
-    expect(map).toHaveAttribute(
+    fireEvent.click(map);
+    const googleMaps = await screen.findByRole("link", { name: "Open in Google Maps" });
+    expect(googleMaps).toHaveAttribute(
       "href",
       `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent("Test Hall, 123 Peachtree St NE, Atlanta, GA")}`,
+    );
+    expect(screen.getByRole("link", { name: "Open in Apple Maps" })).toHaveAttribute(
+      "href",
+      `https://maps.apple.com/?daddr=${encodeURIComponent("Test Hall, 123 Peachtree St NE, Atlanta, GA")}&dirflg=d`,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Copy address" }));
+    await waitFor(() =>
+      expect(navigator.clipboard.writeText).toHaveBeenCalledWith(
+        "123 Peachtree St NE, Atlanta, GA, US",
+      ),
     );
   });
 
@@ -77,7 +93,7 @@ describe("fan event page", () => {
     expect(screen.queryByText(/View Location|Add to calendar/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /Get tickets · from \$20\.00/ }));
     expect(choose).toHaveBeenCalled();
-    await screen.findByRole("link", { name: /Open directions/ });
+    await screen.findByRole("button", { name: /View location/ });
   });
 
   it("past events say they've ended instead of selling", async () => {
@@ -92,8 +108,12 @@ describe("fan event page", () => {
   it("hides Contact organizer when the team hasn't set an email", async () => {
     service.getPublicEventDetails.mockResolvedValue(null);
     renderPage();
-    const map = await screen.findByRole("link", { name: /Open directions/ });
-    expect(map.getAttribute("href")).toContain(encodeURIComponent("Test Hall, Atlanta"));
+    const map = await screen.findByRole("button", { name: /View location/ });
+    fireEvent.click(map);
+    expect(await screen.findByRole("link", { name: "Open in Google Maps" })).toHaveAttribute(
+      "href",
+      expect.stringContaining(encodeURIComponent("Test Hall, Atlanta")),
+    );
     expect(screen.queryByRole("link", { name: /Contact/ })).not.toBeInTheDocument();
   });
 });

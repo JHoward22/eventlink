@@ -1,23 +1,27 @@
 // @ts-nocheck -- ported prototype code; strict types pending
 import React, { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import {
   ArrowLeft,
   ArrowUpRight,
   ChevronRight,
   CheckCircle2,
+  Copy,
   CreditCard,
   House,
   LogIn,
   Lock,
   LogOut,
   Mail,
+  Map,
   MapPin,
   Search,
   Share2,
   Smartphone,
   Ticket,
   User,
+  X,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -1152,7 +1156,7 @@ function FanProfileView({
         <button
           type="button"
           onClick={() => onPage("tickets")}
-          className="co-press flex w-full items-center gap-3 rounded-2xl border border-white/[0.07] bg-white/[0.02] px-4 py-3.5 text-left hover:border-white/[0.12]"
+          className="co-glass-list-row co-press rounded-2xl border border-white/[0.07] text-left"
         >
           <Ticket size={17} className="shrink-0 text-white/45" />
           <span className="min-w-0 flex-1">
@@ -1278,10 +1282,7 @@ function FanProfileView({
         </div>
       </header>
 
-      <nav
-        className="overflow-hidden rounded-2xl border border-white/[0.07] bg-white/[0.02]"
-        aria-label="Profile"
-      >
+      <nav className="co-glass-list" aria-label="Profile">
         {rows.map((row) => {
           const Icon = row.icon;
           return (
@@ -1289,7 +1290,7 @@ function FanProfileView({
               key={row.id}
               type="button"
               onClick={() => onPage(row.id)}
-              className="co-press flex w-full items-center gap-3 border-b border-white/[0.05] px-4 py-3.5 text-left last:border-b-0 hover:bg-white/[0.02]"
+              className="co-glass-list-row co-press text-left"
             >
               <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#F5A524]/10 text-[#F5A524]">
                 <Icon size={17} />
@@ -1839,9 +1840,19 @@ export function mapQuery(
   return [venue, city].filter(Boolean).join(", ");
 }
 
-/** Map of the venue; tapping it opens Google Maps directions in a new tab. */
+/** Venue preview. Tapping it opens a focused, app-style location sheet with map choices. */
 function EventLocation({ event, details }: { event: Event; details: PublicEventDetails | null }) {
+  const [open, setOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
   const query = mapQuery(event, details);
+  useEffect(() => {
+    if (!open) return;
+    const closeOnEscape = (keyEvent: KeyboardEvent) => {
+      if (keyEvent.key === "Escape") setOpen(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [open]);
   const contact = details?.contactEmail ? (
     <a
       href={`mailto:${details.contactEmail}?subject=${encodeURIComponent(event.name)}`}
@@ -1854,21 +1865,45 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
   if (!query) return contact ? <section aria-label="Contact">{contact}</section> : null;
   const encoded = encodeURIComponent(query);
   const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encoded}`;
+  const appleMapsUrl = `https://maps.apple.com/?daddr=${encoded}&dirflg=d`;
   const venue = details?.venue || event.venue;
   const line = details?.address
     ? [details.address, details.city || event.city, details.region].filter(Boolean).join(", ")
     : details?.city || event.city;
+  const addressToCopy = details?.address
+    ? [details.address, details.city || event.city, details.region, details.country]
+        .filter(Boolean)
+        .join(", ")
+    : query;
+
+  const copyAddress = async () => {
+    try {
+      await navigator.clipboard.writeText(addressToCopy);
+    } catch {
+      const textarea = document.createElement("textarea");
+      textarea.value = addressToCopy;
+      textarea.style.position = "fixed";
+      textarea.style.opacity = "0";
+      document.body.appendChild(textarea);
+      textarea.select();
+      document.execCommand("copy");
+      textarea.remove();
+    }
+    setCopied(true);
+    hapticFeedback("success");
+    window.setTimeout(() => setCopied(false), 1800);
+  };
+
   return (
     <section className="space-y-2.5" aria-label="Location">
       <p className="text-[12px] font-semibold text-white/40 uppercase tracking-[0.08em]">
         Location
       </p>
-      <a
-        href={directionsUrl}
-        target="_blank"
-        rel="noopener noreferrer"
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
         className="group block overflow-hidden rounded-2xl border border-white/[0.08] bg-[#111] transition-colors hover:border-white/[0.16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F5A524]/60"
-        aria-label={`Open directions to ${venue || query} in Google Maps`}
+        aria-label={`View location for ${venue || query}`}
       >
         <div className="relative h-44 w-full overflow-hidden bg-[#1A1A1A] md:h-56">
           <iframe
@@ -1891,8 +1926,111 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
             <ArrowUpRight size={14} />
           </span>
         </div>
-      </a>
+      </button>
       {contact}
+      {typeof document !== "undefined" &&
+        createPortal(
+          <AnimatePresence>
+            {open && (
+              <motion.div
+                className="fixed inset-0 z-[100] flex items-end justify-center bg-black/65 px-0 backdrop-blur-sm sm:items-center sm:p-5"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                onMouseDown={(mouseEvent) => {
+                  if (mouseEvent.target === mouseEvent.currentTarget) setOpen(false);
+                }}
+              >
+                <motion.div
+                  role="dialog"
+                  aria-modal="true"
+                  aria-label={`Location for ${venue || query}`}
+                  initial={{ y: 42, opacity: 0, scale: 0.98 }}
+                  animate={{ y: 0, opacity: 1, scale: 1 }}
+                  exit={{ y: 30, opacity: 0, scale: 0.985 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                  className="co-location-sheet safe-bottom max-h-[92vh] w-full overflow-y-auto rounded-t-[30px] p-4 shadow-2xl sm:max-w-xl sm:rounded-[30px] sm:p-5"
+                >
+                  <div className="mx-auto mb-4 h-1.5 w-16 rounded-full bg-white/25 sm:hidden" />
+                  <div className="flex items-start gap-4">
+                    <div className="min-w-0 flex-1">
+                      <h2 className="truncate text-[25px] font-semibold tracking-[-0.03em] text-white">
+                        {venue || "Event location"}
+                      </h2>
+                      {line && (
+                        <p className="mt-1 text-[14px] leading-relaxed text-white/45">{line}</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label="Close location"
+                      onClick={() => setOpen(false)}
+                      className="co-glass-control grid size-11 shrink-0 place-items-center rounded-full"
+                    >
+                      <X size={19} />
+                    </button>
+                  </div>
+
+                  <div className="relative mt-5 h-60 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151515] sm:h-72">
+                    <iframe
+                      title={`Map of ${venue || query}`}
+                      src={`https://maps.google.com/maps?q=${encoded}&z=15&output=embed`}
+                      loading="lazy"
+                      referrerPolicy="no-referrer-when-downgrade"
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 h-full w-full border-0 grayscale-[55%] contrast-[1.08] brightness-75"
+                    />
+                    <span className="absolute left-1/2 top-1/2 grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white/20 shadow-xl backdrop-blur-md">
+                      <span className="size-5 rounded-full border-[5px] border-white bg-white" />
+                    </span>
+                  </div>
+
+                  <div className="co-glass-list mt-4">
+                    <a
+                      href={directionsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="co-glass-list-row"
+                    >
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.05]">
+                        <MapPin size={18} />
+                      </span>
+                      <span className="flex-1 text-[15px] font-semibold">Open in Google Maps</span>
+                      <ArrowUpRight size={17} className="text-white/55" />
+                    </a>
+                    <a
+                      href={appleMapsUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="co-glass-list-row"
+                    >
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.05]">
+                        <Map size={18} />
+                      </span>
+                      <span className="flex-1 text-[15px] font-semibold">Open in Apple Maps</span>
+                      <ArrowUpRight size={17} className="text-white/55" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => void copyAddress()}
+                      className="co-glass-list-row"
+                    >
+                      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-white/[0.05]">
+                        <Copy size={18} />
+                      </span>
+                      <span className="flex-1 text-left text-[15px] font-semibold">
+                        {copied ? "Address copied" : "Copy address"}
+                      </span>
+                      {copied && <CheckCircle2 size={17} className="text-emerald-300" />}
+                    </button>
+                  </div>
+                </motion.div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
+        )}
     </section>
   );
 }

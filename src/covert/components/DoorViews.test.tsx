@@ -21,8 +21,57 @@ describe("DoorStaffLayout", () => {
       />,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Expand door controls" }));
     fireEvent.click(screen.getByRole("button", { name: "Sign out of door scanner" }));
     expect(onSignOut).toHaveBeenCalledOnce();
+  });
+
+  it("turns the device torch on when the active camera supports it", async () => {
+    const snapshot = buildDemoSnapshot(new Date("2026-12-08T12:00:00.000Z"));
+    const activeEvent = snapshot.events.find((event) => !event.isPast)!;
+    const applyConstraints = vi.fn().mockResolvedValue(undefined);
+    const stop = vi.fn();
+    const track = {
+      getCapabilities: () => ({ torch: true }),
+      applyConstraints,
+      stop,
+    };
+    const getUserMedia = vi.fn().mockResolvedValue({
+      getTracks: () => [track],
+      getVideoTracks: () => [track],
+    });
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: { getUserMedia },
+    });
+    vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+
+    const { unmount } = render(
+      <DoorStaffLayout
+        events={[activeEvent]}
+        tickets={snapshot.tickets.filter((ticket) => ticket.eventId === activeEvent.id)}
+        onScanTicket={vi.fn()}
+        onCheckInTicket={vi.fn()}
+        onUndoTicketCheckIn={vi.fn()}
+        onIssueWalkUp={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /^Start camera/ }));
+    const flashlight = await screen.findByRole("button", { name: "Turn flashlight on" });
+    await waitFor(() => expect(flashlight).toBeEnabled());
+    fireEvent.click(flashlight);
+    await waitFor(() =>
+      expect(applyConstraints).toHaveBeenCalledWith({ advanced: [{ torch: true }] }),
+    );
+    expect(screen.getByRole("button", { name: "Turn flashlight off" })).toBeInTheDocument();
+
+    unmount();
+    expect(stop).toHaveBeenCalled();
+    Object.defineProperty(navigator, "mediaDevices", {
+      configurable: true,
+      value: undefined,
+    });
   });
 });
 
@@ -55,6 +104,9 @@ describe("DoorStaffLayout · other platforms", () => {
       />,
     );
 
+  const expandControls = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Expand door controls" }));
+
   it("searches EventLink and imported guests together, with platform badges, and checks Posh guests in by name", async () => {
     const onCheckInExternal = vi.fn().mockResolvedValue({
       status: "success",
@@ -65,6 +117,7 @@ describe("DoorStaffLayout · other platforms", () => {
       externalOrderRef: "P-58211",
     });
     renderDoor({ onCheckInExternal });
+    expandControls();
     fireEvent.click(screen.getByRole("button", { name: /Lookup/ }));
     fireEvent.change(await screen.findByPlaceholderText(/Search name, email/), {
       target: { value: "P-58211" },
@@ -83,6 +136,7 @@ describe("DoorStaffLayout · other platforms", () => {
 
   it("shows refunded Eventbrite tickets as refunded, with no Scan In", async () => {
     renderDoor();
+    expandControls();
     fireEvent.click(screen.getByRole("button", { name: /Lookup/ }));
     fireEvent.change(await screen.findByPlaceholderText(/Search name, email/), {
       target: { value: "Marcus" },
@@ -101,6 +155,7 @@ describe("DoorStaffLayout · other platforms", () => {
       unknownCode: true,
     });
     renderDoor({ onScanTicket });
+    expandControls();
     fireEvent.change(screen.getByPlaceholderText("e.g. CO-4R-8821"), {
       target: { value: "https://posh.vip/t/x" },
     });
