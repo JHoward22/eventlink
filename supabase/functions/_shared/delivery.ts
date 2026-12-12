@@ -29,6 +29,8 @@ export type EmailMessage = {
   text: string;
   html?: string;
   attachments?: Attachment[];
+  /** Extra email headers (e.g. List-Unsubscribe on marketing email). */
+  headers?: Record<string, string>;
   /** Sent only to a custom relay, which may want the raw data. */
   relay?: Record<string, unknown>;
 };
@@ -200,6 +202,7 @@ async function sendWithResend(
       subject: message.subject,
       text: message.text,
       ...(message.html ? { html: message.html } : {}),
+      ...(message.headers ? { headers: message.headers } : {}),
       ...(message.attachments?.length
         ? {
             attachments: message.attachments.map((file) => ({
@@ -232,6 +235,7 @@ async function sendWithSendGrid(
         { type: "text/plain", value: message.text },
         ...(message.html ? [{ type: "text/html", value: message.html }] : []),
       ],
+      ...(message.headers ? { headers: message.headers } : {}),
       ...(message.attachments?.length
         ? {
             attachments: message.attachments.map((file) => ({

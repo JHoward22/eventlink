@@ -19,6 +19,9 @@ export type ExternalTicketInput = {
   ticketType: string;
   admissions: number;
   status: "valid" | "cancelled" | "refunded";
+  /** What the other platform says was paid, in cents (when it says). */
+  amountMinor?: number;
+  currency?: string;
 };
 
 /** An EventLink ticket credential is a signed token (header.body.signature); anything else is a plain code. */
@@ -56,7 +59,34 @@ type EventbriteAttendee = {
     cell_phone?: string;
   };
   barcodes?: { barcode?: string | null; status?: string }[];
+  /** Eventbrite's money in minor units (cents), e.g. {gross: {currency: "USD", value: 2599}}. */
+  costs?: { gross?: { currency?: string; value?: number | string | null } | null } | null;
 };
+
+/** A money string as cents: "$1,234.50" → 123450. Null when it isn't an amount. */
+export function moneyToMinor(value: string): number | null {
+  const cleaned = value.replace(/[^0-9.,-]/g, "").trim();
+  if (!cleaned || /-/.test(cleaned)) return null;
+  // "1.234,50" (European) or "1,234.50": the last separator followed by 1-2 digits is the decimal.
+  const match = cleaned.match(/^(.*?)([.,](\d{1,2}))?$/);
+  if (!match) return null;
+  const whole = (match[1] || "").replace(/[.,]/g, "");
+  const cents = (match[3] || "").padEnd(2, "0");
+  if (!/^\d*$/.test(whole) || (whole === "" && !match[3])) return null;
+  const amount = Number(whole || "0") * 100 + Number(cents || "0");
+  return Number.isSafeInteger(amount) && amount <= 100_000_000 ? amount : null;
+}
+
+function eventbriteAmount(attendee: EventbriteAttendee): {
+  amountMinor?: number;
+  currency?: string;
+} {
+  const gross = attendee.costs?.gross;
+  const value = gross?.value === null || gross?.value === undefined ? NaN : Number(gross.value);
+  if (!Number.isFinite(value) || value < 0 || !Number.isInteger(value)) return {};
+  const currency = String(gross?.currency || "USD").toUpperCase();
+  return { amountMinor: value, currency: /^[A-Z]{3}$/.test(currency) ? currency : "USD" };
+}
 
 /** An Eventbrite attendee as an EventLink door ticket (read-only import). */
 export function eventbriteTicket(
@@ -87,6 +117,7 @@ export function eventbriteTicket(
     ticketType: attendee.ticket_class_name || "",
     admissions: 1,
     status: refunded ? "refunded" : cancelled ? "cancelled" : "valid",
+    ...eventbriteAmount(attendee),
   };
 }
 
@@ -138,6 +169,16 @@ const HEADERS: Record<string, string[]> = {
   phone: ["phone number", "phone", "mobile"],
   tickets: ["# of tickets", "tickets purchased", "number of tickets", "quantity", "tickets", "qty"],
   status: ["order status", "status"],
+  amount: [
+    "total",
+    "amount paid",
+    "order total",
+    "total paid",
+    "amount",
+    "gross",
+    "gross sales",
+    "revenue",
+  ],
 };
 
 export type PoshImport = {
@@ -195,6 +236,9 @@ export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
       ticketType: "",
       admissions: Number.isFinite(tickets) && tickets > 0 ? Math.min(tickets, 100) : 1,
       status: /refund/.test(status) ? "refunded" : /cancel/.test(status) ? "cancelled" : "valid",
+      ...(index["amount"] !== undefined && moneyToMinor(cell("amount")) !== null
+        ? { amountMinor: moneyToMinor(cell("amount"))!, currency: "USD" }
+        : {}),
     });
   });
   return { rows: [...byOrder.values()], columns, missing, warnings };

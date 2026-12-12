@@ -56,3 +56,6 @@ verify_jwt = false
 
 [functions.ticketing-posh-capture]
 verify_jwt = false
+
+[functions.ticketing-unsubscribe]
+verify_jwt = false

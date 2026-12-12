@@ -21,6 +21,7 @@ import {
 import { linksIn, openPixel, trackBase, withTrackedLinks } from "../_shared/tracking.ts";
 import { isBlastTrigger, smsSegments, withOptOut } from "../_shared/smsSegments.ts";
 import { admittedByPlatform, attendanceCsv, type AdmittedRow } from "../_shared/externalTickets.ts";
+import { firstAppUrl, unsubscribeLinks, withUnsubscribe } from "../_shared/unsubscribe.ts";
 import QRCode from "npm:qrcode@1.5.4";
 
 type Admin = ReturnType<typeof serviceClient>;
@@ -72,7 +73,75 @@ type Recipient = {
   channel: "email" | "sms";
   destination: string;
   variables: Record<string, string>;
+  /** Marketing email only: the fan's unsubscribe token for this organization. */
+  unsubscribeToken?: string;
 };
+
+/** Who a marketing email is from and where unsubscribing happens, loaded once per organization. */
+const footerCache = new Map<string, Promise<{ organizationName: string; postalAddress: string }>>();
+function footerFor(admin: Admin, organizationId: string) {
+  if (!footerCache.has(organizationId)) {
+    footerCache.set(
+      organizationId,
+      (async () => {
+        const [org, settings] = await Promise.all([
+          admin.from("organizations").select("name").eq("id", organizationId).maybeSingle(),
+          admin
+            .from("ticketing_platform_settings")
+            .select("postal_address")
+            .eq("id", true)
+            .maybeSingle(),
+        ]);
+        return {
+          organizationName: String(org.data?.name || ""),
+          postalAddress: String(settings.data?.postal_address || ""),
+        };
+      })(),
+    );
+  }
+  return footerCache.get(organizationId)!;
+}
+
+/** Gives every marketing email recipient their unsubscribe token (one database call per batch). */
+async function attachUnsubscribeTokens(
+  admin: Admin,
+  organizationId: string,
+  recipients: Recipient[],
+) {
+  const fans = [...new Set(recipients.filter((r) => r.channel === "email").map((r) => r.fanId))];
+  if (!fans.length) return recipients;
+  const tokens = await admin.rpc("ticketing_unsubscribe_tokens_for", {
+    p_org: organizationId,
+    p_fans: fans,
+  });
+  if (tokens.error) throw tokens.error;
+  const map = (tokens.data || {}) as Record<string, string>;
+  return recipients.map((r) =>
+    r.channel === "email" ? { ...r, unsubscribeToken: map[r.fanId] } : r,
+  );
+}
+
+/** The footer and List-Unsubscribe headers every marketing email carries. Refuses to send without them. */
+async function marketingEmail(
+  admin: Admin,
+  organizationId: string,
+  recipient: Recipient,
+  message: { text: string; html: string },
+) {
+  const appUrl = firstAppUrl(Deno.env.get("TICKETING_PUBLIC_APP_URL") || "");
+  const functionsUrl = `${(Deno.env.get("SUPABASE_URL") || "").replace(/\/$/, "")}/functions/v1`;
+  if (!appUrl)
+    throw new Error(
+      "Set TICKETING_PUBLIC_APP_URL so marketing emails can carry an unsubscribe link",
+    );
+  if (!recipient.unsubscribeToken)
+    throw new Error("Missing unsubscribe link for a marketing email");
+  const footer = await footerFor(admin, organizationId);
+  return withUnsubscribe(message, {
+    ...footer,
+    links: unsubscribeLinks(appUrl, functionsUrl, recipient.unsubscribeToken),
+  });
+}
 
 const publicAppUrl = () =>
   (Deno.env.get("TICKETING_PUBLIC_APP_URL") || "").trim().replace(/\/$/, "");
@@ -146,12 +215,17 @@ async function sendMessage(
       throw error;
     }
   }
+  const body = blast
+    ? await marketingEmail(admin, organizationId, recipient, {
+        text: message,
+        html: textToHtml(message),
+      })
+    : { text: message, html: textToHtml(message) };
   return await sendEmail(
     {
       to: recipient.destination,
       subject: renderTemplate(subject, variables) || "An update from EventLink",
-      text: message,
-      html: textToHtml(message),
+      ...body,
       relay: meta,
     },
     accounts.email,
@@ -207,12 +281,17 @@ async function sendCampaignMessage(
       throw error;
     }
   }
+  // Campaigns are always marketing: footer, postal address and one-click unsubscribe.
+  const body = await marketingEmail(admin, organizationId, recipient, {
+    text: message,
+    html: textToHtml(message),
+  });
   return await deliverEmail(
     {
       to: recipient.destination,
       subject: renderTemplate(subject, variables) || "An update from EventLink",
-      text: message,
-      html: textToHtml(message) + (tracked ? openPixel(base, recipient.id!) : ""),
+      ...body,
+      html: body.html + (tracked ? openPixel(base, recipient.id!) : ""),
       relay: meta,
     },
     accounts.email,
@@ -230,7 +309,12 @@ async function dispatchCampaign(admin: Admin, campaignId: string) {
     .eq("id", campaignId);
   let delivered = 0;
   let failed = 0;
-  for (const recipient of (batch.data.recipients || []) as Recipient[]) {
+  const recipients = await attachUnsubscribeTokens(
+    admin,
+    campaign.organizationId,
+    (batch.data.recipients || []) as Recipient[],
+  );
+  for (const recipient of recipients) {
     try {
       const { provider, messageId } = await sendCampaignMessage(
         admin,
@@ -329,7 +413,15 @@ async function dispatchAutomation(admin: Admin, runId: string) {
   let delivered = 0;
   let failed = 0;
   let lastError = "";
-  for (const recipient of (run.recipients || []) as Recipient[]) {
+  const blast = isBlastTrigger(String(run.triggerKind || ""));
+  const recipients = blast
+    ? await attachUnsubscribeTokens(
+        admin,
+        run.organizationId,
+        (run.recipients || []) as Recipient[],
+      )
+    : ((run.recipients || []) as Recipient[]);
+  for (const recipient of recipients) {
     try {
       const provider = await sendMessage(
         admin,
@@ -342,7 +434,7 @@ async function dispatchAutomation(admin: Admin, runId: string) {
           trigger: run.triggerKind,
           eventId: run.eventId,
         },
-        isBlastTrigger(String(run.triggerKind || "")),
+        blast,
       );
       await admin.from("ticketing_delivery_attempts").insert({
         organization_id: run.organizationId,
@@ -571,6 +663,7 @@ Deno.serve(async (request) => {
     }
     if (!allowed) throw new Error("Access denied");
     accountCache.clear();
+    footerCache.clear();
     // Campaigns due now become jobs (the database also does this every minute).
     await admin.rpc("ticketing_materialize_due_campaigns");
     const jobs = await admin.rpc("ticketing_claim_outbox", { p_limit: 25 });
