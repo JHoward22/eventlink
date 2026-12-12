@@ -52,8 +52,17 @@ import type {
   OrderEvidence,
   ScanEvent,
   ScanLogEntry,
+  FanFilter,
+  FanPage,
+  FanProfile,
+  FanRow,
+  FanSegment,
+  FanSort,
+  FanStage,
 } from "../types";
 import { describeDoorResult } from "../doorOutcome";
+import { fanMatches, totalSpentMinor } from "../fanFilter";
+import { buildFanProfile, buildFanRows, guestFans } from "../demo/demoFans";
 import {
   scannedMatchesBarcode,
   type ExternalTicketInput,
@@ -997,6 +1006,11 @@ export class MockTicketingService implements TicketingService {
           ticketType: row.ticketType,
           admissions: Math.min(100, Math.max(1, row.admissions || 1)),
           status: row.status,
+          amountMinor: row.amountMinor ?? existing?.amountMinor,
+          currency:
+            row.amountMinor !== undefined
+              ? (row.currency || "USD").toUpperCase()
+              : existing?.currency,
         };
         if (!existing) {
           draft.mockExternalTickets.push({
@@ -1131,6 +1145,176 @@ export class MockTicketingService implements TicketingService {
       totalMinor: ticket ? Math.round((ticket.pricePaid || 0) * 100) : undefined,
       scans,
     };
+  }
+
+  // --- Fan list (the demo builds it the way the database does: src/covert/demo/demoFans.ts) --
+
+  async queryFans(
+    filter: FanFilter,
+    options: { sort?: FanSort; limit?: number; offset?: number } = {},
+  ): Promise<FanPage> {
+    const rows = buildFanRows(await this.current()).filter((row) => fanMatches(row, filter));
+    const sort = options.sort ?? "spent";
+    rows.sort((a, b) => {
+      if (sort === "name") return a.name.localeCompare(b.name);
+      if (sort === "events")
+        return b.eventsCount - a.eventsCount || totalSpentMinor(b) - totalSpentMinor(a);
+      if (sort === "recent") return (b.lastEventDate || "").localeCompare(a.lastEventDate || "");
+      if (sort === "newest") return b.createdAt.localeCompare(a.createdAt);
+      return totalSpentMinor(b) - totalSpentMinor(a) || a.name.localeCompare(b.name);
+    });
+    const offset = options.offset ?? 0;
+    return { total: rows.length, rows: rows.slice(offset, offset + (options.limit ?? 100)) };
+  }
+
+  async exportFans(filter: FanFilter, sort: FanSort = "spent"): Promise<FanRow[]> {
+    return (await this.queryFans(filter, { sort, limit: Number.MAX_SAFE_INTEGER })).rows;
+  }
+
+  async getFanProfile(fanId: string): Promise<FanProfile> {
+    return buildFanProfile(await this.current(), fanId);
+  }
+
+  /** An imported-only guest becomes a demo customer the first time staff change them. */
+  private materializeFan(draft: TicketingSnapshot, fanId: string): Customer {
+    const existing = draft.customers.find((c) => c.id === fanId);
+    if (existing) return existing;
+    const row = buildFanRows(draft).find((r) => r.id === fanId);
+    if (!row) throw new Error("Fan not found");
+    const customer: Customer = {
+      id: row.id,
+      name: row.name,
+      email: row.email || "",
+      phone: row.phone || "",
+      city: "",
+      lastEvent: "",
+      totalTickets: 0,
+      tags: [],
+      ltv: 0,
+      smsOptIn: false,
+      emailOptIn: false,
+      emailState: "not_asked",
+      smsState: "not_asked",
+      lifecycleStage: "Ticket Buyer",
+      history: [],
+    };
+    draft.customers.push(customer);
+    return customer;
+  }
+
+  async saveFanDetails(input: {
+    id: string;
+    version: number;
+    stage: FanStage;
+    tags: string[];
+    notes: string;
+    tableNumber?: string;
+  }): Promise<FanProfile> {
+    const stages: Record<FanStage, NonNullable<Customer["lifecycleStage"]>> = {
+      lead: "Lead",
+      ticket_buyer: "Ticket Buyer",
+      repeat_fan: "Repeat Fan",
+      vip: "VIP",
+    };
+    await this.mutate((draft) => {
+      const customer = this.materializeFan(draft, input.id);
+      if ((customer.version || 0) !== input.version)
+        throw new Error("Fan profile changed elsewhere");
+      customer.lifecycleStage = stages[input.stage];
+      customer.tags = [...new Set(input.tags.map((t) => t.trim()).filter(Boolean))];
+      customer.staffNotes = input.notes;
+      customer.tableNumber = input.tableNumber || undefined;
+      customer.version = (customer.version || 0) + 1;
+    });
+    return this.getFanProfile(input.id);
+  }
+
+  async setFanConsent(fanId: string, channel: "email" | "sms", state: "granted" | "revoked") {
+    if (channel === "sms" && state === "granted")
+      throw new Error(
+        'The fan has to opt in to texts themselves: tick "Text me" at checkout or reply START',
+      );
+    await this.mutate((draft) => {
+      const customer = this.materializeFan(draft, fanId);
+      if (channel === "email") {
+        customer.emailState = state === "granted" ? "opted_in" : "turned_off";
+        customer.emailOptIn = state === "granted";
+      } else {
+        customer.smsState = "turned_off";
+        customer.smsOptIn = false;
+      }
+    });
+    return this.getFanProfile(fanId);
+  }
+
+  async mergeFans(keepId: string, mergeId: string) {
+    if (keepId === mergeId) throw new Error("Choose two different fans");
+    await this.mutate((draft) => {
+      const keep = this.materializeFan(draft, keepId);
+      const guestsOf = guestFans(draft);
+      for (const guest of draft.mockExternalTickets || []) {
+        if (guestsOf.get(guest.id) === mergeId) guest.fanId = keep.id;
+      }
+      const gone = draft.customers.find((c) => c.id === mergeId);
+      if (gone) {
+        for (const order of draft.orders)
+          if (order.customerId === gone.id) order.customerId = keep.id;
+        for (const ticket of draft.tickets)
+          if (ticket.customerId === gone.id) ticket.customerId = keep.id;
+        keep.tags = [...new Set([...keep.tags, ...gone.tags])];
+        keep.staffNotes =
+          [keep.staffNotes, gone.staffNotes].filter(Boolean).join("\n\n") || undefined;
+        if (!keep.phone && gone.phone) keep.phone = gone.phone;
+        draft.customers = draft.customers.filter((c) => c.id !== gone.id);
+      }
+      draft.auditEvents.unshift(audit("ticketing.fans_merged", keep.name, { merged: mergeId }));
+    });
+    return this.getFanProfile(keepId);
+  }
+
+  async listSegments(): Promise<FanSegment[]> {
+    return structuredClone((await this.current()).mockSegments || []);
+  }
+
+  async saveSegment(name: string, filter: FanFilter, id?: string): Promise<FanSegment> {
+    const clean = name.trim();
+    if (!clean || clean.length > 160) throw new Error("Name the segment (up to 160 characters)");
+    let saved: FanSegment | undefined;
+    await this.mutate((draft) => {
+      draft.mockSegments ||= [];
+      if (
+        draft.mockSegments.some((s) => s.name.toLowerCase() === clean.toLowerCase() && s.id !== id)
+      )
+        throw new Error("A segment with that name already exists");
+      const existing = id ? draft.mockSegments.find((s) => s.id === id) : undefined;
+      if (id && !existing) throw new Error("Segment not found");
+      saved = { id: existing?.id || uid("segment"), name: clean, filter, updatedAt: nowIso() };
+      draft.mockSegments = [saved, ...draft.mockSegments.filter((s) => s.id !== saved!.id)];
+    });
+    return saved!;
+  }
+
+  async deleteSegment(id: string) {
+    await this.mutate((draft) => {
+      draft.mockSegments = (draft.mockSegments || []).filter((s) => s.id !== id);
+    });
+  }
+
+  async getUnsubscribeInfo(token: string) {
+    if (token !== "demo") throw new Error("This unsubscribe link isn't valid.");
+    return { organizationName: "EventLink Demo", unsubscribed: false };
+  }
+
+  async unsubscribe(token: string) {
+    if (token !== "demo") throw new Error("This unsubscribe link isn't valid.");
+    return { organizationName: "EventLink Demo" };
+  }
+
+  async setPlatformPostalAddress(address: string) {
+    await this.mutate((draft) => {
+      draft.mockPostalAddress = address.trim();
+      draft.mockFinance.platform = { ...draft.mockFinance.platform, postalAddress: address.trim() };
+    });
   }
 
   async getPoshCapture() {

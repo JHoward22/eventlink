@@ -50,6 +50,13 @@ import type {
   ScanLogEntry,
   WebhookCapture,
   MockExternalTicket,
+  FanFilter,
+  FanPage,
+  FanProfile,
+  FanRow,
+  FanSegment,
+  FanSort,
+  FanStage,
 } from "../types";
 import type { ExternalTicketInput } from "../../../supabase/functions/_shared/externalTickets";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
@@ -96,6 +103,9 @@ export interface TicketingSnapshot {
   mockDisputes?: Dispute[];
   mockExternalTickets?: MockExternalTicket[];
   mockPoshCaptures?: WebhookCapture[];
+  mockSegments?: FanSegment[];
+  /** Demo: the postal address marketing email footers carry. */
+  mockPostalAddress?: string;
 }
 
 export interface MockFinanceState {
@@ -236,6 +246,41 @@ export interface TicketingService {
   }): Promise<OrderEvidence>;
   /** Managers: the organization's Posh capture address and what arrived at it lately. */
   getPoshCapture(): Promise<{ url: string; captures: WebhookCapture[] }>;
+
+  // --- Fan list (one person across EventLink, the door, Eventbrite and Posh) -----------------
+  /** A page of the fan list, filtered and sorted on the server. */
+  queryFans(
+    filter: FanFilter,
+    options?: { sort?: FanSort; limit?: number; offset?: number },
+  ): Promise<FanPage>;
+  /** Every fan matching the filter (all pages), for CSV/Excel export. */
+  exportFans(filter: FanFilter, sort?: FanSort): Promise<FanRow[]>;
+  getFanProfile(fanId: string): Promise<FanProfile>;
+  /** Stage, tags, notes and table number. */
+  saveFanDetails(input: {
+    id: string;
+    version: number;
+    stage: FanStage;
+    tags: string[];
+    notes: string;
+    tableNumber?: string;
+  }): Promise<FanProfile>;
+  /** Staff turn a channel off (or email back on). Texts can only be turned on by the fan. */
+  setFanConsent(
+    fanId: string,
+    channel: "email" | "sms",
+    state: "granted" | "revoked",
+  ): Promise<FanProfile>;
+  /** A manager decides two records are one person: the second is folded into the first. */
+  mergeFans(keepId: string, mergeId: string): Promise<FanProfile>;
+  listSegments(): Promise<FanSegment[]>;
+  saveSegment(name: string, filter: FanFilter, id?: string): Promise<FanSegment>;
+  deleteSegment(id: string): Promise<void>;
+  /** The public unsubscribe page (no sign-in). */
+  getUnsubscribeInfo(token: string): Promise<{ organizationName: string; unsubscribed: boolean }>;
+  unsubscribe(token: string): Promise<{ organizationName: string }>;
+  /** Platform owner: the postal address every marketing email footer carries. */
+  setPlatformPostalAddress(address: string): Promise<void>;
   revokeScannerDevice(deviceId: string): Promise<TicketingSnapshot>;
   setScannerAssignment(input: {
     eventId: string;

@@ -350,6 +350,7 @@ export const platformOverviewSchema = z.object({
       instant_payout_pass_through: z.boolean().catch(true),
       sms_included_segments: z.coerce.number().catch(4000),
       sms_overage_price_centicents: z.coerce.number().catch(150),
+      postal_address: z.string().catch(""),
     }),
     organizations: z.array(
       z.object({
@@ -616,4 +617,129 @@ export const doorScanResultSchema = z.object({
       tierName: z.string(),
     })
     .optional(),
+});
+
+// --- Fan list (Phase 6) --------------------------------------------------------------------------
+
+const consentStateSchema = z
+  .enum(["opted_in", "not_asked", "declined", "unsubscribed", "stopped", "turned_off"])
+  .catch("not_asked");
+const fanPlatformSchema = z.enum(["eventlink", "eventbrite", "posh"]);
+const optionalText = z
+  .string()
+  .nullable()
+  .optional()
+  .transform((value) => value || undefined);
+
+export const fanRowSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string().catch(""),
+  city: z.string().catch(""),
+  stage: z.enum(["lead", "ticket_buyer", "repeat_fan", "vip"]).catch("ticket_buyer"),
+  tags: z.array(z.string()).catch([]),
+  notes: z.string().catch(""),
+  version: z.coerce.number().catch(0),
+  tableNumber: optionalText,
+  email: optionalText,
+  phone: optionalText,
+  emailState: consentStateSchema,
+  smsState: consentStateSchema,
+  eventsCount: z.coerce.number().catch(0),
+  tickets: z.coerce.number().catch(0),
+  eventLinkSpentMinor: z.coerce.number().catch(0),
+  otherSpentMinor: z.coerce.number().catch(0),
+  attendedCount: z.coerce.number().catch(0),
+  noShowCount: z.coerce.number().catch(0),
+  platforms: z.array(fanPlatformSchema).catch([]),
+  firstSource: z
+    .enum(["eventlink", "door", "eventbrite", "posh"])
+    .nullable()
+    .optional()
+    .transform((value) => value || undefined),
+  firstLinkName: optionalText,
+  firstLinkCode: optionalText,
+  lastEventDate: optionalText,
+  createdAt: z.string(),
+});
+
+export const fanPageSchema = z.object({
+  total: z.coerce.number(),
+  rows: z.array(fanRowSchema),
+});
+
+export const fanProfileSchema = fanRowSchema.extend({
+  identifiers: z.array(
+    z.object({
+      kind: z.enum(["email", "phone"]),
+      value: z.string(),
+      verified: z.boolean().catch(false),
+    }),
+  ),
+  consents: z.array(
+    z.object({
+      channel: z.enum(["email", "sms"]),
+      state: z.enum(["granted", "denied", "revoked"]),
+      source: z.string().catch(""),
+      occurredAt: z.string(),
+    }),
+  ),
+  events: z.array(
+    z.object({
+      eventId: z.string(),
+      name: z.string().catch(""),
+      date: z.string().catch(""),
+      platforms: z.array(fanPlatformSchema).catch([]),
+      tickets: z.coerce.number().catch(0),
+      spentMinor: z.coerce.number().catch(0),
+      attended: z.boolean().catch(false),
+    }),
+  ),
+  orders: z.array(
+    z.object({
+      id: z.string(),
+      eventId: z.string(),
+      eventName: z.string().catch(""),
+      createdAt: z.string(),
+      status: z.string(),
+      channel: z.string().catch("online"),
+      totalMinor: z.coerce.number().catch(0),
+      refundedMinor: z.coerce.number().catch(0),
+      linkName: optionalText,
+    }),
+  ),
+  imported: z.array(
+    z.object({
+      id: z.string(),
+      platform: z.enum(["eventbrite", "posh"]),
+      eventId: z.string(),
+      eventName: z.string().catch(""),
+      orderRef: z.string().catch(""),
+      ticketType: z.string().catch(""),
+      admissions: z.coerce.number().catch(1),
+      admitted: z.coerce.number().catch(0),
+      amountMinor: z.coerce
+        .number()
+        .nullable()
+        .optional()
+        .transform((value) => (value === null ? undefined : value)),
+      currency: optionalText,
+      status: z.string(),
+    }),
+  ),
+  suggestions: z.array(
+    z.object({
+      fanId: z.string(),
+      name: z.string().catch(""),
+      email: optionalText,
+      phone: optionalText,
+      reason: z.enum(["same_phone", "same_name"]).catch("same_name"),
+    }),
+  ),
+});
+
+export const fanSegmentSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  filter: z.record(z.string(), z.unknown()).catch({}),
+  updatedAt: z.string(),
 });

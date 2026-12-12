@@ -280,6 +280,11 @@ export interface ExternalTicket {
 /** Demo only: an imported guest plus the other platform's attendee id (what re-imports match on). */
 export interface MockExternalTicket extends ExternalTicket {
   attendeeRef: string;
+  /** Set when a manager merged this guest's fan into another fan. */
+  fanId?: string;
+  /** What the other platform reported as paid, in cents. */
+  amountMinor?: number;
+  currency?: string;
 }
 
 export interface ScanLogEntry {
@@ -405,6 +410,9 @@ export interface Customer {
   staffNotes?: string;
   tableNumber?: string;
   lifecycleStage?: "Lead" | "Ticket Buyer" | "Repeat Fan" | "VIP";
+  /** Demo only: the fan's word per channel when it isn't a plain yes/no (unsubscribed, STOP...). */
+  emailState?: FanConsentState;
+  smsState?: FanConsentState;
 }
 
 export interface Campaign {
@@ -495,7 +503,126 @@ export type AudienceDefinition =
     }
   | { kind: "past_attendees"; since?: string; label?: string }
   | { kind: "repeat_buyers"; min_orders?: number; label?: string }
-  | { kind: "fan_ids"; fan_ids: string[]; label?: string };
+  | { kind: "fan_ids"; fan_ids: string[]; label?: string }
+  /** The fan list's filters (every platform), e.g. 3+ events, no-shows, spent over $X. */
+  | { kind: "segment"; filter: FanFilter; label?: string };
+
+// --- Unified fan list (Phase 6) ---------------------------------------------------------------
+
+/** A fan's word on one channel. Marketing email goes to opted_in and not_asked; texts only to opted_in. */
+export type FanConsentState =
+  "opted_in" | "not_asked" | "declined" | "unsubscribed" | "stopped" | "turned_off";
+/** Where a fan first came from. */
+export type FanSource = "eventlink" | "door" | "eventbrite" | "posh";
+export type FanStage = "lead" | "ticket_buyer" | "repeat_fan" | "vip";
+
+/** One person per organization, across EventLink, the door, Eventbrite and Posh. */
+export interface FanRow {
+  id: string;
+  name: string;
+  city: string;
+  stage: FanStage;
+  tags: string[];
+  notes: string;
+  version: number;
+  tableNumber?: string | undefined;
+  email?: string | undefined;
+  phone?: string | undefined;
+  emailState: FanConsentState;
+  smsState: FanConsentState;
+  eventsCount: number;
+  tickets: number;
+  /** Cents. EventLink orders (net of refunds) and what Eventbrite/Posh reported. */
+  eventLinkSpentMinor: number;
+  otherSpentMinor: number;
+  attendedCount: number;
+  noShowCount: number;
+  platforms: Exclude<DoorPlatform, "unknown">[];
+  firstSource?: FanSource | undefined;
+  firstLinkName?: string | undefined;
+  firstLinkCode?: string | undefined;
+  lastEventDate?: string | undefined;
+  createdAt: string;
+}
+
+/** The same filter drives the list, saved segments and campaign audiences (snake_case = the server's). */
+export interface FanFilter {
+  search?: string | undefined;
+  min_events?: number | undefined;
+  no_show?: boolean | undefined;
+  attended?: boolean | undefined;
+  min_spent_minor?: number | undefined;
+  max_spent_minor?: number | undefined;
+  tags_any?: string[] | undefined;
+  stage?: FanStage | undefined;
+  platforms?: Exclude<DoorPlatform, "unknown">[] | undefined;
+  source?: FanSource | undefined;
+  link_code?: string | undefined;
+  textable?: boolean | undefined;
+  emailable?: boolean | undefined;
+  unsubscribed?: boolean | undefined;
+}
+export type FanSort = "spent" | "events" | "name" | "recent" | "newest";
+export interface FanPage {
+  total: number;
+  rows: FanRow[];
+}
+export interface FanSegment {
+  id: string;
+  name: string;
+  filter: FanFilter;
+  updatedAt: string;
+}
+export interface FanProfile extends FanRow {
+  identifiers: { kind: "email" | "phone"; value: string; verified: boolean }[];
+  consents: {
+    channel: "email" | "sms";
+    state: "granted" | "denied" | "revoked";
+    source: string;
+    occurredAt: string;
+  }[];
+  events: {
+    eventId: string;
+    name: string;
+    date: string;
+    platforms: Exclude<DoorPlatform, "unknown">[];
+    tickets: number;
+    spentMinor: number;
+    attended: boolean;
+  }[];
+  orders: {
+    id: string;
+    eventId: string;
+    eventName: string;
+    createdAt: string;
+    status: string;
+    channel: string;
+    totalMinor: number;
+    refundedMinor: number;
+    linkName?: string | undefined;
+  }[];
+  imported: {
+    id: string;
+    platform: "eventbrite" | "posh";
+    eventId: string;
+    eventName: string;
+    orderRef: string;
+    ticketType: string;
+    admissions: number;
+    admitted: number;
+    amountMinor?: number | undefined;
+    currency?: string | undefined;
+    status: string;
+  }[];
+  /** Possibly the same person (same phone in any format, or same name). Merging is a manager's call. */
+  suggestions: {
+    fanId: string;
+    name: string;
+    email?: string | undefined;
+    phone?: string | undefined;
+    reason: "same_phone" | "same_name";
+  }[];
+}
 
 export interface AudiencePreview {
   email: number;
@@ -630,6 +757,8 @@ export interface PlatformFeeSettings {
   /** Blast texts each organization gets per month, and the price of an extra text in cents. */
   smsIncluded: number;
   smsOverageCents: number;
+  /** The postal address every marketing email footer carries (CAN-SPAM). */
+  postalAddress?: string;
 }
 
 /** This month's blast texts for the organization (segments, America/New_York calendar month). */

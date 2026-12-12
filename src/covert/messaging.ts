@@ -1,3 +1,4 @@
+import { filterLabel } from "./fanFilter";
 import type { AudienceDefinition, Event } from "./types";
 import { formatEventDate } from "./dates";
 
@@ -67,5 +68,7 @@ export function audienceLabel(definition: AudienceDefinition, events: Event[]) {
       return `Repeat buyers (${definition.min_orders || 2}+ events)`;
     case "fan_ids":
       return definition.fan_ids.length === 1 ? "1 person" : `${definition.fan_ids.length} people`;
+    case "segment":
+      return `Segment: ${filterLabel(definition.filter)}`;
   }
 }

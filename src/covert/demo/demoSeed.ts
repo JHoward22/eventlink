@@ -1135,6 +1135,24 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
 
   // Guests sold on Eventbrite and Posh, imported (read-only) so one EventLink door admits everyone.
   // The next event has a fresh list; a past event shows them in the scan log with one unknown QR.
+  // Consent the way real fans leave it: one unsubscribed from email, one replied STOP to texts,
+  // and one person entered twice (same phone, typed differently) for the merge suggestion.
+  if (customers[3]) Object.assign(customers[3], { emailState: "unsubscribed", emailOptIn: false });
+  if (customers[4]) Object.assign(customers[4], { smsState: "stopped", smsOptIn: false });
+  const twin = customers[6];
+  if (twin)
+    customers.push({
+      ...twin,
+      id: "fan-demo-duplicate",
+      email: `old.${twin.email}`,
+      phone: twin.phone.replace(/^\+1/, "1-"),
+      tags: [],
+      commsLog: [],
+      history: [],
+      totalTickets: 0,
+      ltv: 0,
+      lastEvent: "",
+    });
   const mockExternalTickets: MockExternalTicket[] = [];
   const addGuest = (
     event: Event,
@@ -1168,11 +1186,34 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
   };
   const nextEvent = events.find((event) => !event.isPast);
   if (nextEvent) {
-    addGuest(nextEvent, "eventbrite", "1001", "Jordan Ellis");
-    addGuest(nextEvent, "eventbrite", "1002", "Priya Shah");
-    addGuest(nextEvent, "eventbrite", "1003", "Marcus Lee", { status: "refunded" });
-    addGuest(nextEvent, "posh", "P-58211", "Tasha Greene", { admissions: 3 });
-    addGuest(nextEvent, "posh", "P-58240", "Omar Haddad", { admissions: 2 });
+    addGuest(nextEvent, "eventbrite", "1001", "Jordan Ellis", {
+      amountMinor: 2599,
+      currency: "USD",
+    });
+    addGuest(nextEvent, "eventbrite", "1002", "Priya Shah", { amountMinor: 2599, currency: "USD" });
+    addGuest(nextEvent, "eventbrite", "1003", "Marcus Lee", {
+      status: "refunded",
+      amountMinor: 2599,
+      currency: "USD",
+    });
+    addGuest(nextEvent, "posh", "P-58211", "Tasha Greene", {
+      admissions: 3,
+      amountMinor: 7500,
+      currency: "USD",
+    });
+    addGuest(nextEvent, "posh", "P-58240", "Omar Haddad", {
+      admissions: 2,
+      amountMinor: 5000,
+      currency: "USD",
+    });
+    // An EventLink fan who also bought on Posh (same email, other capitals): one person in the fan list.
+    const crossBuyer = customers[5];
+    if (crossBuyer)
+      addGuest(nextEvent, "posh", "P-58301", crossBuyer.name, {
+        email: crossBuyer.email.toUpperCase(),
+        amountMinor: 6000,
+        currency: "USD",
+      });
   }
   const pastEvent = events.find((event) => event.isPast);
   if (pastEvent) {
@@ -1196,9 +1237,45 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
         });
       }
     };
-    admit(addGuest(pastEvent, "eventbrite", "2001", "Kendra Wallace"), 1, 4);
-    admit(addGuest(pastEvent, "eventbrite", "2002", "Luis Romero"), 1, 9);
-    admit(addGuest(pastEvent, "posh", "P-41007", "Bria Thompson", { admissions: 4 }), 3, 15, true);
+    admit(
+      addGuest(pastEvent, "eventbrite", "2001", "Kendra Wallace", {
+        amountMinor: 2599,
+        currency: "USD",
+      }),
+      1,
+      4,
+    );
+    admit(
+      addGuest(pastEvent, "eventbrite", "2002", "Luis Romero", {
+        amountMinor: 2599,
+        currency: "USD",
+      }),
+      1,
+      9,
+    );
+    admit(
+      addGuest(pastEvent, "posh", "P-41007", "Bria Thompson", {
+        admissions: 4,
+        amountMinor: 10000,
+        currency: "USD",
+      }),
+      3,
+      15,
+      true,
+    );
+    // An EventLink fan who bought on Eventbrite with only a phone, typed another way: still one person.
+    const phoneBuyer = customers[8];
+    if (phoneBuyer)
+      admit(
+        addGuest(pastEvent, "eventbrite", "2003", phoneBuyer.name, {
+          email: "",
+          phone: phoneBuyer.phone.replace(/^\+1(\d{3})(\d+)$/, "1 ($1) $2"),
+          amountMinor: 3500,
+          currency: "USD",
+        }),
+        1,
+        30,
+      );
     scanEvents.push({
       id: `scan-demo-unknown-${pastEvent.id}`,
       eventId: pastEvent.id,

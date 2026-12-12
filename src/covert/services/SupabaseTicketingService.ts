@@ -56,6 +56,13 @@ import type {
   ImportSummary,
   OrderEvidence,
   ScanLogEntry,
+  FanFilter,
+  FanPage,
+  FanProfile,
+  FanRow,
+  FanSegment,
+  FanSort,
+  FanStage,
 } from "../types";
 import {
   EventCreatedError,
@@ -99,6 +106,9 @@ import {
   orderEvidenceSchema,
   scanLogSchema,
   webhookCaptureListSchema,
+  fanPageSchema,
+  fanProfileSchema,
+  fanSegmentSchema,
 } from "./supabaseSchemas";
 import { describeDoorResult } from "../doorOutcome";
 import type { ExternalTicketInput } from "../../../supabase/functions/_shared/externalTickets";
@@ -2318,6 +2328,7 @@ export class SupabaseTicketingService implements TicketingService {
         instantPassThrough: s.instant_payout_pass_through,
         smsIncluded: s.sms_included_segments,
         smsOverageCents: s.sms_overage_price_centicents / 100,
+        postalAddress: s.postal_address,
       },
       configured: data.configured,
       balance: {
@@ -2820,6 +2831,117 @@ export class SupabaseTicketingService implements TicketingService {
     return { url: `${base}/functions/v1/ticketing-posh-capture?token=${token}`, captures };
   }
 
+  // --- Fan list -------------------------------------------------------------------------------
+
+  async queryFans(
+    filter: FanFilter,
+    options: { sort?: FanSort; limit?: number; offset?: number } = {},
+  ): Promise<FanPage> {
+    return this.rpc(
+      "ticketing_query_fans",
+      {
+        p_filter: filter,
+        p_sort: options.sort ?? "spent",
+        p_limit: options.limit ?? 100,
+        p_offset: options.offset ?? 0,
+        p_org: getCurrentOrgId(),
+      },
+      fanPageSchema,
+    ) as Promise<FanPage>;
+  }
+
+  async exportFans(filter: FanFilter, sort: FanSort = "spent"): Promise<FanRow[]> {
+    const rows: FanRow[] = [];
+    for (let offset = 0; offset < 200_000; offset += 1000) {
+      const page = await this.queryFans(filter, { sort, limit: 1000, offset });
+      rows.push(...page.rows);
+      if (page.rows.length < 1000 || rows.length >= page.total) break;
+    }
+    return rows;
+  }
+
+  async getFanProfile(fanId: string): Promise<FanProfile> {
+    return this.rpc(
+      "ticketing_fan_profile",
+      { p_fan: fanId },
+      fanProfileSchema,
+    ) as Promise<FanProfile>;
+  }
+
+  async saveFanDetails(input: {
+    id: string;
+    version: number;
+    stage: FanStage;
+    tags: string[];
+    notes: string;
+    tableNumber?: string;
+  }): Promise<FanProfile> {
+    const response = await requireSupabase().rpc("ticketing_save_fan_profile", {
+      p_fan: input.id,
+      p_version: input.version,
+      p_stage: input.stage,
+      p_tags: input.tags,
+      p_notes: input.notes,
+      p_preferences: input.tableNumber ? { tableNumber: input.tableNumber } : {},
+    });
+    if (response.error) throw await edgeError(response.error);
+    return this.getFanProfile(input.id);
+  }
+
+  async setFanConsent(fanId: string, channel: "email" | "sms", state: "granted" | "revoked") {
+    await this.rpc(
+      "ticketing_set_fan_consent",
+      { p_fan: fanId, p_channel: channel, p_state: state },
+      z.unknown(),
+    );
+    return this.getFanProfile(fanId);
+  }
+
+  async mergeFans(keepId: string, mergeId: string) {
+    await this.rpc("ticketing_merge_fans", { p_keep: keepId, p_merge: mergeId }, z.unknown());
+    return this.getFanProfile(keepId);
+  }
+
+  async listSegments(): Promise<FanSegment[]> {
+    return this.rpc(
+      "ticketing_list_segments",
+      { p_org: getCurrentOrgId() },
+      z.array(fanSegmentSchema),
+    ) as Promise<FanSegment[]>;
+  }
+
+  async saveSegment(name: string, filter: FanFilter, id?: string): Promise<FanSegment> {
+    return this.rpc(
+      "ticketing_save_segment",
+      { p_name: name, p_filter: filter, p_id: id ?? null, p_org: getCurrentOrgId() },
+      fanSegmentSchema,
+    ) as Promise<FanSegment>;
+  }
+
+  async deleteSegment(id: string) {
+    await this.rpc("ticketing_delete_segment", { p_id: id, p_org: getCurrentOrgId() }, z.unknown());
+  }
+
+  async getUnsubscribeInfo(token: string) {
+    return this.invoke(
+      "ticketing-unsubscribe",
+      { action: "info", token },
+      z.object({ organizationName: z.string().catch(""), unsubscribed: z.boolean().catch(false) }),
+    );
+  }
+
+  async unsubscribe(token: string) {
+    return this.invoke(
+      "ticketing-unsubscribe",
+      { action: "unsubscribe", token },
+      z.object({ organizationName: z.string().catch("") }),
+    );
+  }
+
+  async setPlatformPostalAddress(address: string) {
+    await this.rpc("ticketing_set_platform_postal_address", { p_address: address }, z.unknown());
+  }
+
   async revokeScannerDevice(deviceId: string) {
     const response = await requireSupabase().functions.invoke("ticketing-device", {
       body: { action: "revoke", deviceId },
@@ -2939,8 +3061,8 @@ export class SupabaseTicketingService implements TicketingService {
       p_stage: stage,
       p_tags: customer.tags,
       p_notes: customer.staffNotes || "",
-      p_table_number: customer.tableNumber ?? null,
-      p_preferences: {},
+      // The table number lives in the profile's preferences (there's no separate parameter).
+      p_preferences: customer.tableNumber ? { tableNumber: customer.tableNumber } : {},
     });
     if (response.error) throw await edgeError(response.error);
     this.snapshot = { ...this.snapshot, customers: await this.queryCustomers() };
