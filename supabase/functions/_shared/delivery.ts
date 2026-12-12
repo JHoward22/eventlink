@@ -33,22 +33,38 @@ export type EmailMessage = {
   relay?: Record<string, unknown>;
 };
 
-export type EmailAccount = { provider: "resend" | "sendgrid"; apiKey: string; fromEmail: string; fromName?: string };
-export type SmsAccount = { provider: "twilio"; accountSid: string; authToken: string; from: string };
+export type EmailAccount = {
+  provider: "resend" | "sendgrid";
+  apiKey: string;
+  fromEmail: string;
+  fromName?: string;
+};
+export type SmsAccount = {
+  provider: "twilio";
+  accountSid: string;
+  authToken: string;
+  from: string;
+};
 export type TeamAccounts = { email?: EmailAccount; sms?: SmsAccount };
 
 const env = (name: string) => (Deno.env.get(name) || "").trim();
 
 export function providerName(channel: Channel) {
   return (
-    env(channel === "email" ? "TICKETING_EMAIL_PROVIDER" : "TICKETING_SMS_PROVIDER").toLowerCase() || "none"
+    env(
+      channel === "email" ? "TICKETING_EMAIL_PROVIDER" : "TICKETING_SMS_PROVIDER",
+    ).toLowerCase() || "none"
   );
 }
 
 /** "Name <email@x>" or "email@x" into its parts. */
 export function parseFrom(value: string): { fromEmail: string; fromName?: string } {
   const match = /^\s*(.*?)\s*<\s*([^>]+)\s*>\s*$/.exec(value);
-  if (match) return { fromEmail: match[2]!, ...(match[1] ? { fromName: match[1].replace(/^"|"$/g, "") } : {}) };
+  if (match)
+    return {
+      fromEmail: match[2]!,
+      ...(match[1] ? { fromName: match[1].replace(/^"|"$/g, "") } : {}),
+    };
   return { fromEmail: value.trim() };
 }
 
@@ -75,17 +91,28 @@ export function platformSmsAccount(): SmsAccount | null {
 function relayConfigured(channel: Channel) {
   const prefix = channel === "email" ? "TICKETING_EMAIL" : "TICKETING_SMS";
   const name = providerName(channel);
-  return name !== "none" && name !== "resend" && name !== "sendgrid" && name !== "twilio" &&
-    Boolean(env(`${prefix}_ENDPOINT`) && env(`${prefix}_API_KEY`));
+  return (
+    name !== "none" &&
+    name !== "resend" &&
+    name !== "sendgrid" &&
+    name !== "twilio" &&
+    Boolean(env(`${prefix}_ENDPOINT`) && env(`${prefix}_API_KEY`))
+  );
 }
 
 /** Is there any way to send on this channel (the team's own account or the platform's)? */
 export function canDeliver(channel: Channel, team: TeamAccounts = {}) {
-  if (channel === "email") return Boolean(team.email || platformEmailAccount() || relayConfigured("email"));
+  if (channel === "email")
+    return Boolean(team.email || platformEmailAccount() || relayConfigured("email"));
   return Boolean(team.sms || platformSmsAccount() || relayConfigured("sms"));
 }
 
-type Admin = { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> };
+type Admin = {
+  rpc: (
+    fn: string,
+    args: Record<string, unknown>,
+  ) => PromiseLike<{ data: unknown; error: unknown }>;
+};
 
 /** The team's own connected accounts (Settings › Integrations). */
 export async function teamAccounts(admin: Admin, organizationId: string): Promise<TeamAccounts> {
@@ -97,7 +124,11 @@ export async function teamAccounts(admin: Admin, organizationId: string): Promis
     });
     if (error || !data) continue;
     const row = data as { provider: string; config: Record<string, string>; secret: string };
-    if (channel === "email" && (row.provider === "resend" || row.provider === "sendgrid") && row.config.fromEmail) {
+    if (
+      channel === "email" &&
+      (row.provider === "resend" || row.provider === "sendgrid") &&
+      row.config.fromEmail
+    ) {
       out.email = {
         provider: row.provider,
         apiKey: row.secret,
@@ -143,16 +174,23 @@ async function relay(channel: Channel, body: Record<string, unknown>) {
 
 async function failure(provider: string, response: Response) {
   const detail = await response.text().catch(() => "");
-  return new Error(`${provider} returned ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ""}`);
+  return new Error(
+    `${provider} returned ${response.status}${detail ? `: ${detail.slice(0, 300)}` : ""}`,
+  );
 }
 
 const fromHeader = (account: EmailAccount) =>
-  account.fromName ? `${account.fromName.replace(/[<>"]/g, "")} <${account.fromEmail}>` : account.fromEmail;
+  account.fromName
+    ? `${account.fromName.replace(/[<>"]/g, "")} <${account.fromEmail}>`
+    : account.fromEmail;
 
 /** What the provider accepted: its name and its id for the message (when it gives one). */
 export type Delivered = { provider: string; messageId: string | null };
 
-async function sendWithResend(account: EmailAccount, message: EmailMessage): Promise<string | null> {
+async function sendWithResend(
+  account: EmailAccount,
+  message: EmailMessage,
+): Promise<string | null> {
   const response = await fetch("https://api.resend.com/emails", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.apiKey}` },
@@ -179,7 +217,10 @@ async function sendWithResend(account: EmailAccount, message: EmailMessage): Pro
   return body?.id || null;
 }
 
-async function sendWithSendGrid(account: EmailAccount, message: EmailMessage): Promise<string | null> {
+async function sendWithSendGrid(
+  account: EmailAccount,
+  message: EmailMessage,
+): Promise<string | null> {
   const response = await fetch("https://api.sendgrid.com/v3/mail/send", {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${account.apiKey}` },
@@ -209,10 +250,16 @@ async function sendWithSendGrid(account: EmailAccount, message: EmailMessage): P
 }
 
 /** Sends an email through the given account, else the platform's. */
-export async function deliverEmail(message: EmailMessage, account?: EmailAccount | null): Promise<Delivered> {
+export async function deliverEmail(
+  message: EmailMessage,
+  account?: EmailAccount | null,
+): Promise<Delivered> {
   const use = account || platformEmailAccount();
   if (use) {
-    const messageId = use.provider === "sendgrid" ? await sendWithSendGrid(use, message) : await sendWithResend(use, message);
+    const messageId =
+      use.provider === "sendgrid"
+        ? await sendWithSendGrid(use, message)
+        : await sendWithResend(use, message);
     return { provider: use.provider, messageId };
   }
   if (!relayConfigured("email")) notConfigured("email");
