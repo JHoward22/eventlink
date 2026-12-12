@@ -14,3 +14,9 @@ Covert Tickets and is now fully standalone.
 - src/covert/ holds the ticketing SPA; it renders client-only via src/routes/index.tsx and
   src/routes/$.tsx because it reads window/IndexedDB during render and owns its own paths.
 - Don't force-push `main` or rewrite published history.
+
+## Current work
+
+Phases 1-7 of the SaaS build are done on stacked `phase-*` branches (nothing pushed yet). Before
+doing anything, read `docs/CODEX_HANDOFF.md`: the rules, decisions already made, Phase 8 plan and
+launch checklist.
