@@ -52,6 +52,7 @@ import {
   CancellationRequest,
   CrewMember,
   Customer,
+  FanFilter,
   Event,
   EventCategory,
   Notification,
@@ -78,7 +79,9 @@ import {
   PromoterRailContext,
   hapticFeedback,
 } from "./MobileShell";
-import { AlertsHubView, CRMView, CustomerProfileView } from "./AlertsCRMViews";
+import { AlertsHubView } from "./AlertsCRMViews";
+import { FanListView } from "./FanListView";
+import { FanProfileView } from "./FanProfileView";
 import { EventDetailView } from "./CustomerViews";
 import { OrdersView, ReportsView, SettingsView } from "./EnterpriseViews";
 import { FinancesView } from "./FinancesView";
@@ -326,13 +329,19 @@ export function PromoterLayout({
     showToast(`Eventbrite didn't connect${reason ? `: ${reason}` : "."}`);
     openDoor();
   }, [events, showToast]);
-  const viewingCustomer = customers.find((c) => c.id === viewingCustomerId) || null;
-  // Orders › Message buyers opens Campaigns › New with those buyers.
+  // Orders › Message buyers and Fans › Message open Campaigns › New with those people (or segment).
   const [campaignPreset, setCampaignPreset] = useState<{
-    fanIds: string[];
+    fanIds?: string[];
+    filter?: FanFilter;
     label: string;
     key: number;
   } | null>(null);
+  const messageFans = (fanIds: string[], label: string) => {
+    setSubPage(null);
+    setViewingCustomerId(null);
+    setCampaignPreset({ fanIds, label, key: Date.now() });
+    setActiveTab("alerts");
+  };
   // Managers create the canonical event here with the same wizard as Covert OS.
   const canCreateEvents = access.canManageTeam;
   const openNewEvent = () => {
@@ -723,13 +732,12 @@ export function PromoterLayout({
       );
     }
 
-    if (subPage === "customer-profile" && viewingCustomer) {
+    if (subPage === "customer-profile" && viewingCustomerId) {
       return (
-        <CustomerProfileView
-          customer={viewingCustomer}
-          onUpdateCustomer={onUpdateCustomer}
-          onSendDirectMessage={onSendDirectMessage}
+        <FanProfileView
+          fanId={viewingCustomerId}
           showToast={showToast}
+          onMessage={(fanId, name) => messageFans([fanId], name)}
           onBack={() => {
             setSubPage(null);
             setViewingCustomerId(null);
@@ -848,16 +856,16 @@ export function PromoterLayout({
 
     if (activeTab === "customers") {
       return (
-        <CRMView
-          customers={customers}
-          onSelectCustomer={(c) => {
-            setViewingCustomerId(c.id);
+        <FanListView
+          onSelectFan={(fanId) => {
+            setViewingCustomerId(fanId);
             setSubPage("customer-profile");
           }}
-          onAddCustomer={onAddCustomer}
-          onLoadMore={onLoadMoreCustomers}
-          onBulkAction={onBulkCustomers}
-          onSendCampaign={onSendCampaign}
+          onMessageFans={messageFans}
+          onMessageSegment={(filter, label) => {
+            setCampaignPreset({ filter, label, key: Date.now() });
+            setActiveTab("alerts");
+          }}
           showToast={showToast}
           bottomNav={bottomNav}
           onBack={goBack}

@@ -620,6 +620,16 @@ export function PlatformAdminView({
               </div>
             </section>
 
+            <PostalAddressCard
+              value={data.settings.postalAddress || ""}
+              onSave={async (address) => {
+                await service.setPlatformPostalAddress(address);
+                setData({ ...data, settings: { ...data.settings, postalAddress: address } });
+                showToast("Saved. Marketing emails carry this address.");
+              }}
+              onError={(message) => showToast(message)}
+            />
+
             <Card className="space-y-1 text-[12px]">
               <Row
                 label="Stripe"
@@ -910,5 +920,55 @@ function PlatformWithdraw({
         </Button>
       </div>
     </div>
+  );
+}
+
+/** The postal address in every marketing email footer (US anti-spam law requires one). */
+function PostalAddressCard({
+  value,
+  onSave,
+  onError,
+}: {
+  value: string;
+  onSave: (address: string) => Promise<void>;
+  onError: (message: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setDraft(value), [value]);
+  return (
+    <Card className="space-y-2">
+      <p className="text-[13px] font-bold text-[#F0F1F5]">Postal address for marketing emails</p>
+      <p className="text-[12px] leading-5 text-[#8C92A0]">
+        Every campaign email shows this address and an unsubscribe link, as US law requires.
+        {value ? "" : " Add it before promoters send marketing emails."}
+      </p>
+      <textarea
+        aria-label="Postal address"
+        rows={2}
+        maxLength={300}
+        value={draft}
+        onChange={(e) => setDraft(e.target.value)}
+        placeholder="EventLink, 123 Main St, City, ST 00000"
+        className="co-input resize-none text-[13px]"
+      />
+      <Button
+        variant="secondary"
+        size="sm"
+        disabled={busy || draft.trim() === value.trim()}
+        onClick={async () => {
+          setBusy(true);
+          try {
+            await onSave(draft.trim());
+          } catch (cause) {
+            onError(cause instanceof Error ? cause.message : "Couldn't save the address.");
+          } finally {
+            setBusy(false);
+          }
+        }}
+      >
+        Save address
+      </Button>
+    </Card>
   );
 }
