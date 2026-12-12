@@ -8,12 +8,67 @@
 
 // Kept in step with public.organization_slug_reserved() in the database.
 export const RESERVED_SLUGS = new Set([
-  "about", "account", "admin", "api", "app", "apps", "assets", "auth", "billing", "blog", "checkout",
-  "contact", "dashboard", "docs", "e", "event", "eventlink", "events", "explore", "faq", "fan", "fans",
-  "favicon", "help", "home", "icons", "legal", "login", "logout", "manifest", "me", "new", "offline",
-  "order", "orders", "organizer", "organizers", "pass", "passes", "pricing", "privacy", "profile", "register", "robots",
-  "scan", "scanner", "security", "settings", "signin", "signup", "start", "static", "status", "support",
-  "sw", "team", "terms", "ticket", "tickets", "wallet", "www",
+  "about",
+  "account",
+  "admin",
+  "api",
+  "app",
+  "apps",
+  "assets",
+  "auth",
+  "billing",
+  "blog",
+  "checkout",
+  "contact",
+  "dashboard",
+  "docs",
+  "e",
+  "event",
+  "eventlink",
+  "events",
+  "explore",
+  "faq",
+  "fan",
+  "fans",
+  "favicon",
+  "help",
+  "home",
+  "icons",
+  "legal",
+  "login",
+  "logout",
+  "manifest",
+  "me",
+  "new",
+  "offline",
+  "order",
+  "orders",
+  "organizer",
+  "organizers",
+  "pass",
+  "passes",
+  "pricing",
+  "privacy",
+  "profile",
+  "register",
+  "robots",
+  "scan",
+  "scanner",
+  "security",
+  "settings",
+  "signin",
+  "signup",
+  "start",
+  "static",
+  "status",
+  "support",
+  "sw",
+  "team",
+  "terms",
+  "ticket",
+  "tickets",
+  "wallet",
+  "www",
 ]);
 
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -56,5 +111,10 @@ export function isLandingPath(path: string) {
 
 /** Any page a fan sees (a manager's preview of it included). */
 export function isFanRoute(path: string) {
-  return isLandingPath(path) || isWalletPath(path) || eventLinkFromPath(path) !== null || storefrontSlug(path) !== null;
+  return (
+    isLandingPath(path) ||
+    isWalletPath(path) ||
+    eventLinkFromPath(path) !== null ||
+    storefrontSlug(path) !== null
+  );
 }

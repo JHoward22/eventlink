@@ -25,9 +25,7 @@ export function renderTemplate(template: string, vars: Record<string, string>) {
 
 export function sampleVariables(event: Event | undefined, firstName = "Jordan") {
   const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const date = event?.date
-    ? formatEventDate(event.date)
-    : "December 12, 2026";
+  const date = event?.date ? formatEventDate(event.date) : "December 12, 2026";
   return {
     first_name: firstName,
     event_name: event?.name || "Your next show",

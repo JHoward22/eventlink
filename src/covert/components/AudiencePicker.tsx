@@ -67,7 +67,9 @@ export function AudiencePicker({
           if (result.unique === 0 && result.matched > 0 && channel !== "both" && onSuggestChannel) {
             const alt = channel === "sms" ? "email" : "sms";
             onPreview(value, alt)
-              .then((r) => !cancelled && r.unique > 0 && setOther({ channel: alt, count: r.unique }))
+              .then(
+                (r) => !cancelled && r.unique > 0 && setOther({ channel: alt, count: r.unique }),
+              )
               .catch(() => undefined);
           }
         })
@@ -121,12 +123,23 @@ export function AudiencePicker({
 
       {value.kind === "fan_ids" ? (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-white/[0.08] bg-[#0B0C10] px-3 py-2.5 text-[12px] text-[#C8CDD8]">
-          <span>{value.fan_ids.length === 1 ? "1 selected person" : `${value.fan_ids.length} selected people`}</span>
+          <span>
+            {value.fan_ids.length === 1
+              ? "1 selected person"
+              : `${value.fan_ids.length} selected people`}
+          </span>
           <button
             type="button"
             onClick={() => {
-              const eventId = lockedEventId || selectableEvents.find((e) => e.status === "Live")?.id || selectableEvents[0]?.id;
-              onChange(eventId ? { kind: "event_ticket_holders", event_id: eventId } : { kind: "all_subscribers" });
+              const eventId =
+                lockedEventId ||
+                selectableEvents.find((e) => e.status === "Live")?.id ||
+                selectableEvents[0]?.id;
+              onChange(
+                eventId
+                  ? { kind: "event_ticket_holders", event_id: eventId }
+                  : { kind: "all_subscribers" },
+              );
             }}
             className="shrink-0 font-semibold text-[#F5A524]"
           >
@@ -208,7 +221,10 @@ export function AudiencePicker({
       {error ? (
         <p className="text-[11px] text-[#F87171]">{error}</p>
       ) : preview && preview.unique === 0 ? (
-        <div className="space-y-2 rounded-xl border border-white/[0.08] bg-[#0B0C10] p-3 text-[12px] text-[#C8CDD8]" role="status">
+        <div
+          className="space-y-2 rounded-xl border border-white/[0.08] bg-[#0B0C10] p-3 text-[12px] text-[#C8CDD8]"
+          role="status"
+        >
           <p>{nobodyReason(value, preview, channel)}</p>
           {other && onSuggestChannel && (
             <button
@@ -235,9 +251,18 @@ const channelWord = (channel: "sms" | "email" | "both") =>
   channel === "both" ? "SMS or email" : channel === "sms" ? "SMS" : "email";
 
 /** Why nobody in the audience can get this message, in plain words. */
-export function nobodyReason(value: AudienceDefinition, preview: AudiencePreview, channel: "sms" | "email" | "both") {
+export function nobodyReason(
+  value: AudienceDefinition,
+  preview: AudiencePreview,
+  channel: "sms" | "email" | "both",
+) {
   if (preview.matched > 0) {
-    const contact = channel === "sms" ? "a mobile number" : channel === "email" ? "an email address" : "a contact";
+    const contact =
+      channel === "sms"
+        ? "a mobile number"
+        : channel === "email"
+          ? "an email address"
+          : "a contact";
     return `${preview.matched} ${preview.matched === 1 ? "person matches" : "people match"}, but none of them have opted in to ${channelWord(channel)} with ${contact} on file.`;
   }
   switch (value.kind) {
