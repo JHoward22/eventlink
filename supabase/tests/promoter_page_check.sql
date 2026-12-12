@@ -54,13 +54,13 @@ values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000
        ('00000000-0000-0000-0000-0000000000a2', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'mo@example.test', now(), '{"display_name":"Mo"}', now(), now()),
        ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'bob@example.test', now(), '{"display_name":"Bob"}', now(), now());
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
-insert into t values ('alpha', public.create_organization('Alpha Events', 'alpha-events') ->> 'id');
+insert into t values ('alpha', public.ticketing_create_organization('Alpha Events', 'alpha-events', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id');
 insert into t values ('a_next', public.ticketing_create_event('{"name":"Alpha Next","date":"2030-01-01"}'::jsonb) ->> 'eventId');
 insert into t values ('a_past', public.ticketing_create_event('{"name":"Alpha Past","date":"2030-01-01"}'::jsonb) ->> 'eventId');
 insert into t values ('a_draft_past', public.ticketing_create_event('{"name":"Alpha Draft Past","date":"2030-01-01"}'::jsonb) ->> 'eventId');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
-insert into t values ('beta', public.create_organization('Beta Nights', 'beta-nights') ->> 'id');
+insert into t values ('beta', public.ticketing_create_organization('Beta Nights', 'beta-nights', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id');
 insert into t values ('b_next', public.ticketing_create_event('{"name":"Beta Next","date":"2030-01-01"}'::jsonb) ->> 'eventId');
 insert into t values ('b_past', public.ticketing_create_event('{"name":"Beta Past","date":"2030-01-01"}'::jsonb) ->> 'eventId');
 reset role;

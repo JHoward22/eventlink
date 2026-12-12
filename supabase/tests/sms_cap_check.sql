@@ -38,10 +38,10 @@ insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, r
 values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'alice@example.test', now(), '{"display_name":"Alice"}', now(), now()),
        ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'bob@example.test', now(), '{"display_name":"Bob"}', now(), now());
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
-insert into t values ('alpha', public.create_organization('Alpha Events', 'alpha') ->> 'id');
+insert into t values ('alpha', public.ticketing_create_organization('Alpha Events', 'alpha', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
-insert into t values ('beta', public.create_organization('Beta Nights', 'beta') ->> 'id');
+insert into t values ('beta', public.ticketing_create_organization('Beta Nights', 'beta', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id');
 reset role;
 
 -- A small allowance makes the edges easy to see.

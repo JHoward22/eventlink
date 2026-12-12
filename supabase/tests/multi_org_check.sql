@@ -24,11 +24,11 @@ select 'profile created on signup', count(*) = 3, count(*)::text from public.pro
 
 -- Alice and Bob each start an organization
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
-create temp table ids as select (public.create_organization('Alpha Events', 'alpha') ->> 'id')::uuid as alpha;
+create temp table ids as select (public.ticketing_create_organization('Alpha Events', 'alpha', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id')::uuid as alpha;
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
 alter table ids add column beta uuid;
-update ids set beta = (public.create_organization('Beta Nights', 'beta') ->> 'id')::uuid;
+update ids set beta = (public.ticketing_create_organization('Beta Nights', 'beta', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id')::uuid;
 reset role;
 
 insert into results(check_name, ok, detail)
@@ -37,10 +37,10 @@ select 'ticketing settings seeded per org', count(*) = 2, count(*)::text from pu
 -- slug rules
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
 do $$ begin
-  begin perform public.create_organization('X', 'app');
+  begin perform public.ticketing_create_organization('X', 'app', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}');
     insert into results(check_name, ok, detail) values ('reserved slug refused', false, 'accepted');
   exception when others then insert into results(check_name, ok, detail) values ('reserved slug refused', true, sqlerrm); end;
-  begin perform public.create_organization('X', 'beta');
+  begin perform public.ticketing_create_organization('X', 'beta', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}');
     insert into results(check_name, ok, detail) values ('taken slug refused', false, 'accepted');
   exception when others then insert into results(check_name, ok, detail) values ('taken slug refused', true, sqlerrm); end;
 end $$;

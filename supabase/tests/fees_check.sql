@@ -92,11 +92,11 @@ insert into auth.users (id, instance_id, aud, role, email, email_confirmed_at, r
 values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'alice@example.test', now(), '{"display_name":"Alice"}', now(), now()),
        ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'bob@example.test', now(), '{"display_name":"Bob"}', now(), now());
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
-insert into t values ('alpha', public.create_organization('Alpha Events', 'alpha') ->> 'id');
+insert into t values ('alpha', public.ticketing_create_organization('Alpha Events', 'alpha', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id');
 insert into t values ('alpha_event', public.ticketing_create_event('{"name":"Alpha Night","date":"2027-03-01"}'::jsonb) ->> 'eventId');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
-insert into t values ('beta', public.create_organization('Beta Nights', 'beta') ->> 'id');
+insert into t values ('beta', public.ticketing_create_organization('Beta Nights', 'beta', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id');
 reset role;
 insert into public.ticketing_payout_accounts(organization_id, stripe_account, charges_enabled, payouts_enabled, details_submitted)
 values (pg_temp.v('alpha')::uuid, 'acct_alpha', true, true, true), (pg_temp.v('beta')::uuid, 'acct_beta', true, true, true);
@@ -108,15 +108,15 @@ with h as (
 insert into t select 'hold', id::text from h;
 
 select pg_temp.expect_true('prepare returns EventLink''s fee',
-  $$(public.ticketing_prepare_paid_checkout(pg_temp.v('hold')::uuid, '{"email":"fan@example.test","name":"Fan"}', 'checkout-key-123456') ->> 'applicationFeeMinor')::bigint = 158$$);
+  $$(public.ticketing_prepare_paid_checkout(pg_temp.v('hold')::uuid, '{"email":"fan@example.test","name":"Fan","buyerTermsVersion":"2026-12-placeholder-v1"}', 'checkout-key-123456') ->> 'applicationFeeMinor')::bigint = 158$$);
 select pg_temp.expect_true('prepare fixes the fee and Stripe estimate on the hold',
   $$(select application_fee_minor = 158 and stripe_fee_estimate_minor = 136 from public.ticketing_inventory_holds where id = pg_temp.v('hold')::uuid)$$);
 select pg_temp.expect_true('prepare returns the promoter''s account for the session',
-  $$public.ticketing_prepare_paid_checkout(pg_temp.v('hold')::uuid, '{"email":"fan@example.test","name":"Fan"}', 'checkout-key-123456') ->> 'stripeAccount' = 'acct_alpha'$$);
+  $$public.ticketing_prepare_paid_checkout(pg_temp.v('hold')::uuid, '{"email":"fan@example.test","name":"Fan","buyerTermsVersion":"2026-12-placeholder-v1"}', 'checkout-key-123456') ->> 'stripeAccount' = 'acct_alpha'$$);
 update public.ticketing_inventory_holds set provider_checkout_ref = 'cs_test_1' where id = pg_temp.v('hold')::uuid;
 update public.ticketing_platform_settings set platform_fee_share_bps = 5000 where id;
 select pg_temp.expect_true('a settings change never changes a started checkout''s fee',
-  $$(public.ticketing_prepare_paid_checkout(pg_temp.v('hold')::uuid, '{"email":"fan@example.test","name":"Fan"}', 'checkout-key-123456') ->> 'applicationFeeMinor')::bigint = 158$$);
+  $$(public.ticketing_prepare_paid_checkout(pg_temp.v('hold')::uuid, '{"email":"fan@example.test","name":"Fan","buyerTermsVersion":"2026-12-placeholder-v1"}', 'checkout-key-123456') ->> 'applicationFeeMinor')::bigint = 158$$);
 update public.ticketing_platform_settings set platform_fee_share_bps = 6000 where id;
 select pg_temp.expect_error('finalize refuses money in another organization''s account',
   $$select public.ticketing_finalize_paid_order(pg_temp.v('hold')::uuid, 'stripe', 'pi_x1', 'ch_x1', 3639, 'USD', 158, 'acct_beta', 120)$$,
@@ -132,7 +132,7 @@ select pg_temp.expect_error('finalize refuses a different amount',
   'does not match the order total');
 update public.ticketing_payout_accounts set disconnected_at = now() where stripe_account = 'acct_alpha';
 select pg_temp.expect_error('no checkout once the promoter disconnected their account',
-  $$select public.ticketing_prepare_paid_checkout(pg_temp.v('hold')::uuid, '{"email":"fan@example.test"}', 'checkout-key-123456')$$,
+  $$select public.ticketing_prepare_paid_checkout(pg_temp.v('hold')::uuid, '{"email":"fan@example.test","buyerTermsVersion":"2026-12-placeholder-v1"}', 'checkout-key-123456')$$,
   'not available');
 select pg_temp.expect_true('connecting a new account clears the disconnect',
   $$(public.ticketing_upsert_payout_account(pg_temp.v('alpha')::uuid, 'acct_alpha2', '{"chargesEnabled":true}')).disconnected_at is null$$);
@@ -151,7 +151,7 @@ begin
   insert into public.ticketing_orders(event_id, organization_id, idempotency_key, channel, status, payment_status, currency,
     subtotal_minor, fee_minor, tax_minor, total_minor, purchaser_snapshot, policy_snapshot)
   values (pg_temp.v('alpha_event'), pg_temp.v('alpha')::uuid, 'order-key-1', 'online', 'confirmed', 'paid', 'USD',
-    3000, 399, 240, 3639, '{"name":"Fay Fan","email":"fay@example.test"}', '{"refund":"No refunds after doors."}') returning id into ord;
+    3000, 399, 240, 3639, '{"name":"Fay Fan","email":"fay@example.test","buyerTermsVersion":"2026-12-placeholder-v1"}', '{"refund":"No refunds after doors."}') returning id into ord;
   insert into public.ticketing_payments(order_id, provider, provider_reference, status, amount_minor, currency, idempotency_key,
     application_fee_minor, destination_account, stripe_fee_estimate_minor, stripe_fee_minor)
   values (ord, 'stripe', 'pi_alpha_1', 'succeeded', 3639, 'USD', 'pay-key-1', 158, 'acct_alpha', 136, 136) returning id into pay;

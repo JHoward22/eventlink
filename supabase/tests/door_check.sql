@@ -45,12 +45,12 @@ values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000
        ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'bob@example.test', now(), '{"display_name":"Bob"}', now(), now()),
        ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'dre@example.test', now(), '{"display_name":"Dre"}', now(), now());
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
-insert into t values ('alpha', public.create_organization('Alpha Events', 'alpha') ->> 'id');
+insert into t values ('alpha', public.ticketing_create_organization('Alpha Events', 'alpha', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id');
 insert into t values ('ev', public.ticketing_create_event('{"name":"Alpha Night","date":"2027-03-01"}'::jsonb) ->> 'eventId');
 insert into t values ('ev2', public.ticketing_create_event('{"name":"Alpha Later","date":"2027-04-01"}'::jsonb) ->> 'eventId');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
-insert into t values ('beta', public.create_organization('Beta Nights', 'beta') ->> 'id');
+insert into t values ('beta', public.ticketing_create_organization('Beta Nights', 'beta', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id');
 insert into t values ('bev', public.ticketing_create_event('{"name":"Beta Night","date":"2027-03-01"}'::jsonb) ->> 'eventId');
 reset role;
 
@@ -75,7 +75,7 @@ begin
   insert into public.ticketing_orders(event_id, organization_id, idempotency_key, channel, status, payment_status, currency,
     subtotal_minor, total_minor, purchaser_snapshot, policy_snapshot)
   values (pg_temp.v('ev'), pg_temp.v('alpha')::uuid, 'door-order-1', 'online', 'confirmed', 'paid', 'USD', 2000, 2249,
-    '{"name":"Fay Fan","email":"fay@example.test"}', '{}') returning id into ord;
+    '{"name":"Fay Fan","email":"fay@example.test","buyerTermsVersion":"2026-12-placeholder-v1"}', '{}') returning id into ord;
   insert into public.ticketing_order_items(order_id, product_id, product_snapshot, quantity, admissions, unit_price_minor, line_total_minor)
   values (ord, prod, '{"name":"GA"}', 1, 1, 2000, 2000) returning id into item;
   insert into public.ticketing_tickets(order_id, order_item_id, event_id, admission_number, attendee_name)
@@ -87,7 +87,7 @@ begin
   insert into public.ticketing_orders(event_id, organization_id, idempotency_key, channel, status, payment_status, currency,
     subtotal_minor, total_minor, purchaser_snapshot, policy_snapshot)
   values (pg_temp.v('bev'), pg_temp.v('beta')::uuid, 'door-order-b', 'online', 'confirmed', 'paid', 'USD', 2000, 2249,
-    '{"name":"Bea Private","email":"bea@example.test"}', '{}') returning id into ord;
+    '{"name":"Bea Private","email":"bea@example.test","buyerTermsVersion":"2026-12-placeholder-v1"}', '{}') returning id into ord;
   insert into public.ticketing_order_items(order_id, product_id, product_snapshot, quantity, admissions, unit_price_minor, line_total_minor)
   values (ord, prod, '{"name":"GA"}', 1, 1, 2000, 2000) returning id into item;
   insert into public.ticketing_tickets(order_id, order_item_id, event_id, admission_number, attendee_name)

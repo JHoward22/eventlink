@@ -46,7 +46,8 @@ begin
   insert into public.ticketing_orders(event_id, organization_id, idempotency_key, channel, status, payment_status, currency,
     subtotal_minor, total_minor, purchaser_snapshot, policy_snapshot)
   values (p_event, p_org::uuid, p_key, p_channel, 'confirmed', case when p_total = 0 then 'free' else 'paid' end, 'USD',
-    p_total, p_total, jsonb_build_object('name', p_name, 'email', p_email, 'phone', p_phone), '{}') returning id into ord;
+    p_total, p_total, jsonb_build_object('name', p_name, 'email', p_email, 'phone', p_phone,
+      'buyerTermsVersion', '2026-12-placeholder-v1'), '{}') returning id into ord;
   insert into public.ticketing_order_items(order_id, product_id, product_snapshot, quantity, admissions, unit_price_minor, line_total_minor)
   values (ord, prod, '{"name":"GA"}', 1, 1, p_total, p_total) returning id into item;
   insert into public.ticketing_tickets(order_id, order_item_id, event_id, admission_number, attendee_name)
@@ -67,12 +68,12 @@ values ('00000000-0000-0000-0000-0000000000a1', '00000000-0000-0000-0000-0000000
        ('00000000-0000-0000-0000-0000000000b1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'bob@example.test', now(), '{"display_name":"Bob"}', now(), now()),
        ('00000000-0000-0000-0000-0000000000d1', '00000000-0000-0000-0000-000000000000', 'authenticated', 'authenticated', 'dre@example.test', now(), '{"display_name":"Dre"}', now(), now());
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
-insert into t values ('alpha', public.create_organization('Alpha Events', 'alpha') ->> 'id');
+insert into t values ('alpha', public.ticketing_create_organization('Alpha Events', 'alpha', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id');
 insert into t values ('ev', public.ticketing_create_event('{"name":"Alpha Past","date":"2027-03-01"}'::jsonb) ->> 'eventId');
 insert into t values ('ev2', public.ticketing_create_event('{"name":"Alpha Next","date":"2030-03-01"}'::jsonb) ->> 'eventId');
 reset role;
 select pg_temp.as_user('00000000-0000-0000-0000-0000000000b1');
-insert into t values ('beta', public.create_organization('Beta Nights', 'beta') ->> 'id');
+insert into t values ('beta', public.ticketing_create_organization('Beta Nights', 'beta', null, '{"promoter_agreement":"2026-12-placeholder-v1","platform_terms":"2026-12-placeholder-v1"}') ->> 'id');
 insert into t values ('bev', public.ticketing_create_event('{"name":"Beta Night","date":"2030-03-01"}'::jsonb) ->> 'eventId');
 reset role;
 -- The first event is over (no-shows count there).
