@@ -155,7 +155,8 @@ const ORDER_STATUS_FILTERS = [
 
 /** Money actually returned on an order (older data only marks the status). */
 const refundedOf = (order: Order) =>
-  order.refundedAmount ?? (order.status === "refunded" || order.paymentStatus === "refunded" ? order.total : 0);
+  order.refundedAmount ??
+  (order.status === "refunded" || order.paymentStatus === "refunded" ? order.total : 0);
 
 export function ReportsView({
   events,
@@ -178,7 +179,8 @@ export function ReportsView({
   const [range, setRange] = useState<(typeof REPORT_RANGES)[number]["id"]>("all");
   const [customFrom, setCustomFrom] = useState("");
   const [customTo, setCustomTo] = useState("");
-  const [statusFilter, setStatusFilter] = useState<(typeof ORDER_STATUS_FILTERS)[number]["id"]>("all");
+  const [statusFilter, setStatusFilter] =
+    useState<(typeof ORDER_STATUS_FILTERS)[number]["id"]>("all");
   /** Open export sheet, with the sections to start ticked. */
   const [exportOpen, setExportOpen] = useState<string[] | null>(null);
   const [from, to] = useMemo(() => {
@@ -214,7 +216,9 @@ export function ReportsView({
   const shownTickets = tickets.filter(
     (ticket) =>
       (eventFilter === "all" || ticket.eventId === eventFilter) &&
-      (!ticket.orderId || shownOrderIds.has(ticket.orderId) || (statusFilter === "all" && inRange(ticket.purchasedAt))),
+      (!ticket.orderId ||
+        shownOrderIds.has(ticket.orderId) ||
+        (statusFilter === "all" && inRange(ticket.purchasedAt))),
   );
   const shownRefunds = refundRecords.filter(
     (refund) =>
@@ -232,7 +236,10 @@ export function ReportsView({
   const gross = confirmedOrders.reduce((sum, order) => sum + order.total, 0);
   const refunds = shownOrders.reduce((sum, order) => sum + refundedOf(order), 0);
   const discounts = confirmedOrders.reduce((sum, order) => sum + order.discount, 0);
-  const fees = confirmedOrders.reduce((sum, order) => sum + order.serviceFee - (order.feeRefunded || 0), 0);
+  const fees = confirmedOrders.reduce(
+    (sum, order) => sum + order.serviceFee - (order.feeRefunded || 0),
+    0,
+  );
   const averageOrder = confirmedOrders.length ? gross / confirmedOrders.length : 0;
   const reportEvents = shownEvents.map((event) => {
     const eventOrders = shownOrders.filter((order) => order.eventId === event.id);
@@ -243,7 +250,10 @@ export function ReportsView({
     ).length;
     const eventCheckedIn = eventTickets.filter((ticket) => ticket.checkedIn).length;
     const eventGross = eventOrders
-      .filter((order) => !["failed", "pending"].includes(order.paymentStatus) && order.status !== "cancelled")
+      .filter(
+        (order) =>
+          !["failed", "pending"].includes(order.paymentStatus) && order.status !== "cancelled",
+      )
       .reduce((sum, order) => sum + order.total - refundedOf(order), 0);
     return {
       event,
@@ -272,7 +282,9 @@ export function ReportsView({
       ? `${customFrom || "start"} to ${customTo || "today"}`
       : REPORT_RANGES.find((r) => r.id === range)?.label || "All time";
   const scopeLabel = `${eventFilter === "all" ? "All events" : shownEvents[0]?.name || eventFilter} · ${rangeLabel}${
-    statusFilter === "all" ? "" : ` · ${ORDER_STATUS_FILTERS.find((f) => f.id === statusFilter)?.label}`
+    statusFilter === "all"
+      ? ""
+      : ` · ${ORDER_STATUS_FILTERS.find((f) => f.id === statusFilter)?.label}`
   }`;
   const cents = (value: number) => Math.round(value * 100) / 100;
 
@@ -297,7 +309,9 @@ export function ReportsView({
           ["Average order", cents(averageOrder)],
           ["Tickets issued", issued],
           ["Checked in", checkedIn],
-          ...channelRows.map((row) => [`${row.channel} revenue`, cents(row.revenue)] as [string, number]),
+          ...channelRows.map(
+            (row) => [`${row.channel} revenue`, cents(row.revenue)] as [string, number],
+          ),
         ],
       },
     },
@@ -308,7 +322,18 @@ export function ReportsView({
       table: {
         name: "Events",
         rows: [
-          ["Event", "Date", "Capacity", "Sold", "Orders", "Issued", "Checked in", "Fill %", "Attendance %", "Gross (after refunds)"],
+          [
+            "Event",
+            "Date",
+            "Capacity",
+            "Sold",
+            "Orders",
+            "Issued",
+            "Checked in",
+            "Fill %",
+            "Attendance %",
+            "Gross (after refunds)",
+          ],
           ...reportEvents.map((row) => [
             row.event.name,
             row.event.date,
@@ -331,7 +356,24 @@ export function ReportsView({
       table: {
         name: "Orders",
         rows: [
-          ["Order ID", "Event", "Created", "Purchaser", "Email", "Phone", "Order status", "Payment status", "Channel", "Products", "Tickets", "Subtotal", "Discount", "Fees and tax", "Total", "Refunded"],
+          [
+            "Order ID",
+            "Event",
+            "Created",
+            "Purchaser",
+            "Email",
+            "Phone",
+            "Order status",
+            "Payment status",
+            "Channel",
+            "Products",
+            "Tickets",
+            "Subtotal",
+            "Discount",
+            "Fees and tax",
+            "Total",
+            "Refunded",
+          ],
           ...shownOrders.map((order) => [
             order.id,
             order.eventName,
@@ -360,7 +402,19 @@ export function ReportsView({
       table: {
         name: "Tickets",
         rows: [
-          ["Ticket code", "Event", "Ticket type", "Holder", "Email", "Order ID", "Price paid", "Status", "Checked in", "Checked in at", "Purchased"],
+          [
+            "Ticket code",
+            "Event",
+            "Ticket type",
+            "Holder",
+            "Email",
+            "Order ID",
+            "Price paid",
+            "Status",
+            "Checked in",
+            "Checked in at",
+            "Purchased",
+          ],
           ...shownTickets.map((ticket) => [
             ticket.code,
             ticket.eventName,
@@ -384,7 +438,19 @@ export function ReportsView({
       table: {
         name: "Refunds",
         rows: [
-          ["Refund ID", "Date", "Order ID", "Event ID", "Buyer", "Amount", "Service fee part", "Tickets", "Status", "Reason", "Issued by"],
+          [
+            "Refund ID",
+            "Date",
+            "Order ID",
+            "Event ID",
+            "Buyer",
+            "Amount",
+            "Service fee part",
+            "Tickets",
+            "Status",
+            "Reason",
+            "Issued by",
+          ],
           ...shownRefunds.map((refund) => [
             refund.id,
             refund.createdAt,
@@ -405,9 +471,16 @@ export function ReportsView({
 
   /** The PDF: Covert cover header, then each chosen section as a table. */
   const buildPdf = async (tables: ExportTable[]) => {
-    const [{ jsPDF }, { autoTable }] = await Promise.all([import("jspdf"), import("jspdf-autotable")]);
+    const [{ jsPDF }, { autoTable }] = await Promise.all([
+      import("jspdf"),
+      import("jspdf-autotable"),
+    ]);
     const wide = tables.some((t) => (t.rows[0]?.length || 0) > 8);
-    const doc = new jsPDF({ unit: "pt", format: "letter", orientation: wide ? "landscape" : "portrait" });
+    const doc = new jsPDF({
+      unit: "pt",
+      format: "letter",
+      orientation: wide ? "landscape" : "portrait",
+    });
     const tableDoc = doc as typeof doc & { lastAutoTable: { finalY: number } };
     const width = doc.internal.pageSize.getWidth();
     doc.setFillColor(25, 25, 27);
@@ -425,7 +498,11 @@ export function ReportsView({
     tables.forEach((table) => {
       const [head, ...body] = table.rows;
       const display = (value: unknown, column: string) =>
-        typeof value === "number" && /amount|total|gross|net|refund|fee|price|subtotal|discount|revenue|value|average|order\b/i.test(column) && !/orders|tickets|%/i.test(column)
+        typeof value === "number" &&
+        /amount|total|gross|net|refund|fee|price|subtotal|discount|revenue|value|average|order\b/i.test(
+          column,
+        ) &&
+        !/orders|tickets|%/i.test(column)
           ? money(value)
           : String(value ?? "");
       doc.setTextColor(40, 40, 44);
@@ -440,7 +517,12 @@ export function ReportsView({
         head: [(head || []).map(String)],
         body: body.map((row) =>
           table.name === "Summary"
-            ? [String(row[0] ?? ""), typeof row[1] === "number" && !/orders|tickets|checked/i.test(String(row[0])) ? money(row[1]) : String(row[1] ?? "")]
+            ? [
+                String(row[0] ?? ""),
+                typeof row[1] === "number" && !/orders|tickets|checked/i.test(String(row[0]))
+                  ? money(row[1])
+                  : String(row[1] ?? ""),
+              ]
             : row.map((value, i) => display(value, String(head?.[i] ?? ""))),
         ),
         theme: "grid",
@@ -476,154 +558,114 @@ export function ReportsView({
       <RevealStack className="space-y-5">
         <section className="space-y-2.5">
           <StickySectionHeader label="Filters" />
-        <div className="space-y-2">
-          <p className="text-[13px] text-muted-foreground">The report and every export use these filters.</p>
-          <div className="grid gap-2 sm:grid-cols-3">
-            <select
-              className="co-input min-h-11"
-              value={eventFilter}
-              onChange={(event) => setEventFilter(event.target.value)}
-              aria-label="Report event"
-            >
-              <option value="all">All events</option>
-              {events
-                .filter((event) => !event.isTemplate)
-                .map((event) => (
-                  <option key={event.id} value={event.id}>
-                    {event.name}
+          <div className="space-y-2">
+            <p className="text-[13px] text-muted-foreground">
+              The report and every export use these filters.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-3">
+              <select
+                className="co-input min-h-11"
+                value={eventFilter}
+                onChange={(event) => setEventFilter(event.target.value)}
+                aria-label="Report event"
+              >
+                <option value="all">All events</option>
+                {events
+                  .filter((event) => !event.isTemplate)
+                  .map((event) => (
+                    <option key={event.id} value={event.id}>
+                      {event.name}
+                    </option>
+                  ))}
+              </select>
+              <select
+                className="co-input min-h-11"
+                value={range}
+                onChange={(event) => setRange(event.target.value as typeof range)}
+                aria-label="Date range"
+              >
+                {REPORT_RANGES.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.label}
                   </option>
                 ))}
-            </select>
-            <select
-              className="co-input min-h-11"
-              value={range}
-              onChange={(event) => setRange(event.target.value as typeof range)}
-              aria-label="Date range"
-            >
-              {REPORT_RANGES.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
-            <select
-              className="co-input min-h-11"
-              value={statusFilter}
-              onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}
-              aria-label="Order status"
-            >
-              {ORDER_STATUS_FILTERS.map((f) => (
-                <option key={f.id} value={f.id}>
-                  {f.label}
-                </option>
-              ))}
-            </select>
-          </div>
-          {range === "custom" && (
-            <div className="grid grid-cols-2 gap-2">
-              <input type="date" className="co-input min-h-11" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} aria-label="From date" />
-              <input type="date" className="co-input min-h-11" value={customTo} onChange={(e) => setCustomTo(e.target.value)} aria-label="To date" />
+              </select>
+              <select
+                className="co-input min-h-11"
+                value={statusFilter}
+                onChange={(event) => setStatusFilter(event.target.value as typeof statusFilter)}
+                aria-label="Order status"
+              >
+                {ORDER_STATUS_FILTERS.map((f) => (
+                  <option key={f.id} value={f.id}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
-        </div>
+            {range === "custom" && (
+              <div className="grid grid-cols-2 gap-2">
+                <input
+                  type="date"
+                  className="co-input min-h-11"
+                  value={customFrom}
+                  onChange={(e) => setCustomFrom(e.target.value)}
+                  aria-label="From date"
+                />
+                <input
+                  type="date"
+                  className="co-input min-h-11"
+                  value={customTo}
+                  onChange={(e) => setCustomTo(e.target.value)}
+                  aria-label="To date"
+                />
+              </div>
+            )}
+          </div>
         </section>
 
         <section className="space-y-2.5">
           <StickySectionHeader label="Overview" />
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-8">
-          <Metric label="Gross sales" value={money(gross)} icon={CircleDollarSign} />
-          <Metric label="Refunded" value={money(refunds)} icon={RefreshCcw} />
-          <Metric label="Discounts" value={money(discounts)} icon={ShoppingBag} />
-          <Metric label="Service fees (buyers)" value={money(fees)} icon={CircleDollarSign} />
-          <Metric label="Orders" value={String(confirmedOrders.length)} icon={ShoppingBag} />
-          <Metric label="Avg. order" value={money(averageOrder)} icon={Activity} />
-          <Metric label="Issued" value={String(issued)} icon={TicketCheck} />
-          <Metric
-            label="Attendance"
-            value={`${issued ? Math.round((checkedIn / issued) * 100) : 0}%`}
-            icon={Users}
-          />
-        </div>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 xl:grid-cols-8">
+            <Metric label="Gross sales" value={money(gross)} icon={CircleDollarSign} />
+            <Metric label="Refunded" value={money(refunds)} icon={RefreshCcw} />
+            <Metric label="Discounts" value={money(discounts)} icon={ShoppingBag} />
+            <Metric label="Service fees (buyers)" value={money(fees)} icon={CircleDollarSign} />
+            <Metric label="Orders" value={String(confirmedOrders.length)} icon={ShoppingBag} />
+            <Metric label="Avg. order" value={money(averageOrder)} icon={Activity} />
+            <Metric label="Issued" value={String(issued)} icon={TicketCheck} />
+            <Metric
+              label="Attendance"
+              value={`${issued ? Math.round((checkedIn / issued) * 100) : 0}%`}
+              icon={Users}
+            />
+          </div>
         </section>
 
         <section className="space-y-2.5">
           <StickySectionHeader label="Events" />
-        <Card className="overflow-hidden !p-0">
-          <div className="border-b border-white/[0.07] px-5 py-4">
-            <h2 className="text-[17px] font-bold">Event performance</h2>
-            <p className="mt-1 text-[14px] text-muted-foreground">
-              Capacity, conversion, revenue, and door performance.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[860px] text-left">
-              <thead className="bg-white/[0.035] text-[13px] text-muted-foreground">
-                <tr>
-                  {[
-                    "Event",
-                    "Capacity",
-                    "Orders",
-                    "Sold",
-                    "Issued",
-                    "Checked in",
-                    "Fill",
-                    "Attendance",
-                    "Gross",
-                  ].map((label) => (
-                    <th key={label} className="px-4 py-3 font-semibold">
-                      {label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-white/[0.06] text-[14px]">
-                {reportEvents.map((row) => (
-                  <tr key={row.event.id}>
-                    <td className="px-4 py-3">
-                      <p className="font-semibold">{row.event.name}</p>
-                      <p className="text-[12px] text-muted-foreground">
-                        {formatEventWhen(row.event)} · {row.event.venue}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3 tabular-nums">{row.capacity}</td>
-                    <td className="px-4 py-3 tabular-nums">{row.orders}</td>
-                    <td className="px-4 py-3 tabular-nums">{row.event.ticketsSold}</td>
-                    <td className="px-4 py-3 tabular-nums">{row.issued}</td>
-                    <td className="px-4 py-3 tabular-nums">{row.checkedIn}</td>
-                    <td className="px-4 py-3 tabular-nums">{row.fill}%</td>
-                    <td className="px-4 py-3 tabular-nums">{row.attendance}%</td>
-                    <td className="px-4 py-3 font-semibold tabular-nums">{money(row.gross)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-        </section>
-
-        <section className="space-y-2.5">
-          <StickySectionHeader label="Refunds" />
-        <Card className="overflow-hidden !p-0">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-4">
-            <div>
-              <h2 className="text-[17px] font-bold">Refunds</h2>
+          <Card className="overflow-hidden !p-0">
+            <div className="border-b border-white/[0.07] px-5 py-4">
+              <h2 className="text-[17px] font-bold">Event performance</h2>
               <p className="mt-1 text-[14px] text-muted-foreground">
-                {shownRefunds.length} refund{shownRefunds.length === 1 ? "" : "s"} ·{" "}
-                {money(shownRefunds.filter((r) => r.status === "succeeded").reduce((s, r) => s + r.amount, 0))} returned
+                Capacity, conversion, revenue, and door performance.
               </p>
             </div>
-            <Button variant="secondary" disabled={!shownRefunds.length} onClick={() => setExportOpen(["refunds"])} className="min-h-10 px-3">
-              <Download size={16} /> Export refunds
-            </Button>
-          </div>
-          {shownRefunds.length === 0 ? (
-            <p className="px-5 py-8 text-center text-[14px] text-muted-foreground">No refunds in this range.</p>
-          ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[820px] text-left">
+              <table className="w-full min-w-[860px] text-left">
                 <thead className="bg-white/[0.035] text-[13px] text-muted-foreground">
                   <tr>
-                    {["Date", "Buyer", "Event", "Amount", "Status", "Reason", "Issued by"].map((label) => (
+                    {[
+                      "Event",
+                      "Capacity",
+                      "Orders",
+                      "Sold",
+                      "Issued",
+                      "Checked in",
+                      "Fill",
+                      "Attendance",
+                      "Gross",
+                    ].map((label) => (
                       <th key={label} className="px-4 py-3 font-semibold">
                         {label}
                       </th>
@@ -631,83 +673,181 @@ export function ReportsView({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/[0.06] text-[14px]">
-                  {shownRefunds.map((refund) => (
-                    <tr key={refund.id}>
-                      <td className="px-4 py-3 text-[13px] tabular-nums">{dateTime(refund.createdAt)}</td>
+                  {reportEvents.map((row) => (
+                    <tr key={row.event.id}>
                       <td className="px-4 py-3">
-                        <p className="font-semibold">{refund.purchaserName}</p>
-                        <p className="font-mono text-[11px] text-muted-foreground">{refund.orderId.slice(0, 8)}</p>
+                        <p className="font-semibold">{row.event.name}</p>
+                        <p className="text-[12px] text-muted-foreground">
+                          {formatEventWhen(row.event)} · {row.event.venue}
+                        </p>
                       </td>
-                      <td className="px-4 py-3 text-[13px]">{events.find((e) => e.id === refund.eventId)?.name || refund.eventId}</td>
-                      <td className="px-4 py-3 tabular-nums">
-                        <p className="font-semibold">{money(refund.amount)}</p>
-                        {refund.feeRefund ? <p className="text-[11px] text-muted-foreground">incl. {money(refund.feeRefund)} fee</p> : null}
-                        {refund.ticketCount ? <p className="text-[11px] text-muted-foreground">{refund.ticketCount} ticket{refund.ticketCount === 1 ? "" : "s"}</p> : null}
-                      </td>
-                      <td className="px-4 py-3">
-                        <StatusPill tone={refund.status === "succeeded" ? "success" : refund.status === "failed" ? "danger" : "warning"}>
-                          {refund.status}
-                        </StatusPill>
-                        {refund.failureMessage && <p className="mt-1 max-w-[180px] text-[11px] text-red-300">{refund.failureMessage}</p>}
-                      </td>
-                      <td className="max-w-[220px] px-4 py-3 text-[13px] text-muted-foreground">{refund.reason}</td>
-                      <td className="px-4 py-3 text-[13px] text-muted-foreground">{refund.requestedBy || "—"}</td>
+                      <td className="px-4 py-3 tabular-nums">{row.capacity}</td>
+                      <td className="px-4 py-3 tabular-nums">{row.orders}</td>
+                      <td className="px-4 py-3 tabular-nums">{row.event.ticketsSold}</td>
+                      <td className="px-4 py-3 tabular-nums">{row.issued}</td>
+                      <td className="px-4 py-3 tabular-nums">{row.checkedIn}</td>
+                      <td className="px-4 py-3 tabular-nums">{row.fill}%</td>
+                      <td className="px-4 py-3 tabular-nums">{row.attendance}%</td>
+                      <td className="px-4 py-3 font-semibold tabular-nums">{money(row.gross)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          )}
-        </Card>
+          </Card>
+        </section>
+
+        <section className="space-y-2.5">
+          <StickySectionHeader label="Refunds" />
+          <Card className="overflow-hidden !p-0">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.07] px-5 py-4">
+              <div>
+                <h2 className="text-[17px] font-bold">Refunds</h2>
+                <p className="mt-1 text-[14px] text-muted-foreground">
+                  {shownRefunds.length} refund{shownRefunds.length === 1 ? "" : "s"} ·{" "}
+                  {money(
+                    shownRefunds
+                      .filter((r) => r.status === "succeeded")
+                      .reduce((s, r) => s + r.amount, 0),
+                  )}{" "}
+                  returned
+                </p>
+              </div>
+              <Button
+                variant="secondary"
+                disabled={!shownRefunds.length}
+                onClick={() => setExportOpen(["refunds"])}
+                className="min-h-10 px-3"
+              >
+                <Download size={16} /> Export refunds
+              </Button>
+            </div>
+            {shownRefunds.length === 0 ? (
+              <p className="px-5 py-8 text-center text-[14px] text-muted-foreground">
+                No refunds in this range.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[820px] text-left">
+                  <thead className="bg-white/[0.035] text-[13px] text-muted-foreground">
+                    <tr>
+                      {["Date", "Buyer", "Event", "Amount", "Status", "Reason", "Issued by"].map(
+                        (label) => (
+                          <th key={label} className="px-4 py-3 font-semibold">
+                            {label}
+                          </th>
+                        ),
+                      )}
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-white/[0.06] text-[14px]">
+                    {shownRefunds.map((refund) => (
+                      <tr key={refund.id}>
+                        <td className="px-4 py-3 text-[13px] tabular-nums">
+                          {dateTime(refund.createdAt)}
+                        </td>
+                        <td className="px-4 py-3">
+                          <p className="font-semibold">{refund.purchaserName}</p>
+                          <p className="font-mono text-[11px] text-muted-foreground">
+                            {refund.orderId.slice(0, 8)}
+                          </p>
+                        </td>
+                        <td className="px-4 py-3 text-[13px]">
+                          {events.find((e) => e.id === refund.eventId)?.name || refund.eventId}
+                        </td>
+                        <td className="px-4 py-3 tabular-nums">
+                          <p className="font-semibold">{money(refund.amount)}</p>
+                          {refund.feeRefund ? (
+                            <p className="text-[11px] text-muted-foreground">
+                              incl. {money(refund.feeRefund)} fee
+                            </p>
+                          ) : null}
+                          {refund.ticketCount ? (
+                            <p className="text-[11px] text-muted-foreground">
+                              {refund.ticketCount} ticket{refund.ticketCount === 1 ? "" : "s"}
+                            </p>
+                          ) : null}
+                        </td>
+                        <td className="px-4 py-3">
+                          <StatusPill
+                            tone={
+                              refund.status === "succeeded"
+                                ? "success"
+                                : refund.status === "failed"
+                                  ? "danger"
+                                  : "warning"
+                            }
+                          >
+                            {refund.status}
+                          </StatusPill>
+                          {refund.failureMessage && (
+                            <p className="mt-1 max-w-[180px] text-[11px] text-red-300">
+                              {refund.failureMessage}
+                            </p>
+                          )}
+                        </td>
+                        <td className="max-w-[220px] px-4 py-3 text-[13px] text-muted-foreground">
+                          {refund.reason}
+                        </td>
+                        <td className="px-4 py-3 text-[13px] text-muted-foreground">
+                          {refund.requestedBy || "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </Card>
         </section>
 
         <section className="space-y-2.5">
           <StickySectionHeader label="Channels & activity" />
-        <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
-          <Card>
-            <h2 className="mb-4 text-[17px] font-bold">Sales channels</h2>
-            <div className="space-y-3">
-              {channelRows.map((row) => (
-                <div
-                  key={row.channel}
-                  className="flex items-center justify-between rounded-xl border border-white/[0.07] p-3"
-                >
-                  <div>
-                    <p className="text-[14px] font-semibold capitalize">{row.channel}</p>
-                    <p className="text-[12px] text-muted-foreground">
-                      {row.orders} orders · {row.tickets} tickets
-                    </p>
-                  </div>
-                  <p className="text-[15px] font-bold tabular-nums">{money(row.revenue)}</p>
-                </div>
-              ))}
-            </div>
-          </Card>
-          <Card>
-            <h2 className="mb-4 text-[17px] font-bold">Audit trail</h2>
-            <div className="max-h-[420px] space-y-3 overflow-y-auto">
-              {auditEvents.slice(0, 50).map((entry) => (
-                <div key={entry.id} className="border-b border-white/[0.06] pb-3 last:border-0">
-                  <div className="flex items-start gap-2">
-                    <ShieldCheck size={16} className="mt-0.5 shrink-0 text-primary" />
+          <div className="grid gap-4 lg:grid-cols-[1fr_1.2fr]">
+            <Card>
+              <h2 className="mb-4 text-[17px] font-bold">Sales channels</h2>
+              <div className="space-y-3">
+                {channelRows.map((row) => (
+                  <div
+                    key={row.channel}
+                    className="flex items-center justify-between rounded-xl border border-white/[0.07] p-3"
+                  >
                     <div>
-                      <p className="text-[14px] font-semibold">{entry.action}</p>
-                      <p className="text-[13px] text-muted-foreground">{entry.subject}</p>
-                      <p className="mt-1 text-[12px] text-[#777D8A]">
-                        {entry.actor} · {dateTime(entry.timestamp)}
+                      <p className="text-[14px] font-semibold capitalize">{row.channel}</p>
+                      <p className="text-[12px] text-muted-foreground">
+                        {row.orders} orders · {row.tickets} tickets
                       </p>
                     </div>
+                    <p className="text-[15px] font-bold tabular-nums">{money(row.revenue)}</p>
                   </div>
-                </div>
-              ))}
-              {!auditEvents.length && (
-                <p className="py-8 text-center text-[14px] text-muted-foreground">
-                  No audit entries match this report yet.
-                </p>
-              )}
-            </div>
-          </Card>
-        </div>
+                ))}
+              </div>
+            </Card>
+            <Card>
+              <h2 className="mb-4 text-[17px] font-bold">Audit trail</h2>
+              <div className="max-h-[420px] space-y-3 overflow-y-auto">
+                {auditEvents.slice(0, 50).map((entry) => (
+                  <div key={entry.id} className="border-b border-white/[0.06] pb-3 last:border-0">
+                    <div className="flex items-start gap-2">
+                      <ShieldCheck size={16} className="mt-0.5 shrink-0 text-primary" />
+                      <div>
+                        <p className="text-[14px] font-semibold">{entry.action}</p>
+                        <p className="text-[13px] text-muted-foreground">{entry.subject}</p>
+                        <p className="mt-1 text-[12px] text-[#777D8A]">
+                          {entry.actor} · {dateTime(entry.timestamp)}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {!auditEvents.length && (
+                  <p className="py-8 text-center text-[14px] text-muted-foreground">
+                    No audit entries match this report yet.
+                  </p>
+                )}
+              </div>
+            </Card>
+          </div>
         </section>
       </RevealStack>
       {exportOpen && (
@@ -756,11 +896,31 @@ export function SettingsView({
   onViewIntegrations?: () => void;
   bottomNav: React.ReactNode;
 }) {
-  const [subPage, setSubPage] = useState<"notif-prefs" | "guide" | "install" | "fan-contact" | null>(null);
+  const [subPage, setSubPage] = useState<
+    "notif-prefs" | "guide" | "install" | "fan-contact" | null
+  >(null);
   const [haptics, setHaptics] = useState(hapticsEnabled);
-  const [notifSales, setNotifSales] = useState(() => { try { return localStorage.getItem("notif-sales") !== "off"; } catch { return true; } });
-  const [notifScans, setNotifScans] = useState(() => { try { return localStorage.getItem("notif-scans") !== "off"; } catch { return true; } });
-  const [notifRefunds, setNotifRefunds] = useState(() => { try { return localStorage.getItem("notif-refunds") !== "off"; } catch { return true; } });
+  const [notifSales, setNotifSales] = useState(() => {
+    try {
+      return localStorage.getItem("notif-sales") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const [notifScans, setNotifScans] = useState(() => {
+    try {
+      return localStorage.getItem("notif-scans") !== "off";
+    } catch {
+      return true;
+    }
+  });
+  const [notifRefunds, setNotifRefunds] = useState(() => {
+    try {
+      return localStorage.getItem("notif-refunds") !== "off";
+    } catch {
+      return true;
+    }
+  });
 
   const settingsRow = (label: string, desc: string, onClick: () => void, destructive = false) => (
     <button
@@ -769,16 +929,35 @@ export function SettingsView({
       className={`w-full flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05] last:border-b-0 text-left transition-colors hover:bg-white/[0.02] ${destructive ? "text-[#F87171]" : ""}`}
     >
       <div>
-        <p className={`text-[14px] font-semibold ${destructive ? "text-[#F87171]" : "text-white"}`}>{label}</p>
+        <p className={`text-[14px] font-semibold ${destructive ? "text-[#F87171]" : "text-white"}`}>
+          {label}
+        </p>
         {desc && <p className="text-[12px] text-white/35 mt-0.5">{desc}</p>}
       </div>
-      <svg width="7" height="12" viewBox="0 0 7 12" fill="none" className={`shrink-0 ${destructive ? "text-[#F87171]/40" : "text-white/25"}`}>
-        <path d="M1 1l5 5-5 5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
+      <svg
+        width="7"
+        height="12"
+        viewBox="0 0 7 12"
+        fill="none"
+        className={`shrink-0 ${destructive ? "text-[#F87171]/40" : "text-white/25"}`}
+      >
+        <path
+          d="M1 1l5 5-5 5"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </svg>
     </button>
   );
 
-  const toggleRow = (label: string, desc: string, value: boolean, onToggle: (v: boolean) => void) => (
+  const toggleRow = (
+    label: string,
+    desc: string,
+    value: boolean,
+    onToggle: (v: boolean) => void,
+  ) => (
     <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05] last:border-b-0">
       <div>
         <p className="text-[14px] font-semibold text-white">{label}</p>
@@ -792,7 +971,9 @@ export function SettingsView({
         onClick={() => onToggle(!value)}
         className={`w-11 h-6 rounded-full p-0.5 transition-colors shrink-0 ${value ? "bg-[#34D399]" : "bg-[#2B3040]"}`}
       >
-        <div className={`w-5 h-5 bg-[#F0F1F5] rounded-full transition-transform ${value ? "translate-x-5" : "translate-x-0"}`} />
+        <div
+          className={`w-5 h-5 bg-[#F0F1F5] rounded-full transition-transform ${value ? "translate-x-5" : "translate-x-0"}`}
+        />
       </button>
     </div>
   );
@@ -810,18 +991,40 @@ export function SettingsView({
   }
 
   if (subPage === "notif-prefs") {
-    const save = (key: string, val: boolean) => { try { localStorage.setItem(key, val ? "on" : "off"); } catch { /* storage unavailable */ } };
+    const save = (key: string, val: boolean) => {
+      try {
+        localStorage.setItem(key, val ? "on" : "off");
+      } catch {
+        /* storage unavailable */
+      }
+    };
     return (
       <MobileScreen
         header={<MobileHeader title="Notifications" onBack={() => setSubPage(null)} />}
         bottomBar={bottomNav}
       >
         <RevealStack className="space-y-3 max-w-[600px]">
-          <p className="text-[13px] text-white/40">Control which in-app alerts appear in your Activity feed.</p>
+          <p className="text-[13px] text-white/40">
+            Control which in-app alerts appear in your Activity feed.
+          </p>
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-            {toggleRow("New sales", "Alert when a ticket order is placed", notifSales, (v) => { setNotifSales(v); save("notif-sales", v); })}
-            {toggleRow("Door scans", "Alert when a ticket is scanned at entry", notifScans, (v) => { setNotifScans(v); save("notif-scans", v); })}
-            {toggleRow("Refund requests", "Alert when a fan requests a cancellation", notifRefunds, (v) => { setNotifRefunds(v); save("notif-refunds", v); })}
+            {toggleRow("New sales", "Alert when a ticket order is placed", notifSales, (v) => {
+              setNotifSales(v);
+              save("notif-sales", v);
+            })}
+            {toggleRow("Door scans", "Alert when a ticket is scanned at entry", notifScans, (v) => {
+              setNotifScans(v);
+              save("notif-scans", v);
+            })}
+            {toggleRow(
+              "Refund requests",
+              "Alert when a fan requests a cancellation",
+              notifRefunds,
+              (v) => {
+                setNotifRefunds(v);
+                save("notif-refunds", v);
+              },
+            )}
           </div>
         </RevealStack>
       </MobileScreen>
@@ -829,35 +1032,66 @@ export function SettingsView({
   }
 
   return (
-    <MobileScreen
-      header={<MobileHeader title="Settings" />}
-      bottomBar={bottomNav}
-    >
+    <MobileScreen header={<MobileHeader title="Settings" />} bottomBar={bottomNav}>
       <div className="space-y-6 max-w-[600px]">
         {/* Each section rises in like the Home tiles; its label sticks while you scroll it. */}
         <Reveal as="section" index={0} className="space-y-2">
           <StickySectionHeader label="Help" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-            {settingsRow("Guide", "How to set up tickets, scan at the door, message fans and more", () => setSubPage("guide"))}
-            {settingsRow("Install app", "Add Covert Tickets to your phone or computer; it opens offline too", () => setSubPage("install"))}
+            {settingsRow(
+              "Guide",
+              "How to set up tickets, scan at the door, message fans and more",
+              () => setSubPage("guide"),
+            )}
+            {settingsRow(
+              "Install app",
+              "Add Covert Tickets to your phone or computer; it opens offline too",
+              () => setSubPage("install"),
+            )}
           </div>
         </Reveal>
 
         <Reveal as="section" index={1} className="space-y-2">
           <StickySectionHeader label="Organization" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-            {access.canManageTeam && onViewTeam && settingsRow("Team & access", "Full access, or the door scanner at every event or chosen events", onViewTeam)}
-            {access.canManageTeam && onViewIntegrations && settingsRow("Integrations", "Connect Stripe, your email and Twilio accounts", onViewIntegrations)}
-            {settingsRow("Notifications", "Push alerts for sales and door scans", () => setSubPage("notif-prefs"))}
+            {access.canManageTeam &&
+              onViewTeam &&
+              settingsRow(
+                "Team & access",
+                "Full access, or the door scanner at every event or chosen events",
+                onViewTeam,
+              )}
+            {access.canManageTeam &&
+              onViewIntegrations &&
+              settingsRow(
+                "Integrations",
+                "Connect Stripe, your email and Twilio accounts",
+                onViewIntegrations,
+              )}
+            {settingsRow("Notifications", "Push alerts for sales and door scans", () =>
+              setSubPage("notif-prefs"),
+            )}
           </div>
         </Reveal>
 
         <Reveal as="section" index={1} className="space-y-2">
           <StickySectionHeader label="Money & Campaigns" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-            {access.finance && onViewFinances && settingsRow("Finances", "Balance, withdrawals, refunds and payout account", onViewFinances)}
-            {onViewMessages && settingsRow("Campaigns", `Blasts and automations · ${automations.filter((rule) => rule.enabled && !rule.systemKey).length} automations on`, onViewMessages)}
-            {onViewReports && settingsRow("Reports", "Sales, refunds, attendance and exports", onViewReports)}
+            {access.finance &&
+              onViewFinances &&
+              settingsRow(
+                "Finances",
+                "Balance, withdrawals, refunds and payout account",
+                onViewFinances,
+              )}
+            {onViewMessages &&
+              settingsRow(
+                "Campaigns",
+                `Blasts and automations · ${automations.filter((rule) => rule.enabled && !rule.systemKey).length} automations on`,
+                onViewMessages,
+              )}
+            {onViewReports &&
+              settingsRow("Reports", "Sales, refunds, attendance and exports", onViewReports)}
           </div>
         </Reveal>
 
@@ -865,7 +1099,11 @@ export function SettingsView({
           <Reveal as="section" index={2} className="space-y-2">
             <StickySectionHeader label="Platform (owner)" />
             <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-              {settingsRow("Platform console", "Service fees, your fee balance and connected organizations", onViewPlatform)}
+              {settingsRow(
+                "Platform console",
+                "Service fees, your fee balance and connected organizations",
+                onViewPlatform,
+              )}
             </div>
           </Reveal>
         )}
@@ -880,34 +1118,65 @@ export function SettingsView({
         <Reveal as="section" index={4} className="space-y-2">
           <StickySectionHeader label="Fan Store" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-            {settingsRow("Preview Fan Store", "See the ticket buying experience as a fan", onPreviewStore)}
-            {access.canManageTeam && settingsRow("Fan contact email", "Where \"Contact organizer\" on your event pages sends fans", () => setSubPage("fan-contact"))}
+            {settingsRow(
+              "Preview Fan Store",
+              "See the ticket buying experience as a fan",
+              onPreviewStore,
+            )}
+            {access.canManageTeam &&
+              settingsRow(
+                "Fan contact email",
+                'Where "Contact organizer" on your event pages sends fans',
+                () => setSubPage("fan-contact"),
+              )}
           </div>
         </Reveal>
 
         <Reveal as="section" index={5} className="space-y-2">
           <StickySectionHeader label="Data & App" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
-            {onViewCRM && settingsRow("Customer CRM", "Fan profiles, event attendance, and contact lists", onViewCRM)}
-            {toggleRow("Haptic feedback", "Feel a light tap on your phone when you press buttons and scan", haptics, (v) => {
-              setHapticsEnabled(v);
-              setHaptics(v);
-              if (v) hapticFeedback("medium");
-            })}
+            {onViewCRM &&
+              settingsRow(
+                "Customer CRM",
+                "Fan profiles, event attendance, and contact lists",
+                onViewCRM,
+              )}
+            {toggleRow(
+              "Haptic feedback",
+              "Feel a light tap on your phone when you press buttons and scan",
+              haptics,
+              (v) => {
+                setHapticsEnabled(v);
+                setHaptics(v);
+                if (v) hapticFeedback("medium");
+              },
+            )}
             <div className="flex items-center justify-between gap-3 px-4 py-4 border-b border-white/[0.05]">
               <div>
                 <p className="text-[14px] font-semibold text-white">Data Mode</p>
-                <p className="text-[12px] text-white/35 mt-0.5">{providerState.dataMode === "mock" ? "Local demo data" : "Supabase production"}</p>
+                <p className="text-[12px] text-white/35 mt-0.5">
+                  {providerState.dataMode === "mock" ? "Local demo data" : "Supabase production"}
+                </p>
               </div>
-              <span className={`text-[12px] font-bold px-3 py-1 rounded-full ${providerState.dataMode === "mock" ? "bg-white/[0.07] text-white/50" : "bg-[#34D399]/15 text-[#34D399]"}`}>
+              <span
+                className={`text-[12px] font-bold px-3 py-1 rounded-full ${providerState.dataMode === "mock" ? "bg-white/[0.07] text-white/50" : "bg-[#34D399]/15 text-[#34D399]"}`}
+              >
                 {providerState.dataMode === "mock" ? "Demo" : "Live"}
               </span>
             </div>
-            {providerState.dataMode === "mock" && settingsRow("Reset Demo Data", "Restore events, fans, and orders to seed data", () => void onResetDemo(), false)}
+            {providerState.dataMode === "mock" &&
+              settingsRow(
+                "Reset Demo Data",
+                "Restore events, fans, and orders to seed data",
+                () => void onResetDemo(),
+                false,
+              )}
           </div>
         </Reveal>
 
-        <p className="text-[11px] text-white/20 text-center pt-4">FOURTH ROPE Ticket Platform · {new Date().getFullYear()}</p>
+        <p className="text-[11px] text-white/20 text-center pt-4">
+          FOURTH ROPE Ticket Platform · {new Date().getFullYear()}
+        </p>
       </div>
     </MobileScreen>
   );
