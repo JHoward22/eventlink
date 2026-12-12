@@ -8,6 +8,7 @@ import {
   instantPayoutFeeMinor,
   orderFailedRefundParams,
   refundParams,
+  statementDescriptorSuffixFor,
   textPackCheckoutParams,
   type PreparedOrder,
 } from "../../supabase/functions/_shared/stripeParams";
@@ -16,6 +17,7 @@ import { instantPayoutFeeMinor as appInstantFee } from "./fees";
 const order: PreparedOrder = {
   holdId: "hold-1",
   organizationId: "org-1",
+  organizationName: "Café @ Midtown!",
   eventId: "ev-1",
   eventName: "Summer Slam",
   currency: "USD",
@@ -34,6 +36,7 @@ describe("checkout session on the promoter's account", () => {
   it("is a direct charge with EventLink's fee as the application fee", () => {
     const params = checkoutSessionParams(order, urls, 1_000_000);
     expect(params.payment_intent_data).toMatchObject({ application_fee_amount: 158 });
+    expect(params.payment_intent_data.statement_descriptor_suffix).toBe("CAFE MIDTOW");
     expect(params.payment_intent_data).not.toHaveProperty("transfer_data");
     expect(params.payment_intent_data).not.toHaveProperty("on_behalf_of");
     expect(params).not.toHaveProperty("customer"); // saved cards come from Stripe Link
@@ -160,7 +163,11 @@ describe("connected accounts (STRIPE_CONNECT_MODE)", () => {
       stripe_dashboard: { type: "express" },
     });
     expect(params).not.toHaveProperty("type");
-    expect(params.settings).toEqual({ payouts: { schedule: { interval: "manual" } } });
+    expect(params.settings).toEqual({
+      card_payments: { statement_descriptor_prefix: "EVENTLINK" },
+      payments: { statement_descriptor: "EVENTLINK" },
+      payouts: { schedule: { interval: "manual" } },
+    });
     expect(params.capabilities).toEqual({
       card_payments: { requested: true },
       transfers: { requested: true },
@@ -172,11 +179,22 @@ describe("connected accounts (STRIPE_CONNECT_MODE)", () => {
     expect(connectModeFrom("standard")).toBe("standard");
     const params = connectAccountParams("standard", { organizationId: "org-1" });
     expect(params.controller.stripe_dashboard).toEqual({ type: "full" });
-    expect(params).not.toHaveProperty("settings");
+    expect(params.settings).toEqual({
+      card_payments: { statement_descriptor_prefix: "EVENTLINK" },
+      payments: { statement_descriptor: "EVENTLINK" },
+    });
   });
 
   it("rejects an unknown mode instead of guessing", () => {
     expect(() => connectModeFrom("custom")).toThrow(/STRIPE_CONNECT_MODE/);
+  });
+});
+
+describe("statement descriptor suffix", () => {
+  it("normalizes to Stripe's eleven-character Latin suffix", () => {
+    expect(statementDescriptorSuffixFor("  Café & Sons, LLC ")).toBe("CAFE SONS L");
+    expect(statementDescriptorSuffixFor("12345")).toBe("TICKETS");
+    expect(statementDescriptorSuffixFor("東京")).toBe("TICKETS");
   });
 });
 

@@ -35,6 +35,7 @@ const overview: PlatformOverview = {
   organizations: [],
   webhookFailures: 0,
   payouts: [],
+  disputes: [],
 };
 
 // A row of the preview box (the box holding the example price).
@@ -98,5 +99,42 @@ describe("Platform › Fees", () => {
     });
     expect(screen.getByRole("button", { name: "Save fee settings" })).toBeDisabled();
     expect(screen.getByText(/the share 0 to 100/)).toBeInTheDocument();
+  });
+
+  it("sorts dispute rates highest first and flags the 0.75% boundary", async () => {
+    service.getPlatformOverview.mockResolvedValue({
+      ...overview,
+      disputes: [
+        {
+          organizationId: "00000000-0000-0000-0000-000000000001",
+          name: "Low Rate",
+          paidOrders: 1000,
+          disputes: 2,
+          open: 1,
+          won: 1,
+          lost: 0,
+          disputedAmount: 20,
+          disputeRate: 0.2,
+        },
+        {
+          organizationId: "00000000-0000-0000-0000-000000000002",
+          name: "Flagged Rate",
+          paidOrders: 400,
+          disputes: 3,
+          open: 1,
+          won: 1,
+          lost: 1,
+          disputedAmount: 30,
+          disputeRate: 0.75,
+        },
+      ],
+    });
+    render(<PlatformAdminView showToast={vi.fn()} />);
+    await screen.findByText("Flagged Rate");
+    const names = screen
+      .getByText("Disputes by promoter")
+      .parentElement!.nextElementSibling!.querySelectorAll("span:first-child");
+    expect(names[0]).toHaveTextContent("Flagged Rate");
+    expect(screen.getByLabelText("Flagged dispute rate")).toBeInTheDocument();
   });
 });

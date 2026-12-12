@@ -30,6 +30,7 @@ import {
 import {
   connectAccountParams,
   instantPayoutFeeMinor,
+  statementDescriptorSuffixFor,
   textPackCheckoutParams,
 } from "../_shared/stripeParams.ts";
 
@@ -71,6 +72,7 @@ type PayoutAccountRow = {
   bank_name: string | null;
   bank_last4: string | null;
   instant_eligible: boolean;
+  statement_descriptor_suffix: string | null;
   disconnected_at: string | null;
 };
 
@@ -96,6 +98,37 @@ async function saveAccount(admin: SupabaseClient, org: string, account: Stripe.A
   });
   if (error) throw error;
   return data as PayoutAccountRow;
+}
+
+async function organizationName(admin: SupabaseClient, org: string) {
+  const { data, error } = await admin.from("organizations").select("name").eq("id", org).single();
+  if (error) throw error;
+  return String(data.name);
+}
+
+async function syncStatementDescriptor(
+  admin: SupabaseClient,
+  org: string,
+  accountId: string,
+  knownSuffix: string | null,
+) {
+  const name = await organizationName(admin, org);
+  const suffix = statementDescriptorSuffixFor(name);
+  if (knownSuffix === suffix) return suffix;
+  await stripe().accounts.update(accountId, {
+    business_profile: { name },
+    settings: {
+      card_payments: { statement_descriptor_prefix: "EVENTLINK" },
+      payments: { statement_descriptor: "EVENTLINK" },
+    },
+  });
+  const { error } = await admin
+    .from("ticketing_payout_accounts")
+    .update({ statement_descriptor_suffix: suffix })
+    .eq("organization_id", org)
+    .eq("stripe_account", accountId);
+  if (error) throw error;
+  return suffix;
 }
 
 function canUseStripe(mode: string) {
@@ -144,6 +177,12 @@ async function overview(admin: SupabaseClient, org: string) {
 
   if (account && canUseStripe(settings.stripe_mode)) {
     try {
+      await syncStatementDescriptor(
+        admin,
+        org,
+        account.stripe_account,
+        account.statement_descriptor_suffix,
+      );
       // Webhooks keep this current, but reading it here means the page is right even if one was missed.
       account = await saveAccount(
         admin,
@@ -321,26 +360,26 @@ Deno.serve(async (request) => {
 
     if (input.action === "onboard") {
       const returnUrl = safeAppUrl(input.returnUrl, request);
+      const name = await organizationName(admin, org);
       let account: Stripe.Account | null = null;
       if (existing) {
         try {
           account = await stripe().accounts.retrieve(existing.stripe_account);
+          await syncStatementDescriptor(
+            admin,
+            org,
+            existing.stripe_account,
+            existing.statement_descriptor_suffix,
+          );
         } catch (error) {
           if (!isMissing(error)) throw error;
         }
       }
       if (!account) {
-        const { data: organization } = await admin
-          .from("organizations")
-          .select("name")
-          .eq("id", org)
-          .maybeSingle();
-        // The one place account settings come from (STRIPE_CONNECT_MODE). Existing accounts are
-        // never changed; only new ones follow the setting.
         account = await stripe().accounts.create(
           connectAccountParams(mode, {
             email: user.email,
-            organizationName: organization?.name,
+            organizationName: name,
             organizationId: org,
           }),
           {
@@ -349,6 +388,12 @@ Deno.serve(async (request) => {
         );
       }
       await saveAccount(admin, org, account);
+      await syncStatementDescriptor(
+        admin,
+        org,
+        account.id,
+        existing ? existing.statement_descriptor_suffix : null,
+      );
       const link = await stripe().accountLinks.create({
         account: account.id,
         type: "account_onboarding",
@@ -359,6 +404,13 @@ Deno.serve(async (request) => {
     }
 
     if (!existing) throw new Error("Connect a Stripe account first.");
+
+    await syncStatementDescriptor(
+      admin,
+      org,
+      existing.stripe_account,
+      existing.statement_descriptor_suffix,
+    );
 
     if (input.action === "manage") {
       if (!existing.details_submitted)

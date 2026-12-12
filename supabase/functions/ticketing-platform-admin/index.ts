@@ -63,12 +63,14 @@ type Overview = { settings: { currency: string; stripe_mode: string } };
  * ticketing_is_platform_admin() itself, so this function never decides who the owner is.
  */
 async function snapshot(user: SupabaseClient, from?: string, to?: string) {
-  const [overviewResult, feesResult] = await Promise.all([
+  const [overviewResult, feesResult, disputesResult] = await Promise.all([
     user.rpc("ticketing_platform_overview"),
     user.rpc("ticketing_platform_fee_summary", { p_from: from ?? null, p_to: to ?? null }),
+    user.rpc("ticketing_platform_disputes", { p_from: from ?? null, p_to: to ?? null }),
   ]);
   if (overviewResult.error) throw overviewResult.error;
   if (feesResult.error) throw feesResult.error;
+  if (disputesResult.error) throw disputesResult.error;
   const overview = overviewResult.data as Overview;
   const mode = overview.settings.stripe_mode;
   const configured = stripeConfigured() && mode !== "off" && stripeKeyMode() === mode;
@@ -80,7 +82,13 @@ async function snapshot(user: SupabaseClient, from?: string, to?: string) {
         instantAvailableMinor: 0,
         currency: overview.settings.currency,
       };
-  return { configured, balance, overview, fees: feesResult.data };
+  return {
+    configured,
+    balance,
+    overview,
+    fees: feesResult.data,
+    disputes: disputesResult.data,
+  };
 }
 
 Deno.serve(async (request) => {

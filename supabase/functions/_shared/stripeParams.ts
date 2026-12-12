@@ -40,17 +40,36 @@ export function connectAccountParams(
     ...(input.organizationName ? { business_profile: { name: input.organizationName } } : {}),
     // Money stays in the balance until the promoter presses Withdraw (Express only; Standard
     // owners manage payouts in their own Stripe dashboard).
-    ...(mode === "express_stripe_liability"
-      ? { settings: { payouts: { schedule: { interval: "manual" as const } } } }
-      : {}),
+    settings: {
+      card_payments: { statement_descriptor_prefix: "EVENTLINK" },
+      payments: { statement_descriptor: "EVENTLINK" },
+      ...(mode === "express_stripe_liability"
+        ? { payouts: { schedule: { interval: "manual" as const } } }
+        : {}),
+    },
     metadata: { organization_id: input.organizationId },
   };
+}
+
+/** Stripe adds this suffix to EVENTLINK using its `* ` separator. */
+export function statementDescriptorSuffixFor(organizationName: string | null | undefined) {
+  const suffix = (organizationName || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 11)
+    .trim();
+  return /[A-Z]/.test(suffix) ? suffix : "TICKETS";
 }
 
 /** What ticketing_prepare_paid_checkout returns for one order. */
 export type PreparedOrder = {
   holdId: string;
   organizationId: string;
+  organizationName: string;
   eventId: string;
   eventName: string;
   currency: string;
@@ -112,6 +131,7 @@ export function checkoutSessionParams(
     ],
     payment_intent_data: {
       ...(applicationFee > 0 ? { application_fee_amount: applicationFee } : {}),
+      statement_descriptor_suffix: statementDescriptorSuffixFor(order.organizationName),
       description: `${order.eventName}: ${description}`.slice(0, 1000),
       metadata,
     },

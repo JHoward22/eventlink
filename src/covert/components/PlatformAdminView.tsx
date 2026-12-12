@@ -574,6 +574,53 @@ export function PlatformAdminView({
             </section>
 
             <section className="space-y-3">
+              <StickySectionHeader label="Disputes by promoter" />
+              <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
+                {[...data.disputes]
+                  .sort(
+                    (a, b) =>
+                      (b.disputeRate ?? -1) - (a.disputeRate ?? -1) || b.disputes - a.disputes,
+                  )
+                  .map((row) => {
+                    const flagged = row.disputeRate != null && row.disputeRate >= 0.75;
+                    return (
+                      <div key={row.organizationId} className="space-y-1.5 px-4 py-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <span className="truncate text-[13px] font-semibold text-[#F0F1F5]">
+                            {row.name}
+                          </span>
+                          <span
+                            className={`flex shrink-0 items-center gap-1 text-[12px] font-bold tabular-nums ${flagged ? "text-red-300" : "text-[#8C92A0]"}`}
+                          >
+                            {flagged && (
+                              <AlertTriangle size={13} aria-label="Flagged dispute rate" />
+                            )}
+                            {row.disputeRate == null ? "No rate" : `${row.disputeRate.toFixed(2)}%`}
+                          </span>
+                        </div>
+                        <p className="text-[11px] text-[#8C92A0]">
+                          {row.disputes} disputes ({row.open} open, {row.won} won, {row.lost} lost)
+                          {" · "}
+                          {row.paidOrders} paid orders{" · "}
+                          {money(row.disputedAmount, currency)} disputed
+                          {row.lastDisputeAt ? ` · last ${formatDay(row.lastDisputeAt)}` : ""}
+                        </p>
+                      </div>
+                    );
+                  })}
+                {data.disputes.length === 0 && (
+                  <p className="px-4 py-3 text-[12px] text-[#8C92A0]">
+                    No promoters have paid orders in this period.
+                  </p>
+                )}
+              </div>
+              <p className="text-[11px] text-[#676C7A]">
+                Rates at or above 0.75% are flagged. The rate is disputes opened in this period
+                divided by paid orders confirmed in this period.
+              </p>
+            </section>
+
+            <section className="space-y-3">
               <StickySectionHeader label="Organizations" />
               <div className="divide-y divide-white/[0.05] overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111]">
                 {data.organizations.map((org) => (
