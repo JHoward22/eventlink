@@ -57,6 +57,11 @@ import type {
   FanSegment,
   FanSort,
   FanStage,
+  ExternalListing,
+  ExternalListingInput,
+  MyOrganization,
+  ProfileLink,
+  PublicOrganization,
 } from "../types";
 import type { ExternalTicketInput } from "../../../supabase/functions/_shared/externalTickets";
 import type { EventWizardOptions, NewEventDraft } from "../eventWizard";
@@ -104,6 +109,9 @@ export interface TicketingSnapshot {
   mockExternalTickets?: MockExternalTicket[];
   mockPoshCaptures?: WebhookCapture[];
   mockSegments?: FanSegment[];
+  /** Demo: the one organization and its events on other platforms. */
+  mockOrganization?: PublicOrganization;
+  mockExternalListings?: ExternalListing[];
   /** Demo: the postal address marketing email footers carry. */
   mockPostalAddress?: string;
 }
@@ -281,6 +289,30 @@ export interface TicketingService {
   unsubscribe(token: string): Promise<{ organizationName: string }>;
   /** Platform owner: the postal address every marketing email footer carries. */
   setPlatformPostalAddress(address: string): Promise<void>;
+
+  // --- Promoter page (/<slug>) ----------------------------------------------------------------
+  /** A promoter's page header by its address (anyone); null when no promoter has it. */
+  getPublicOrganization(slug: string): Promise<PublicOrganization | null>;
+  /** A promoter's events on other platforms, for their page (anyone). */
+  getPublicExternalListings(slug: string): Promise<ExternalListing[]>;
+  /** The organization a staff member works in, with what they may change. */
+  getMyOrganization(): Promise<MyOrganization>;
+  /** Owners: name, page address, logo, bio and links. */
+  updateOrganization(changes: {
+    name?: string;
+    slug?: string;
+    logoUrl?: string | null;
+    bio?: string;
+    links?: ProfileLink[];
+  }): Promise<MyOrganization>;
+  /** Is this page address free (and allowed)? */
+  checkSlugAvailable(slug: string): Promise<boolean>;
+  /** Managers: every event on other platforms, hidden ones too. */
+  listExternalListings(): Promise<ExternalListing[]>;
+  saveExternalListing(listing: ExternalListingInput): Promise<ExternalListing>;
+  deleteExternalListing(id: string): Promise<void>;
+  /** A logo or flyer for the page, stored with the team's other images. Returns its https address. */
+  uploadBrandImage(image: Blob): Promise<string>;
   revokeScannerDevice(deviceId: string): Promise<TicketingSnapshot>;
   setScannerAssignment(input: {
     eventId: string;

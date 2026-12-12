@@ -59,9 +59,16 @@ import type {
   FanSegment,
   FanSort,
   FanStage,
+  ExternalListing,
+  ExternalListingInput,
+  MyOrganization,
+  ProfileLink,
+  PublicOrganization,
 } from "../types";
 import { describeDoorResult } from "../doorOutcome";
 import { fanMatches, totalSpentMinor } from "../fanFilter";
+import { isValidOrgSlug } from "../fanRoutes";
+import { DEMO_ORGANIZATION } from "../demo/demoSeed";
 import { buildFanProfile, buildFanRows, guestFans } from "../demo/demoFans";
 import {
   scannedMatchesBarcode,
@@ -1314,6 +1321,147 @@ export class MockTicketingService implements TicketingService {
     await this.mutate((draft) => {
       draft.mockPostalAddress = address.trim();
       draft.mockFinance.platform = { ...draft.mockFinance.platform, postalAddress: address.trim() };
+    });
+  }
+
+  // --- Promoter page (the demo has one organization) -----------------------------------------
+
+  async getPublicOrganization(slug: string): Promise<PublicOrganization | null> {
+    const org = (await this.current()).mockOrganization || DEMO_ORGANIZATION;
+    return org.slug === slug.trim().toLowerCase() ? structuredClone(org) : null;
+  }
+
+  async getPublicExternalListings(slug: string): Promise<ExternalListing[]> {
+    const snapshot = await this.current();
+    const org = snapshot.mockOrganization || DEMO_ORGANIZATION;
+    if (org.slug !== slug.trim().toLowerCase()) return [];
+    const now = Date.now();
+    const cutoff = now - 90 * 24 * 60 * 60 * 1000;
+    const visible = (snapshot.mockExternalListings || []).filter(
+      (l) => !l.hidden && new Date(l.startsAt).getTime() > cutoff,
+    );
+    const upcoming = visible
+      .filter((l) => new Date(l.startsAt).getTime() >= now)
+      .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
+    const past = visible
+      .filter((l) => new Date(l.startsAt).getTime() < now)
+      .sort((a, b) => b.startsAt.localeCompare(a.startsAt));
+    return structuredClone([...upcoming, ...past]).map(({ externalRef: _ref, ...l }) => ({
+      ...l,
+      hidden: false,
+    }));
+  }
+
+  async getMyOrganization(): Promise<MyOrganization> {
+    const org = (await this.current()).mockOrganization || DEMO_ORGANIZATION;
+    return { ...structuredClone(org), canEditProfile: true, canManageListings: true };
+  }
+
+  async updateOrganization(changes: {
+    name?: string;
+    slug?: string;
+    logoUrl?: string | null;
+    bio?: string;
+    links?: ProfileLink[];
+  }): Promise<MyOrganization> {
+    await this.mutate((draft) => {
+      const org = structuredClone(draft.mockOrganization || DEMO_ORGANIZATION);
+      if (changes.name !== undefined) {
+        const name = changes.name.trim();
+        if (!name || name.length > 160)
+          throw new Error("Give your organization a name (up to 160 characters)");
+        org.name = name;
+      }
+      if (changes.slug !== undefined) {
+        const slug = changes.slug.trim().toLowerCase();
+        if (slug !== org.slug && !isValidOrgSlug(slug))
+          throw new Error("That page address is not available. Try another one.");
+        org.slug = slug;
+      }
+      if (changes.logoUrl !== undefined) {
+        if (changes.logoUrl && !/^(https:\/\/|data:image\/)/.test(changes.logoUrl))
+          throw new Error("Use an https link for the logo");
+        org.logoUrl = changes.logoUrl || undefined;
+      }
+      if (changes.bio !== undefined) {
+        if (changes.bio.trim().length > 300) throw new Error("Keep the bio under 300 characters");
+        org.bio = changes.bio.trim();
+      }
+      if (changes.links !== undefined) {
+        if (changes.links.length > 6) throw new Error("Add up to 6 links");
+        if (changes.links.some((l) => !/^https:\/\/\S+$/.test(l.url)))
+          throw new Error("Use an https link (up to 500 characters)");
+        org.links = changes.links.map((l) => ({ kind: l.kind, url: l.url.trim() }));
+      }
+      draft.mockOrganization = org;
+    });
+    return this.getMyOrganization();
+  }
+
+  async checkSlugAvailable(slug: string) {
+    const org = (await this.current()).mockOrganization || DEMO_ORGANIZATION;
+    return isValidOrgSlug(slug) && slug !== org.slug;
+  }
+
+  async listExternalListings(): Promise<ExternalListing[]> {
+    return structuredClone((await this.current()).mockExternalListings || []).sort((a, b) =>
+      b.startsAt.localeCompare(a.startsAt),
+    );
+  }
+
+  async saveExternalListing(input: ExternalListingInput): Promise<ExternalListing> {
+    if (!input.title.trim() || input.title.trim().length > 160)
+      throw new Error("Name the event (up to 160 characters)");
+    if (!/^https:\/\/\S+$/.test(input.ticketUrl)) throw new Error("Add the ticket link (https)");
+    if (input.imageUrl && !/^(https:\/\/|data:image\/)/.test(input.imageUrl))
+      throw new Error("Use an https link for the flyer");
+    if (Number.isNaN(new Date(input.startsAt).getTime())) throw new Error("Add the date and time");
+    let saved: ExternalListing | undefined;
+    await this.mutate((draft) => {
+      draft.mockExternalListings ||= [];
+      const existing =
+        (input.id && draft.mockExternalListings.find((l) => l.id === input.id)) ||
+        (input.externalRef &&
+          draft.mockExternalListings.find(
+            (l) => l.platform === input.platform && l.externalRef === input.externalRef,
+          )) ||
+        undefined;
+      if (input.id && !existing) throw new Error("Event not found");
+      saved = {
+        id: existing?.id || uid("listing"),
+        platform: input.platform,
+        title: input.title.trim(),
+        startsAt: new Date(input.startsAt).toISOString(),
+        venue: (input.venue || "").trim(),
+        city: (input.city || "").trim(),
+        imageUrl: input.imageUrl || undefined,
+        ticketUrl: input.ticketUrl.trim(),
+        externalRef: input.externalRef || existing?.externalRef,
+        hidden: input.hidden ?? existing?.hidden ?? false,
+      };
+      draft.mockExternalListings = [
+        saved,
+        ...draft.mockExternalListings.filter((l) => l.id !== saved!.id),
+      ];
+    });
+    return saved!;
+  }
+
+  async deleteExternalListing(id: string) {
+    await this.mutate((draft) => {
+      draft.mockExternalListings = (draft.mockExternalListings || []).filter((l) => l.id !== id);
+    });
+  }
+
+  async uploadBrandImage(image: Blob) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(image.type))
+      throw new Error("Use a JPG, PNG or WebP image.");
+    // The demo keeps images in the browser (no upload).
+    return await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(reader.error || new Error("Couldn't read the image."));
+      reader.readAsDataURL(image);
     });
   }
 

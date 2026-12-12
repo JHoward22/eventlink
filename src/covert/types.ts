@@ -1007,3 +1007,47 @@ export interface Notification {
   isRead: boolean;
   type: "alert" | "info" | "success";
 }
+
+// --- Promoter page (Phase 7) ------------------------------------------------------------------
+
+export type ProfileLinkKind = "instagram" | "tiktok" | "x" | "youtube" | "spotify" | "website";
+export interface ProfileLink {
+  kind: ProfileLinkKind;
+  url: string;
+}
+
+/** A promoter's public page header: /<slug>. */
+export interface PublicOrganization {
+  id: string;
+  name: string;
+  slug: string;
+  logoUrl?: string | undefined;
+  bio: string;
+  links: ProfileLink[];
+  contactEmail?: string | undefined;
+}
+
+/** The organization a staff member is working in, and whether they may change its public page. */
+export interface MyOrganization extends PublicOrganization {
+  /** Owners change the profile and address; managers manage events from other platforms. */
+  canEditProfile: boolean;
+  canManageListings: boolean;
+}
+
+/** An event sold on another platform, shown on the promoter's page and linking out. */
+export interface ExternalListing {
+  id: string;
+  platform: "posh" | "eventbrite" | "other";
+  title: string;
+  startsAt: string;
+  venue: string;
+  city: string;
+  imageUrl?: string | undefined;
+  ticketUrl: string;
+  externalRef?: string | undefined;
+  hidden: boolean;
+}
+export type ExternalListingInput = Omit<ExternalListing, "id" | "hidden"> & {
+  id?: string | undefined;
+  hidden?: boolean | undefined;
+};

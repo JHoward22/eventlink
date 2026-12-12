@@ -63,6 +63,11 @@ import type {
   FanSegment,
   FanSort,
   FanStage,
+  ExternalListing,
+  ExternalListingInput,
+  MyOrganization,
+  ProfileLink,
+  PublicOrganization,
 } from "../types";
 import {
   EventCreatedError,
@@ -109,6 +114,9 @@ import {
   fanPageSchema,
   fanProfileSchema,
   fanSegmentSchema,
+  externalListingSchema,
+  myOrgsSchema,
+  publicOrganizationSchema,
 } from "./supabaseSchemas";
 import { describeDoorResult } from "../doorOutcome";
 import type { ExternalTicketInput } from "../../../supabase/functions/_shared/externalTickets";
@@ -557,7 +565,16 @@ export class SupabaseTicketingService implements TicketingService {
           ];
       if (liveResponse.error) throw await edgeError(liveResponse.error);
       if (archiveResponse.error) throw await edgeError(archiveResponse.error);
-      const live = liveResponse.data || [];
+      // The public catalog only returns events on sale (published) and calls its text "description".
+      const onSale = (row: unknown) => {
+        const r = row as Record<string, unknown>;
+        return {
+          ...r,
+          publication_status: r.publication_status ?? "published",
+          public_description: r.public_description ?? r.description ?? "",
+        };
+      };
+      const live = (liveResponse.data || []).map(onSale);
       const liveIds = new Set(
         live.map((row) => String((row as Record<string, unknown>).event_id || "")),
       );
@@ -584,7 +601,7 @@ export class SupabaseTicketingService implements TicketingService {
           rpc("ticketing_public_archive", { p_slug: key }),
         ]);
         const extra = (one.data || []).length
-          ? one.data || []
+          ? (one.data || []).map(onSale)
           : (past.data || []).map((row) => ({
               ...(row as Record<string, unknown>),
               public_description: (row as Record<string, unknown>).description ?? "",
@@ -2940,6 +2957,98 @@ export class SupabaseTicketingService implements TicketingService {
 
   async setPlatformPostalAddress(address: string) {
     await this.rpc("ticketing_set_platform_postal_address", { p_address: address }, z.unknown());
+  }
+
+  // --- Promoter page -----------------------------------------------------------------------
+
+  async getPublicOrganization(slug: string): Promise<PublicOrganization | null> {
+    const data = await this.rpc("ticketing_public_organization", { p_org_slug: slug }, z.unknown());
+    return data ? (publicOrganizationSchema.parse(data) as PublicOrganization) : null;
+  }
+
+  async getPublicExternalListings(slug: string): Promise<ExternalListing[]> {
+    return this.rpc(
+      "ticketing_public_external_listings",
+      { p_org_slug: slug },
+      z.array(externalListingSchema.omit({ hidden: true, externalRef: true })),
+    ).then((rows) => rows.map((row) => ({ ...row, hidden: false }))) as Promise<ExternalListing[]>;
+  }
+
+  async getMyOrganization(): Promise<MyOrganization> {
+    const orgs = await this.rpc("ticketing_my_orgs", {}, myOrgsSchema);
+    const current = orgs.find((o) => o.id === getCurrentOrgId()) || orgs[0];
+    if (!current) throw new Error("You're not on a team yet.");
+    const profile = await this.getPublicOrganization(current.slug);
+    if (!profile) throw new Error("Couldn't load your page.");
+    const canManage = ["owner", "manager", "full"].includes(current.level);
+    return {
+      ...profile,
+      canEditProfile: current.role === "owner_admin" || current.level === "owner",
+      canManageListings: canManage,
+    };
+  }
+
+  async updateOrganization(changes: {
+    name?: string;
+    slug?: string;
+    logoUrl?: string | null;
+    bio?: string;
+    links?: ProfileLink[];
+  }): Promise<MyOrganization> {
+    const me = await this.getMyOrganization();
+    await this.rpc("update_organization", { p_org: me.id, p_changes: changes }, z.unknown());
+    return this.getMyOrganization();
+  }
+
+  async checkSlugAvailable(slug: string) {
+    return this.rpc("organization_slug_available", { p_slug: slug }, z.boolean());
+  }
+
+  async listExternalListings(): Promise<ExternalListing[]> {
+    return this.rpc(
+      "ticketing_list_external_listings",
+      { p_org: getCurrentOrgId() },
+      z.array(externalListingSchema),
+    ) as Promise<ExternalListing[]>;
+  }
+
+  async saveExternalListing(listing: ExternalListingInput): Promise<ExternalListing> {
+    return this.rpc(
+      "ticketing_save_external_listing",
+      { p_listing: listing, p_org: getCurrentOrgId() },
+      externalListingSchema,
+    ) as Promise<ExternalListing>;
+  }
+
+  async deleteExternalListing(id: string) {
+    await this.rpc(
+      "ticketing_delete_external_listing",
+      { p_id: id, p_org: getCurrentOrgId() },
+      z.unknown(),
+    );
+  }
+
+  async uploadBrandImage(image: Blob) {
+    const me = await this.getMyOrganization();
+    if (!["image/jpeg", "image/png", "image/webp"].includes(image.type))
+      throw new Error("Use a JPG, PNG or WebP image.");
+    if (image.size > 5 * 1024 * 1024) throw new Error("Use an image under 5 MB.");
+    const extension =
+      image.type === "image/png" ? "png" : image.type === "image/webp" ? "webp" : "jpg";
+    const path = `${me.id}/brand/${crypto.randomUUID()}.${extension}`;
+    const storage = requireSupabase().storage.from("event-flyers");
+    const { error } = await storage.upload(path, image, {
+      contentType: image.type,
+      cacheControl: "31536000",
+      upsert: false,
+    });
+    if (error)
+      throw new Error(
+        /row-level security|not authorized|unauthorized/i.test(error.message)
+          ? "You don't have permission to add images for this team."
+          : `The image couldn't be uploaded: ${error.message}`,
+      );
+    return storage.getPublicUrl(path).data.publicUrl;
   }
 
   async revokeScannerDevice(deviceId: string) {

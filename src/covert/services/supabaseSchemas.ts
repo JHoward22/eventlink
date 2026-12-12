@@ -743,3 +743,59 @@ export const fanSegmentSchema = z.object({
   filter: z.record(z.string(), z.unknown()).catch({}),
   updatedAt: z.string(),
 });
+
+// --- Promoter page (Phase 7) ---------------------------------------------------------------------
+
+const profileLinkSchema = z.object({
+  kind: z.enum(["instagram", "tiktok", "x", "youtube", "spotify", "website"]),
+  url: z.string().url(),
+});
+
+export const publicOrganizationSchema = z.object({
+  id: z.string().uuid(),
+  name: z.string(),
+  slug: z.string(),
+  logoUrl: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value || undefined),
+  contactEmail: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value || undefined),
+  bio: z.string().catch(""),
+  links: z.array(profileLinkSchema).catch([]),
+});
+
+export const myOrgsSchema = z.array(
+  z.object({
+    id: z.string().uuid(),
+    slug: z.string(),
+    role: z.string().catch(""),
+    level: z.string().catch("none"),
+  }),
+);
+
+export const externalListingSchema = z.object({
+  id: z.string().uuid(),
+  platform: z.enum(["posh", "eventbrite", "other"]),
+  title: z.string(),
+  startsAt: z.string(),
+  venue: z.string().catch(""),
+  city: z.string().catch(""),
+  imageUrl: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value || undefined),
+  // Only https links are ever shown or opened (the database refuses anything else too).
+  ticketUrl: z.string().regex(/^https:\/\//),
+  externalRef: z
+    .string()
+    .nullable()
+    .optional()
+    .transform((value) => value || undefined),
+  hidden: z.boolean().catch(false),
+});

@@ -15,13 +15,26 @@ import type {
   PublicEventDetails,
   RefundRecord,
   MockExternalTicket,
+  PublicOrganization,
   ScanEvent,
   TicketRecord,
   TicketTier,
 } from "../types";
 import type { MockFinanceState, TicketingSnapshot } from "../services/TicketingService";
 
-export const DEMO_SEED_VERSION = 3;
+export const DEMO_SEED_VERSION = 4;
+
+/** The demo's one organization: its public page is /demo. */
+export const DEMO_ORGANIZATION: PublicOrganization = {
+  id: "00000000-0000-4000-8000-00000000d0e0",
+  name: "EventLink Demo",
+  slug: "demo",
+  bio: "Wrestling, comedy and late shows. Tickets here, on Posh and on Eventbrite.",
+  links: [
+    { kind: "instagram", url: "https://instagram.com/eventlink" },
+    { kind: "website", url: "https://eventlink.example" },
+  ],
+};
 export const DEMO_VIEWER_CUSTOMER_ID = "fan-demo-viewer";
 
 const DAY_MS = 86_400_000;
@@ -1384,6 +1397,31 @@ export function buildDemoSnapshot(now = new Date()): TicketingSnapshot {
     mockPublicDetails,
     mockDisputes,
     mockExternalTickets,
+    mockOrganization: DEMO_ORGANIZATION,
+    // Events this promoter sells on other platforms: on their page, linking out.
+    mockExternalListings: [
+      {
+        id: "listing-demo-posh",
+        platform: "posh",
+        title: "Rooftop Day Party",
+        startsAt: iso(anchor.getTime() + 12 * DAY_MS + 15 * 60 * 60 * 1000),
+        venue: "The Terrace",
+        city: "Buffalo, NY",
+        ticketUrl: "https://posh.vip/e/rooftop-day-party",
+        hidden: false,
+      },
+      {
+        id: "listing-demo-eventbrite",
+        platform: "eventbrite",
+        title: "Comedy Workshop",
+        startsAt: iso(anchor.getTime() + 26 * DAY_MS + 19 * 60 * 60 * 1000),
+        venue: "Studio B",
+        city: "Buffalo, NY",
+        ticketUrl: "https://www.eventbrite.com/e/1000000001",
+        externalRef: "1000000001",
+        hidden: false,
+      },
+    ],
     events,
     customers,
     tickets: tickets.sort((a, b) => {
