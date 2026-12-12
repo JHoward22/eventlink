@@ -50,6 +50,15 @@ vi.mock("./services", () => {
       return Promise.resolve();
     },
     declineInvitation: () => Promise.resolve(),
+    getPublicOrganization: () =>
+      Promise.resolve({
+        id: "org-1",
+        name: "Alpha Events",
+        slug: "alpha-events",
+        bio: "",
+        links: [],
+      }),
+    getPublicExternalListings: () => Promise.resolve([]),
     refreshEventData: () => {
       loads.refresh.calls += 1;
       return Promise.resolve(loads.refresh.next ?? { events: [] });
@@ -119,6 +128,32 @@ describe("staff access gate", { timeout: 90_000 }, () => {
     } finally {
       auth.session = signedIn;
     }
+  });
+
+  it("a promoter's page opens signed out, on the fan side, with no sign-in", async () => {
+    const signedIn = auth.session;
+    auth.session = null;
+    window.history.replaceState(null, "", "/alpha-events");
+    try {
+      render(<App />);
+      await waitFor(() => expect(loads.pending.length).toBeGreaterThan(0), { timeout: 5000 });
+      await resolveAll(snapshot("none"));
+      expect(await screen.findByRole("heading", { name: "Alpha Events" })).toBeInTheDocument();
+      expect(window.location.pathname).toBe("/alpha-events");
+      expect(window.location.search).toBe("");
+      expect(screen.queryByText("Create your account")).not.toBeInTheDocument();
+    } finally {
+      auth.session = signedIn;
+    }
+  });
+
+  it("a signed-in manager on a promoter's page stays on it (no jump to operations)", async () => {
+    window.history.replaceState(null, "", "/alpha-events");
+    render(<App />);
+    await waitFor(() => expect(loads.pending.length).toBeGreaterThan(0), { timeout: 5000 });
+    await resolveAll(snapshot("manager"));
+    expect(await screen.findByRole("heading", { name: "Alpha Events" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/alpha-events");
   });
 
   it("a fan (no ticketing access) on a staff page goes back to the store", async () => {

@@ -25,6 +25,7 @@ import {
   RefundRecord,
 } from "./types";
 import { captureTrackingRef } from "./trackingRef";
+import { storefrontSlug } from "./fanRoutes";
 import { CustomerLayout } from "./components/CustomerViews";
 import type { ScanOutcome } from "./components/DoorViews";
 import { hapticFeedback, installTapHaptics } from "./haptics";
@@ -97,6 +98,14 @@ export default function App() {
         setupEventId: null,
       };
     if (path === "/" || path === "" || path === "/tickets" || path.startsWith("/passes"))
+      return {
+        role: "customer" as UserRole,
+        tab: "home",
+        eventId: null,
+        setupEventId: null,
+      };
+    // A promoter's page (/<slug>): their events on the fan side, no sign-in needed.
+    if (storefrontSlug(path))
       return {
         role: "customer" as UserRole,
         tab: "home",

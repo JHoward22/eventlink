@@ -70,7 +70,7 @@ describe("Covert Tickets as an installed app", () => {
 
   it("Settings offers Install app on the staff side", () => {
     const settings = read("src/covert/components/EnterpriseViews.tsx");
-    expect(settings).toContain('settingsRow("Install app"');
+    expect(settings).toMatch(/settingsRow\(\s*"Install app"/);
     expect(read("src/covert/guideContent.ts")).toContain('heading: "Install the app"');
   });
 });

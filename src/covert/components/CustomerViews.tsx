@@ -20,7 +20,17 @@ import {
   User,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { Event, PublicEventDetails, TicketRecord, TicketTier } from "../types";
+import {
+  Event,
+  ExternalListing,
+  PublicEventDetails,
+  PublicOrganization,
+  TicketRecord,
+  TicketTier,
+} from "../types";
+import { storefrontSlug } from "../fanRoutes";
+import { pageItems } from "../promoterPage";
+import { ExternalListingCard, PromoterProfileHeader } from "./PromoterPage";
 import { resolveEventImage } from "../eventAssets";
 import { fanTiers } from "../fanTiers";
 import {
@@ -117,6 +127,31 @@ export function CustomerLayout({
 
   const [searchQuery, setSearchQuery] = useState("");
   const [showSearch, setShowSearch] = useState(false);
+  // A promoter's page (/<slug>): their profile and their events on other platforms. undefined =
+  // loading (or not a promoter page), null = no promoter has this address.
+  const [pageSlug] = useState(() => storefrontSlug(window.location.pathname));
+  const [org, setOrg] = useState<PublicOrganization | null | undefined>(undefined);
+  const [listings, setListings] = useState<ExternalListing[]>([]);
+  useEffect(() => {
+    if (!pageSlug) return;
+    let active = true;
+    const service = getTicketingService();
+    service
+      .getPublicOrganization(pageSlug)
+      .then((found) => {
+        if (!active) return;
+        setOrg(found);
+        if (found) document.title = found.name;
+      })
+      .catch(() => active && setOrg(null));
+    service
+      .getPublicExternalListings(pageSlug)
+      .then((found) => active && setListings(found))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [pageSlug]);
   const [filter, setFilter] = useState<"upcoming" | "past">("upcoming");
   // Home and Profile. My tickets, payment methods and personal info are pages inside Profile.
   // /tickets and pass links open My tickets; ?signin=1 (from a staff page) opens the sign-in.
@@ -350,16 +385,10 @@ export function CustomerLayout({
     );
   }
 
-  const filteredEvents = events.filter((e) => {
-    // Show on Explore off: only its own link opens it.
-    if (e.status === "Draft" || e.isTemplate || e.listed === false) return false;
-    const matchesSearch =
-      e.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      e.venue.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      e.city.toLowerCase().includes(searchQuery.toLowerCase());
-    const isPast = e.isPast || e.status === "Ended";
-    return matchesSearch && (filter === "past" ? isPast : !isPast);
-  });
+  // This promoter's EventLink events and their events on other platforms, by date. (Events with
+  // "Show on Explore" off are left out: only their own link opens them.)
+  const items = pageItems(events, listings, filter, searchQuery);
+  const pageMissing = Boolean(pageSlug) && org === null;
 
   const openFanHome = () => {
     setFanNav("home");
@@ -398,8 +427,11 @@ export function CustomerLayout({
   const fanHeader = (
     <header className={`fan-header ${MOBILE_HEADER_FRAME_CLASS}`}>
       <button type="button" onClick={openFanHome} className="min-w-0 text-left">
-        <span className="block text-[17px] font-extrabold tracking-[-0.03em] text-white">
-          FOURTH ROPE
+        <span className="flex items-center gap-2 text-[17px] font-extrabold tracking-[-0.03em] text-white">
+          {org?.logoUrl && (
+            <img src={org.logoUrl} alt="" className="size-7 rounded-full object-cover" />
+          )}
+          <span className="truncate">{org?.name || "EventLink"}</span>
         </span>
       </button>
       <nav
@@ -621,165 +653,200 @@ export function CustomerLayout({
   return (
     <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
       <div className="space-y-8">
-        <AnimatePresence>
-          {showSearch && (
-            <motion.div
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: "auto", opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              className="overflow-hidden md:hidden"
+        {org && <PromoterProfileHeader org={org} />}
+        {pageMissing && (
+          <Card className="space-y-2 py-12 text-center">
+            <p className="text-[17px] font-bold text-white">This page doesn't exist</p>
+            <p className="text-sm text-[#8C92A0]">
+              Check the address, or ask the promoter for their EventLink link.
+            </p>
+          </Card>
+        )}
+        {!pageMissing && (
+          <>
+            <AnimatePresence>
+              {showSearch && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: "auto", opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  className="overflow-hidden md:hidden"
+                >
+                  <div className="relative">
+                    <Search
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#676C7A]"
+                      size={17}
+                    />
+                    <input
+                      autoFocus
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Search shows, venues, cities..."
+                      className="co-input pl-10"
+                    />
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+
+            {/* Upcoming / Past (+ search on tablets and computers). Pins to the top while scrolling; the
+            lock keeps the header from sliding back over it. */}
+            <div
+              data-mobile-header-lock
+              className="sticky top-0 z-10 -mx-3 flex flex-col gap-4 bg-black px-3 pt-1 sm:-mx-5 sm:px-5 md:flex-row md:items-center md:justify-between md:pb-2 lg:-mx-6 lg:px-6"
             >
-              <div className="relative">
+              <div className="posh-tab-bar shrink-0 -mx-0.5 px-0.5">
+                {[
+                  { id: "upcoming", label: "Upcoming" },
+                  { id: "past", label: "Past" },
+                ].map((tab) => (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => {
+                      hapticFeedback("light");
+                      setFilter(tab.id as "upcoming" | "past");
+                      setFanNav("home");
+                    }}
+                    className={filter === tab.id ? "is-active" : ""}
+                  >
+                    {tab.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="hidden md:block relative flex-1 max-w-[380px]">
                 <Search
                   className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#676C7A]"
-                  size={17}
+                  size={16}
                 />
                 <input
-                  autoFocus
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder="Search shows, venues, cities..."
-                  className="co-input pl-10"
+                  className="co-input pl-10 py-2.5 text-[13px]"
                 />
               </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
-
-        {/* Upcoming / Past (+ search on tablets and computers). Pins to the top while scrolling; the
-            lock keeps the header from sliding back over it. */}
-        <div
-          data-mobile-header-lock
-          className="sticky top-0 z-10 -mx-3 flex flex-col gap-4 bg-black px-3 pt-1 sm:-mx-5 sm:px-5 md:flex-row md:items-center md:justify-between md:pb-2 lg:-mx-6 lg:px-6"
-        >
-          <div className="posh-tab-bar shrink-0 -mx-0.5 px-0.5">
-            {[
-              { id: "upcoming", label: "Upcoming" },
-              { id: "past", label: "Past" },
-            ].map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => {
-                  hapticFeedback("light");
-                  setFilter(tab.id as "upcoming" | "past");
-                  setFanNav("home");
-                }}
-                className={filter === tab.id ? "is-active" : ""}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="hidden md:block relative flex-1 max-w-[380px]">
-            <Search
-              className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#676C7A]"
-              size={16}
-            />
-            <input
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search shows, venues, cities..."
-              className="co-input pl-10 py-2.5 text-[13px]"
-            />
-          </div>
-        </div>
-
-        {
-          <div className="space-y-6">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
-              {filteredEvents.map((event, i) => {
-                const ended = Boolean(event.isPast || event.status === "Ended");
-                const tiers = fanTiers(event);
-                const paidPrices = tiers.map((t) => t.price).filter((price) => price > 0);
-                const lowestPrice = paidPrices.length ? Math.min(...paidPrices) : 0;
-                const soldOut = tiers.length > 0 && tiers.every((t) => t.sold >= t.quantity);
-                return (
-                  <motion.div
-                    key={event.id}
-                    initial={{ opacity: 0, y: 32 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ type: "spring", damping: 28, stiffness: 260, delay: i * 0.055 }}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        hapticFeedback("light");
-                        setSelectedEvent(event);
-                      }}
-                      className="co-poster-card w-full text-left"
-                    >
-                      <div className="absolute inset-0 h-full">
-                        <EventImage
-                          src={resolveEventImage(event.image)}
-                          alt={event.name}
-                          className="w-full h-full object-cover"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/30 to-transparent" />
-                        <div className="absolute bottom-14 left-5 right-5 z-10 md:left-6 md:right-6">
-                          <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#F4B942]">
-                            {event.category}
-                          </p>
-                          <div className="mt-1 space-y-0.5 text-[11px] font-bold leading-tight text-white/75">
-                            <p>{formatEventDate(event.date) || "Date to be announced"}</p>
-                            <p>{formatEventTime(event) || "Time to be announced"}</p>
-                          </div>
-                          <h3 className="mt-2 font-display-title text-[30px] font-extrabold text-white leading-[0.93] tracking-[-0.03em] md:text-[36px]">
-                            {event.name}
-                          </h3>
-                        </div>
-                      </div>
-                      <div className="absolute inset-x-5 bottom-0 z-10 flex items-center justify-between gap-3 border-t border-white/[0.1] py-3.5 md:inset-x-6">
-                        <p className="text-[12px] font-semibold text-white/50 truncate">
-                          {event.venue} · {event.city}
-                        </p>
-                        <span
-                          className={`text-[13px] font-extrabold tabular-nums whitespace-nowrap ${soldOut || ended ? "text-white/35" : "text-white"}`}
-                        >
-                          {ended
-                            ? "Ended"
-                            : tiers.length === 0
-                              ? ""
-                              : soldOut
-                                ? "Sold Out"
-                                : event.isRSVPOnly || lowestPrice === 0
-                                  ? "Free RSVP"
-                                  : `From $${lowestPrice}`}
-                        </span>
-                      </div>
-                    </button>
-                  </motion.div>
-                );
-              })}
             </div>
 
-            {filteredEvents.length === 0 && (
-              <Card className="py-12 text-center space-y-3">
-                <Search size={32} className="mx-auto text-[#676C7A]" />
-                <p className="text-sm text-[#8C92A0]">
-                  {searchQuery
-                    ? `No ${filter} events match “${searchQuery}”.`
-                    : filter === "past"
-                      ? "No past events yet."
-                      : "No upcoming events right now. Check back soon."}
-                </p>
-                {searchQuery && (
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setSearchQuery("");
-                      setShowSearch(false);
-                    }}
-                    className="mx-auto"
-                  >
-                    Clear search
-                  </Button>
+            {
+              <div className="space-y-6">
+                <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:gap-5 xl:grid-cols-3">
+                  {items.map((item, i) => {
+                    if (item.kind === "external")
+                      return (
+                        <motion.div
+                          key={item.key}
+                          initial={{ opacity: 0, y: 32 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{
+                            type: "spring",
+                            damping: 28,
+                            stiffness: 260,
+                            delay: i * 0.055,
+                          }}
+                        >
+                          <ExternalListingCard listing={item.listing} past={filter === "past"} />
+                        </motion.div>
+                      );
+                    const event = item.event;
+                    const ended = Boolean(event.isPast || event.status === "Ended");
+                    const tiers = fanTiers(event);
+                    const paidPrices = tiers.map((t) => t.price).filter((price) => price > 0);
+                    const lowestPrice = paidPrices.length ? Math.min(...paidPrices) : 0;
+                    const soldOut = tiers.length > 0 && tiers.every((t) => t.sold >= t.quantity);
+                    return (
+                      <motion.div
+                        key={event.id}
+                        initial={{ opacity: 0, y: 32 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{
+                          type: "spring",
+                          damping: 28,
+                          stiffness: 260,
+                          delay: i * 0.055,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            hapticFeedback("light");
+                            setSelectedEvent(event);
+                          }}
+                          className="co-poster-card w-full text-left"
+                        >
+                          <div className="absolute inset-0 h-full">
+                            <EventImage
+                              src={resolveEventImage(event.image)}
+                              alt={event.name}
+                              className="w-full h-full object-cover"
+                            />
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/30 to-transparent" />
+                            <div className="absolute bottom-14 left-5 right-5 z-10 md:left-6 md:right-6">
+                              <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-[#F4B942]">
+                                {event.category}
+                              </p>
+                              <div className="mt-1 space-y-0.5 text-[11px] font-bold leading-tight text-white/75">
+                                <p>{formatEventDate(event.date) || "Date to be announced"}</p>
+                                <p>{formatEventTime(event) || "Time to be announced"}</p>
+                              </div>
+                              <h3 className="mt-2 font-display-title text-[30px] font-extrabold text-white leading-[0.93] tracking-[-0.03em] md:text-[36px]">
+                                {event.name}
+                              </h3>
+                            </div>
+                          </div>
+                          <div className="absolute inset-x-5 bottom-0 z-10 flex items-center justify-between gap-3 border-t border-white/[0.1] py-3.5 md:inset-x-6">
+                            <p className="text-[12px] font-semibold text-white/50 truncate">
+                              {event.venue} · {event.city}
+                            </p>
+                            <span
+                              className={`text-[13px] font-extrabold tabular-nums whitespace-nowrap ${soldOut || ended ? "text-white/35" : "text-white"}`}
+                            >
+                              {ended
+                                ? "Ended"
+                                : tiers.length === 0
+                                  ? ""
+                                  : soldOut
+                                    ? "Sold Out"
+                                    : event.isRSVPOnly || lowestPrice === 0
+                                      ? "Free RSVP"
+                                      : `From $${lowestPrice}`}
+                            </span>
+                          </div>
+                        </button>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+
+                {items.length === 0 && (
+                  <Card className="py-12 text-center space-y-3">
+                    <Search size={32} className="mx-auto text-[#676C7A]" />
+                    <p className="text-sm text-[#8C92A0]">
+                      {searchQuery
+                        ? `No ${filter} events match “${searchQuery}”.`
+                        : filter === "past"
+                          ? "No past events yet."
+                          : "No upcoming events right now. Check back soon."}
+                    </p>
+                    {searchQuery && (
+                      <Button
+                        variant="outline"
+                        onClick={() => {
+                          setSearchQuery("");
+                          setShowSearch(false);
+                        }}
+                        className="mx-auto"
+                      >
+                        Clear search
+                      </Button>
+                    )}
+                  </Card>
                 )}
-              </Card>
-            )}
-          </div>
-        }
+              </div>
+            }
+          </>
+        )}
       </div>
     </MobileScreen>
   );

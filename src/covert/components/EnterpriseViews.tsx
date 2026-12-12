@@ -44,6 +44,7 @@ import { OrdersDesk } from "./OrdersDesk";
 import { GuideView } from "./GuideView";
 import { InstallAppView } from "./InstallAppView";
 import { FanContactSettings } from "./FanContactSettings";
+import { PublicPageSettings } from "./PublicPageSettings";
 import type { RefundOrderInput } from "../types";
 import { formatDateTime, formatEventWhen } from "../dates";
 
@@ -897,7 +898,7 @@ export function SettingsView({
   bottomNav: React.ReactNode;
 }) {
   const [subPage, setSubPage] = useState<
-    "notif-prefs" | "guide" | "install" | "fan-contact" | null
+    "notif-prefs" | "guide" | "install" | "fan-contact" | "public-page" | null
   >(null);
   const [haptics, setHaptics] = useState(hapticsEnabled);
   const [notifSales, setNotifSales] = useState(() => {
@@ -982,6 +983,9 @@ export function SettingsView({
     return <InstallAppView onBack={() => setSubPage(null)} bottomNav={bottomNav} />;
   }
 
+  if (subPage === "public-page") {
+    return <PublicPageSettings onBack={() => setSubPage(null)} bottomNav={bottomNav} />;
+  }
   if (subPage === "fan-contact") {
     return <FanContactSettings onBack={() => setSubPage(null)} bottomNav={bottomNav} />;
   }
@@ -1118,6 +1122,12 @@ export function SettingsView({
         <Reveal as="section" index={4} className="space-y-2">
           <StickySectionHeader label="Fan Store" />
           <div className="rounded-2xl border border-white/[0.07] bg-[#111] overflow-hidden">
+            {(access.level === "owner" || access.level === "manager" || access.level === "full") &&
+              settingsRow(
+                "Public page",
+                "Your link-in-bio page: profile, links and all your events",
+                () => setSubPage("public-page"),
+              )}
             {settingsRow(
               "Preview Fan Store",
               "See the ticket buying experience as a fan",
