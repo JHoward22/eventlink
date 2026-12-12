@@ -375,13 +375,13 @@ returns text language sql immutable as $$
     else 'turned_off' end
 $$;
 
--- A no-show is a past event (ended over 6 hours ago) the fan held valid tickets for, with nobody let in.
+-- A no-show is a past event (ended over an hour ago) the fan held valid tickets for, with nobody let in.
 create or replace function public.ticketing_fan_rows(p_org uuid, p_fan uuid default null)
 returns setof public.ticketing_fan_row language sql stable security definer set search_path = public as $$
   with fans as (
     select f.* from public.ticketing_fans f where f.organization_id = p_org and (p_fan is null or f.id = p_fan)
   ), ev_over as (
-    select e.event_id, coalesce(t.ends_at + interval '6 hours' <= now(), false) as is_over
+    select e.event_id, coalesce(t.ends_at + interval '1 hour' <= now(), false) as is_over
       from public.ticketing_events e left join lateral public.ticketing_event_times(e.event_id) t on true
      where e.organization_id = p_org
   ), el as (

@@ -3,6 +3,7 @@ import {
   eventbriteTicket,
   moneyToMinor,
   poshGuestsFromCsv,
+  withTicketPrices,
 } from "../../supabase/functions/_shared/externalTickets";
 import {
   firstAppUrl,
@@ -42,6 +43,37 @@ describe("amounts from other platforms", () => {
     const { rows } = poshGuestsFromCsv(csv);
     expect(rows[0]).toMatchObject({ externalOrderRef: "P-1", amountMinor: 7500, currency: "USD" });
     expect(rows[1]).not.toHaveProperty("amountMinor");
+  });
+});
+
+describe("Posh amounts by ticket type", () => {
+  const csv =
+    "Order Number,Name,Email,Ticket Type,# of Tickets,Ticket Price\n" +
+    "P-1,Tasha Greene,t@example.com,VIP,2,$50.00\n" +
+    "P-2,Omar Haddad,o@example.com,General,3,\n" +
+    "P-3,Kim Lee,k@example.com,General,1,\n";
+
+  it("lists each ticket type with its tickets and the price from the file", () => {
+    const parsed = poshGuestsFromCsv(csv);
+    expect(parsed.rows[0]).toMatchObject({ ticketType: "VIP", admissions: 2 });
+    expect(parsed.ticketTypes).toEqual([
+      { name: "VIP", orders: 1, tickets: 2, priceMinor: 5000 },
+      { name: "General", orders: 2, tickets: 4 },
+    ]);
+  });
+
+  it("works out what each guest paid: price × tickets", () => {
+    const { rows } = poshGuestsFromCsv(csv);
+    const priced = withTicketPrices(rows, { VIP: 5000, General: 2500 });
+    expect(priced.map((r) => r.amountMinor)).toEqual([10000, 7500, 2500]);
+    expect(priced.every((r) => r.currency === "USD")).toBe(true);
+  });
+
+  it("leaves the amount out when a type has no price, and keeps an order total from the file", () => {
+    const { rows } = poshGuestsFromCsv(csv);
+    expect(withTicketPrices(rows, { VIP: 5000 })[1]).not.toHaveProperty("amountMinor");
+    const withTotal = { ...rows[0]!, amountMinor: 9000 };
+    expect(withTicketPrices([withTotal], { VIP: 5000 })[0]!.amountMinor).toBe(9000);
   });
 });
 

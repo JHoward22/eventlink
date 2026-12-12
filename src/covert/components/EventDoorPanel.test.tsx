@@ -100,6 +100,21 @@ describe("Event › Door", () => {
     expect(showToast).toHaveBeenCalledWith(expect.stringContaining("2 added"));
   });
 
+  it("asks a price per ticket type and saves what each guest paid", async () => {
+    render(<EventDoorPanel event={event} showToast={vi.fn()} />);
+    const csv =
+      "Order Number,Name,Email,Ticket Type,# of Tickets\nP-1,Tasha Greene,t@example.com,VIP,2\nP-2,Omar Haddad,o@example.com,General,1\n";
+    fireEvent.change(screen.getByLabelText(/Upload Posh CSV/), {
+      target: { files: [new File([csv], "posh.csv", { type: "text/csv" })] },
+    });
+    fireEvent.change(await screen.findByLabelText("Price for VIP"), { target: { value: "50" } });
+    fireEvent.change(screen.getByLabelText("Price for General"), { target: { value: "$25.00" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save guest list" }));
+    await waitFor(() => expect(service.importExternalTickets).toHaveBeenCalled());
+    const rows = service.importExternalTickets.mock.calls[0]![2];
+    expect(rows.map((r: { amountMinor?: number }) => r.amountMinor)).toEqual([10000, 2500]);
+  });
+
   it("says what's missing when the file isn't a guest list", async () => {
     render(<EventDoorPanel event={event} showToast={vi.fn()} />);
     const file = new File(["Total,Fees\n100,5\n"], "sales.csv", { type: "text/csv" });

@@ -22,7 +22,9 @@ import {
   type ScanLogFilter,
 } from "../scanLog";
 import {
+  moneyToMinor,
   poshGuestsFromCsv,
+  withTicketPrices,
   type PoshImport,
 } from "../../../supabase/functions/_shared/externalTickets";
 import { formatDateTime } from "../dates";
@@ -267,6 +269,8 @@ function PoshCard({
 }) {
   const service = getTicketingService();
   const [preview, setPreview] = useState<(PoshImport & { fileName: string }) | null>(null);
+  // Price per ticket of each type, as typed (dollars): what each guest paid = price × tickets.
+  const [prices, setPrices] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [capture, setCapture] = useState<{ url: string; captures: WebhookCapture[] } | null>(null);
   const [showPayload, setShowPayload] = useState(false);
@@ -278,16 +282,30 @@ function PoshCard({
     }
     const parsed = poshGuestsFromCsv(await readText(file), `posh:${file.name}`);
     setPreview({ ...parsed, fileName: file.name });
+    setPrices(
+      Object.fromEntries(
+        parsed.ticketTypes.map((t) => [
+          t.name,
+          t.priceMinor !== undefined ? (t.priceMinor / 100).toFixed(2) : "",
+        ]),
+      ),
+    );
   };
 
   const save = async () => {
     if (!preview?.rows.length) return;
     setBusy(true);
     try {
+      const priceMinor = Object.fromEntries(
+        Object.entries(prices).map(([type, dollars]) => [
+          type,
+          dollars.trim() ? (moneyToMinor(dollars) ?? undefined) : undefined,
+        ]),
+      );
       const summary = await service.importExternalTickets(
         event.id,
         "posh",
-        preview.rows,
+        withTicketPrices(preview.rows, priceMinor),
         `posh:${preview.fileName}`,
       );
       showToast(
@@ -362,6 +380,42 @@ function PoshCard({
               </div>
               {preview.rows.length > 50 && (
                 <p className="text-[11px] text-white/35">…and {preview.rows.length - 50} more.</p>
+              )}
+              {preview.ticketTypes.length > 0 && (
+                <div className="space-y-1.5 border-t border-white/[0.06] pt-2">
+                  <p className="text-[12px] font-semibold text-white/80">Price per ticket</p>
+                  <p className="text-[11px] text-white/40">
+                    What each guest paid is their ticket type's price × tickets. It's used for spend
+                    in your fan list.
+                    {preview.columns["amount"]
+                      ? " Orders with a total in the file keep that total."
+                      : ""}
+                  </p>
+                  {preview.ticketTypes.map((t) => (
+                    <label
+                      key={t.name}
+                      className="flex items-center justify-between gap-3 text-[12px]"
+                    >
+                      <span className="truncate text-white/80">
+                        {t.name || "No ticket type"}{" "}
+                        <span className="text-white/40">
+                          · {t.tickets} {t.tickets === 1 ? "ticket" : "tickets"}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 items-center gap-1 text-white/60">
+                        $
+                        <input
+                          aria-label={`Price for ${t.name || "no ticket type"}`}
+                          inputMode="decimal"
+                          value={prices[t.name] ?? ""}
+                          onChange={(e) => setPrices({ ...prices, [t.name]: e.target.value })}
+                          placeholder="0.00"
+                          className="co-input w-24 py-1.5 text-[12px]"
+                        />
+                      </span>
+                    </label>
+                  ))}
+                </div>
               )}
             </>
           )}

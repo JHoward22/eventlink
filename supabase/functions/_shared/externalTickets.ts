@@ -169,6 +169,8 @@ const HEADERS: Record<string, string[]> = {
   phone: ["phone number", "phone", "mobile"],
   tickets: ["# of tickets", "tickets purchased", "number of tickets", "quantity", "tickets", "qty"],
   status: ["order status", "status"],
+  type: ["ticket type", "ticket name", "ticket tier", "tier", "ticket"],
+  price: ["ticket price", "price", "unit price", "price per ticket"],
   amount: [
     "total",
     "amount paid",
@@ -188,7 +190,28 @@ export type PoshImport = {
   /** Columns it needs but couldn't find. */
   missing: string[];
   warnings: string[];
+  /**
+   * Each ticket type in the file (name "" = no type given), how many orders and tickets, and its
+   * price per ticket when the file has one. What a guest paid = their type's price × tickets.
+   */
+  ticketTypes: { name: string; orders: number; tickets: number; priceMinor?: number }[];
 };
+
+/**
+ * What each guest paid, from their ticket type's price × tickets bought. A guest whose order total
+ * is in the file keeps it; a type without a price leaves the amount out.
+ */
+export function withTicketPrices(
+  rows: ExternalTicketInput[],
+  prices: Record<string, number | undefined>,
+): ExternalTicketInput[] {
+  return rows.map((row) => {
+    if (row.amountMinor !== undefined) return row;
+    const price = prices[row.ticketType];
+    if (price === undefined || !Number.isInteger(price) || price < 0) return row;
+    return { ...row, amountMinor: Math.min(price * row.admissions, 100_000_000), currency: "USD" };
+  });
+}
 
 /** A Posh "Export event report" CSV as door tickets: one per order, admitting its number of tickets. */
 export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
@@ -208,9 +231,10 @@ export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
   if (index["name"] === undefined && index["first"] === undefined)
     missing.push("First Name or Name");
   const warnings: string[] = [];
-  if (missing.length) return { rows: [], columns, missing, warnings };
+  if (missing.length) return { rows: [], columns, missing, warnings, ticketTypes: [] };
 
   const byOrder = new Map<string, ExternalTicketInput>();
+  const csvPrices = new Map<string, number>();
   body.forEach((cells, i) => {
     const cell = (key: string) =>
       index[key] === undefined ? "" : (cells[index[key]!] || "").trim();
@@ -221,6 +245,9 @@ export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
     }
     const tickets = Number.parseInt(cell("tickets") || "1", 10);
     const status = cell("status").toLowerCase();
+    const ticketType = cell("type").slice(0, 200);
+    const price = index["price"] !== undefined ? moneyToMinor(cell("price")) : null;
+    if (price !== null && !csvPrices.has(ticketType)) csvPrices.set(ticketType, price);
     const name = cell("name") || [cell("first"), cell("last")].filter(Boolean).join(" ");
     if (byOrder.has(order))
       warnings.push(`Order ${order} appears more than once; the last row was used.`);
@@ -233,7 +260,7 @@ export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
       holderName: name || "Guest",
       email: cell("email").toLowerCase(),
       phone: cell("phone"),
-      ticketType: "",
+      ticketType,
       admissions: Number.isFinite(tickets) && tickets > 0 ? Math.min(tickets, 100) : 1,
       status: /refund/.test(status) ? "refunded" : /cancel/.test(status) ? "cancelled" : "valid",
       ...(index["amount"] !== undefined && moneyToMinor(cell("amount")) !== null
@@ -241,7 +268,20 @@ export function poshGuestsFromCsv(text: string, eventRef = "posh"): PoshImport {
         : {}),
     });
   });
-  return { rows: [...byOrder.values()], columns, missing, warnings };
+  const rows = [...byOrder.values()];
+  const types = new Map<
+    string,
+    { name: string; orders: number; tickets: number; priceMinor?: number }
+  >();
+  for (const row of rows) {
+    const t = types.get(row.ticketType) || { name: row.ticketType, orders: 0, tickets: 0 };
+    t.orders += 1;
+    t.tickets += row.admissions;
+    const price = csvPrices.get(row.ticketType);
+    if (price !== undefined) t.priceMinor = price;
+    types.set(row.ticketType, t);
+  }
+  return { rows, columns, missing, warnings, ticketTypes: [...types.values()] };
 }
 
 // ---------------------------------------------------------------------------------------------

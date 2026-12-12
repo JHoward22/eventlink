@@ -340,6 +340,35 @@ select pg_temp.expect_error('only the platform owner sets the postal address',
   $$select public.ticketing_set_platform_postal_address('1 Main St')$$, 'access denied');
 reset role;
 
+-- ---------------------------------------------------------------------------------------------
+-- A no-show counts an hour after the event ends
+-- ---------------------------------------------------------------------------------------------
+select pg_temp.as_user('00000000-0000-0000-0000-0000000000a1');
+insert into t values ('ended2h', public.ticketing_create_event('{"name":"Ended 2h ago","date":"2027-01-01"}'::jsonb) ->> 'eventId');
+insert into t values ('ended30m', public.ticketing_create_event('{"name":"Ended 30m ago","date":"2027-01-01"}'::jsonb) ->> 'eventId');
+reset role;
+-- In UTC: doors 3 hours ago, show over 2 hours ago; and doors 2 hours ago, over 30 minutes ago.
+update public.events set data = data || jsonb_build_object('timezone', 'UTC',
+    'date', to_char(now() at time zone 'UTC' - interval '3 hours', 'YYYY-MM-DD'),
+    'brief', jsonb_build_object('doors', to_char(now() at time zone 'UTC' - interval '3 hours', 'HH24:MI'),
+                                'showEnd', to_char(now() at time zone 'UTC' - interval '2 hours', 'HH24:MI')))
+ where id = pg_temp.v('ended2h');
+update public.events set data = data || jsonb_build_object('timezone', 'UTC',
+    'date', to_char(now() at time zone 'UTC' - interval '2 hours', 'YYYY-MM-DD'),
+    'brief', jsonb_build_object('doors', to_char(now() at time zone 'UTC' - interval '2 hours', 'HH24:MI'),
+                                'showEnd', to_char(now() at time zone 'UTC' - interval '30 minutes', 'HH24:MI')))
+ where id = pg_temp.v('ended30m');
+insert into t values ('late_order', pg_temp.order_for('o-late', pg_temp.v('ended2h'), pg_temp.v('alpha'), 'online', 1000,
+  'Lou Late', 'lou@example.test', '')::text);
+insert into t values ('soon_order', pg_temp.order_for('o-soon', pg_temp.v('ended30m'), pg_temp.v('alpha'), 'online', 1000,
+  'Sam Soon', 'sam@example.test', '')::text);
+select pg_temp.expect_true('an hour after the show ends, a ticket nobody scanned is a no-show',
+  $$(select no_show_count = 1 from public.ticketing_fan_rows(pg_temp.v('alpha')::uuid,
+      (select fan_id from public.ticketing_orders where id = pg_temp.v('late_order')::uuid)))$$);
+select pg_temp.expect_true('half an hour after, not yet',
+  $$(select no_show_count = 0 from public.ticketing_fan_rows(pg_temp.v('alpha')::uuid,
+      (select fan_id from public.ticketing_orders where id = pg_temp.v('soon_order')::uuid)))$$);
+
 select n, case when ok then 'PASS' else 'FAIL' end as result, check_name, left(coalesce(detail, ''), 90) as detail from results order by n;
 select count(*) filter (where ok) || ' passed, ' || count(*) filter (where not ok) || ' failed' as summary from results;
 do $$ begin
