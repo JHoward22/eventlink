@@ -54,7 +54,7 @@ const eventlinkEvent = {
   checkedIn: 0,
 } as unknown as Event;
 
-const renderPage = () =>
+const renderPage = (mode: "supabase" | "demo" = "supabase") =>
   render(
     <CustomerLayout
       events={[eventlinkEvent]}
@@ -67,8 +67,8 @@ const renderPage = () =>
       userProfile={null}
       setUserProfile={vi.fn()}
       showToast={vi.fn()}
-      dataMode="supabase"
-      authMode="supabase"
+      dataMode={mode}
+      authMode={mode}
     />,
   );
 
@@ -106,6 +106,18 @@ describe("a promoter's page", () => {
     renderPage();
     expect(await screen.findByText("This page doesn't exist")).toBeInTheDocument();
     expect(screen.queryByText("Alpha Night")).toBeNull();
+  });
+
+  it("keeps the selling prompt off Home and places it on Profile", async () => {
+    window.history.replaceState(null, "", "/");
+    renderPage("demo");
+    expect(screen.queryByRole("link", { name: "Sell tickets" })).toBeNull();
+    const profileButtons = screen.getAllByRole("button", { name: "Profile" });
+    fireEvent.click(profileButtons[0]!);
+    expect(await screen.findByRole("link", { name: "Sell tickets" })).toHaveAttribute(
+      "href",
+      "/app",
+    );
   });
 });
 

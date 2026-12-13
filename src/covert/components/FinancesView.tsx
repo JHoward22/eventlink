@@ -229,7 +229,7 @@ export function FinancesView({
           ) : (
             <Button
               variant="gold"
-              className="w-full"
+              className="co-action-gold w-full"
               disabled={!overview || overview.balance.available <= 0 || !account?.payoutsEnabled}
               onClick={() => setWithdrawOpen(true)}
             >
@@ -732,7 +732,7 @@ export function WithdrawSheet({
         )}
         <Button
           variant="gold"
-          className="w-full"
+          className="co-action-gold w-full"
           disabled={!valid || busy}
           onClick={async () => {
             setBusy(true);
