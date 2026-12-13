@@ -669,7 +669,7 @@ export function CustomerLayout({
             </div>
             <a
               href="/app"
-              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl bg-[#F5A524] px-5 text-[13px] font-bold text-black"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center rounded-xl co-action-neutral px-5 text-[13px] font-bold"
             >
               Sell tickets
             </a>

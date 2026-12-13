@@ -456,7 +456,7 @@ export function PromoterLayout({
           }}
           className="group flex min-h-[52px] flex-col items-center justify-center gap-1"
         >
-          <span className="grid size-11 place-items-center rounded-full bg-[#F5A524] text-black shadow-[0_6px_20px_rgba(245,165,36,0.38)] transition-transform group-active:scale-90">
+          <span className="grid size-11 place-items-center rounded-full co-action-neutral transition-transform group-active:scale-90">
             <Plus size={22} strokeWidth={2.5} />
           </span>
         </button>
@@ -562,7 +562,7 @@ export function PromoterLayout({
             setEditingEvent(null);
             setSubPage("create-event");
           }}
-          className="w-full py-2.5 rounded-xl co-press bg-[#F5A524] text-black flex flex-col items-center justify-center gap-1"
+          className="w-full py-2.5 rounded-xl co-press co-action-neutral flex flex-col items-center justify-center gap-1"
         >
           <Plus size={18} />
           <span className="text-[10px] font-bold leading-none">New</span>
@@ -916,7 +916,7 @@ export function PromoterLayout({
                     type="button"
                     aria-label="New Event"
                     onClick={openNewEvent}
-                    className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black"
+                    className="flex min-h-[38px] items-center justify-center gap-1.5 rounded-xl co-press co-action-neutral px-4 text-[13px] font-bold"
                   >
                     <Plus size={16} />
                     <span className="hidden md:inline">New</span>
@@ -1604,9 +1604,10 @@ function EventManagementView({
     | "tickets"
     | "orders"
     | "marketing"
-    | "team"
-    | "settings";
+    | "team";
+  type MgmtNavTab = MgmtTab | "more";
   const [tab, setTab] = useState<MgmtTab>(initialTab ?? "overview");
+  const [moreOpen, setMoreOpen] = useState(false);
 
   const [newPromo, setNewPromo] = useState({
     code: "",
@@ -1640,22 +1641,6 @@ function EventManagementView({
   const [guestNote, setGuestNote] = useState("");
 
   const [showFanPreview, setShowFanPreview] = useState(false);
-
-  const sentinelRef = useRef<HTMLDivElement>(null);
-  const [heroCollapsed, setHeroCollapsed] = useState(false);
-
-  useEffect(() => {
-    const sentinel = sentinelRef.current;
-    if (!sentinel) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry) setHeroCollapsed(!entry.isIntersecting);
-      },
-      { threshold: 0 },
-    );
-    observer.observe(sentinel);
-    return () => observer.disconnect();
-  }, []);
 
   const totalCapacity = event.tiers.reduce((acc, t) => acc + t.quantity, 0);
   const capPct = totalCapacity > 0 ? Math.round((event.ticketsSold / totalCapacity) * 100) : 0;
@@ -1769,14 +1754,13 @@ function EventManagementView({
     showToast("Attendee list exported.");
   };
 
-  const mgmtTabs: { id: MgmtTab; label: string }[] = [
+  const mgmtTabs: { id: MgmtNavTab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "analytics", label: "Analytics" },
     { id: "orders", label: `Orders (${orders.length})` },
     { id: "marketing", label: "Marketing" },
-    { id: "settings", label: "More" },
+    { id: "more", label: "More" },
   ];
-  const moreTabs: MgmtTab[] = ["attendees", "door", "tickets", "team", "settings"];
 
   return (
     <>
@@ -1806,8 +1790,8 @@ function EventManagementView({
           />
         }
       >
-        {/* Collapsing hero */}
-        <div className={`posh-mgmt-hero -mx-4${heroCollapsed ? " is-collapsed" : ""}`}>
+        {/* Event hero scrolls away naturally so pinning the tabs never changes layout height. */}
+        <div className="-mx-4">
           <div className="relative h-[200px] overflow-hidden">
             <EventImage
               src={resolveEventImage(event.image)}
@@ -1839,9 +1823,6 @@ function EventManagementView({
           </div>
         </div>
 
-        {/* IntersectionObserver sentinel */}
-        <div ref={sentinelRef} style={{ height: 1 }} />
-
         {/* Sticky horizontal tab bar */}
         <div
           data-mobile-header-lock
@@ -1852,10 +1833,14 @@ function EventManagementView({
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setTab(t.id)}
-                className={
-                  tab === t.id || (t.id === "settings" && moreTabs.includes(tab)) ? "is-active" : ""
-                }
+                onClick={() => {
+                  if (t.id === "more") {
+                    setMoreOpen(true);
+                    return;
+                  }
+                  setTab(t.id);
+                }}
+                className={tab === t.id ? "is-active" : ""}
               >
                 {t.label}
               </button>
@@ -2599,7 +2584,7 @@ function EventManagementView({
                         }
                         setGuestDrawerOpen(false);
                       }}
-                      className="w-full py-3 rounded-xl bg-[#F5A524] text-black text-[14px] font-bold disabled:opacity-40 transition-opacity"
+                      className="w-full py-3 rounded-xl co-action-neutral text-[14px] font-bold disabled:opacity-40 transition-opacity"
                     >
                       Add to list
                     </button>
@@ -2665,11 +2650,35 @@ function EventManagementView({
             />
           )}
 
-          {/* More */}
-          {tab === "settings" && (
-            <div className="space-y-6">
+          {/* More is a full-screen destination, not tab content. */}
+          <AnimatePresence>
+            {moreOpen && (
+              <motion.div
+                initial={{ opacity: 0, x: 28 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 28 }}
+                transition={{ duration: 0.22, ease: "easeOut" }}
+                className="fixed inset-0 z-[150] flex bg-black"
+              >
+                <MobileScreen
+                  header={
+                    <MobileHeader
+                      title="More"
+                      subtitle={event.name}
+                      onBack={() => setMoreOpen(false)}
+                    />
+                  }
+                >
+                  <div className="space-y-6 pt-2">
               <nav className="co-nav-list" aria-label="Event management">
-                <button type="button" onClick={() => setTab("attendees")} className="co-nav-row">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("attendees");
+                    setMoreOpen(false);
+                  }}
+                  className="co-nav-row"
+                >
                   <span className="min-w-0 flex-1 text-left">
                     <span className="block text-[16px] font-medium text-white">Attendees</span>
                     <span className="block text-[12px] text-white/35">
@@ -2678,7 +2687,14 @@ function EventManagementView({
                   </span>
                   <ChevronRight size={17} className="shrink-0 text-white/30" />
                 </button>
-                <button type="button" onClick={() => setTab("door")} className="co-nav-row">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("door");
+                    setMoreOpen(false);
+                  }}
+                  className="co-nav-row"
+                >
                   <span className="min-w-0 flex-1 text-left">
                     <span className="block text-[16px] font-medium text-white">Door</span>
                     <span className="block text-[12px] text-white/35">
@@ -2687,7 +2703,14 @@ function EventManagementView({
                   </span>
                   <ChevronRight size={17} className="shrink-0 text-white/30" />
                 </button>
-                <button type="button" onClick={() => setTab("tickets")} className="co-nav-row">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("tickets");
+                    setMoreOpen(false);
+                  }}
+                  className="co-nav-row"
+                >
                   <span className="min-w-0 flex-1 text-left">
                     <span className="block text-[16px] font-medium text-white">Tickets</span>
                     <span className="block text-[12px] text-white/35">
@@ -2696,7 +2719,14 @@ function EventManagementView({
                   </span>
                   <ChevronRight size={17} className="shrink-0 text-white/30" />
                 </button>
-                <button type="button" onClick={() => setTab("team")} className="co-nav-row">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("team");
+                    setMoreOpen(false);
+                  }}
+                  className="co-nav-row"
+                >
                   <span className="min-w-0 flex-1 text-left">
                     <span className="block text-[16px] font-medium text-white">Team</span>
                     <span className="block text-[12px] text-white/35">
@@ -2751,7 +2781,7 @@ function EventManagementView({
                         setPublishBusy(false);
                       }
                     }}
-                    className={`min-h-[38px] px-5 rounded-xl co-press text-[13px] font-bold transition-colors disabled:opacity-60 ${event.status === "Live" ? "bg-white/[0.08] border border-white/10 text-white" : "bg-[#F5A524] text-black"}`}
+                    className="min-h-[38px] rounded-xl border-0 bg-white/[0.08] px-5 text-[13px] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors hover:bg-white/[0.12] disabled:opacity-60 co-press"
                   >
                     {publishBusy ? "Saving…" : event.status === "Live" ? "Unpublish" : "Publish"}
                   </button>
@@ -2843,8 +2873,11 @@ function EventManagementView({
                   </Card>
                 )}
               </section>
-            </div>
-          )}
+                  </div>
+                </MobileScreen>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </div>
       </MobileScreen>
 

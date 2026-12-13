@@ -189,7 +189,7 @@ export function TeamAccessView({
             <button
               type="button"
               onClick={() => setAdding(true)}
-              className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black"
+              className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press co-action-neutral px-4 text-[13px] font-bold"
             >
               <UserPlus size={15} /> Invite team member
             </button>
@@ -684,7 +684,7 @@ function AddMemberForm({
         type="button"
         disabled={!ready || busy}
         onClick={() => void submit()}
-        className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black disabled:opacity-40"
+        className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press co-action-neutral px-4 text-[13px] font-bold disabled:opacity-40"
       >
         <UserPlus size={15} /> {busy ? "Sending…" : "Send invitation"}
       </button>

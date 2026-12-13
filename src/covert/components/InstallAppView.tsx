@@ -97,7 +97,7 @@ export function InstallAppView({
                 onClick={() =>
                   void install().then((outcome) => setDeclined(outcome === "dismissed"))
                 }
-                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full bg-[#F5A524] text-[15px] font-bold text-black"
+                className="flex min-h-12 w-full items-center justify-center gap-2 rounded-full co-action-neutral text-[15px] font-bold"
               >
                 <Download size={18} /> Install Covert Tickets
               </button>

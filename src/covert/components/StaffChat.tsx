@@ -76,7 +76,7 @@ export function StaffChat({
             onClick={handleSend}
             disabled={!inputText.trim()}
             aria-label="Send message"
-            className="min-w-[44px] min-h-[44px] rounded-lg bg-[#F5A524] text-[#0B0C10] flex items-center justify-center disabled:opacity-30 active:scale-95 transition-transform"
+            className="min-w-[44px] min-h-[44px] rounded-lg co-action-neutral flex items-center justify-center disabled:opacity-30 active:scale-95 transition-transform"
           >
             <Send size={18} />
           </button>

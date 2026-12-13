@@ -105,7 +105,7 @@ export function BuyTextsSheet({
               setBusy(false);
             }
           }}
-          className="min-h-11 w-full rounded-xl bg-[#F5A524] px-5 text-[13px] font-bold text-black disabled:opacity-40"
+          className="min-h-11 w-full rounded-xl co-action-neutral px-5 text-[13px] font-bold disabled:opacity-40"
         >
           {busy
             ? "Opening…"

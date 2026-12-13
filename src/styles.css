@@ -310,12 +310,10 @@
 
   .co-button-primary,
   .co-button-gold {
-    color: #140e02;
-    background: linear-gradient(180deg, #f8b23a 0%, var(--co-gold) 100%);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.28),
-      0 1px 2px rgba(0, 0, 0, 0.35),
-      0 6px 18px -8px rgba(245, 158, 11, 0.55);
+    color: var(--co-ivory);
+    background: rgba(255, 255, 255, 0.07);
+    border-color: rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
 
   .co-button-secondary {
@@ -345,11 +343,8 @@
   @media (hover: hover) {
     .co-button-primary:hover:not(:disabled),
     .co-button-gold:hover:not(:disabled) {
-      filter: brightness(1.06);
-      box-shadow:
-        inset 0 1px 0 rgba(255, 255, 255, 0.3),
-        0 1px 2px rgba(0, 0, 0, 0.35),
-        0 10px 24px -10px rgba(245, 158, 11, 0.7);
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.14);
     }
 
     .co-button-secondary:hover:not(:disabled) {
@@ -369,6 +364,21 @@
 
     .co-button-danger:hover:not(:disabled) {
       background: rgba(248, 113, 113, 0.18);
+    }
+  }
+
+  /* Edit-style surface for compact action buttons that do not use the shared Button component. */
+  .co-action-neutral {
+    color: var(--co-ivory);
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+
+  @media (hover: hover) {
+    .co-action-neutral:hover:not(:disabled) {
+      background: rgba(255, 255, 255, 0.11);
+      border-color: rgba(255, 255, 255, 0.14);
     }
   }
 
@@ -991,18 +1001,6 @@
 
 .safe-top {
   padding-top: env(safe-area-inset-top);
-}
-
-/* Event management page collapsing hero */
-.posh-mgmt-hero {
-  max-height: 200px;
-  opacity: 1;
-  overflow: hidden;
-  transition: max-height 0.3s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.2s ease;
-}
-.posh-mgmt-hero.is-collapsed {
-  max-height: 0;
-  opacity: 0;
 }
 
 @keyframes shimmer {

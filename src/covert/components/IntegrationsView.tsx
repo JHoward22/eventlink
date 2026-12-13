@@ -273,7 +273,7 @@ function EmailCard({
             {(["resend", "sendgrid"] as const).map((provider) => (
               <button key={provider} type="button" role="radio" aria-checked={form.provider === provider}
                 onClick={() => setForm((f) => ({ ...f, provider }))}
-                className={`min-h-9 rounded-full text-[13px] font-semibold ${form.provider === provider ? "bg-[#F5A524] text-black" : "text-white/60"}`}>
+                className={`min-h-9 rounded-full text-[13px] font-semibold ${form.provider === provider ? "co-action-neutral" : "text-white/60"}`}>
                 {PROVIDER_LABEL[provider]}
               </button>
             ))}
@@ -518,7 +518,7 @@ function ActionButton({ children, onClick, disabled, primary }: {
   return (
     <button type="button" disabled={disabled} onClick={onClick}
       className={`flex min-h-10 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[10px] co-press px-4 text-[13px] font-semibold disabled:opacity-40 ${
-        primary ? "bg-[#F5A524] text-black" : "border border-white/10 text-white/80 hover:bg-white/[0.06]"
+        primary ? "co-action-neutral" : "border border-white/10 text-white/80 hover:bg-white/[0.06]"
       }`}>
       {children}
     </button>

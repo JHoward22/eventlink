@@ -134,7 +134,7 @@ export function TrackingLinksPanel({ event }: { event: Event }) {
           </button>
         )}
         <button type="button" disabled={busy || !name.trim()} onClick={() => void create()}
-          className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-4 text-[13px] font-bold text-black disabled:opacity-40">
+          className="flex min-h-10 items-center gap-1.5 rounded-[10px] co-press co-action-neutral px-4 text-[13px] font-bold disabled:opacity-40">
           <Link2 size={15} /> {busy ? "Saving…" : "Create link"}
         </button>
       </div>
@@ -224,7 +224,7 @@ function LinkRow({ event, link, busy, archived = false, onRename, onArchive, onC
                 onChange={(e) => setDraft(e.target.value)} />
               <button type="button" aria-label="Save name" disabled={busy || !draft.trim()}
                 onClick={async () => { if (await onRename(draft.trim())) setEditing(false); }}
-                className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#F5A524] text-black disabled:opacity-40"><Check size={15} /></button>
+                className="grid size-9 shrink-0 place-items-center rounded-xl co-action-neutral disabled:opacity-40"><Check size={15} /></button>
               <button type="button" aria-label="Cancel" onClick={() => { setEditing(false); setDraft(link.name); }}
                 className="grid size-9 shrink-0 place-items-center rounded-xl border border-white/10 text-white/60"><X size={15} /></button>
             </div>

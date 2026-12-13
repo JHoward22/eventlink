@@ -402,7 +402,7 @@ export function OrdersDesk({
                     type="button"
                     disabled={busy === request.id}
                     onClick={() => void resolveRequest(request, true)}
-                    className="min-h-9 rounded-[10px] co-press bg-[#F5A524] px-3.5 text-[12px] font-bold text-black disabled:opacity-50"
+                    className="min-h-9 rounded-[10px] co-press co-action-neutral px-3.5 text-[12px] font-bold disabled:opacity-50"
                   >
                     Approve
                   </button>

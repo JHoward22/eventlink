@@ -849,7 +849,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setReloadKey((key) => key + 1)}
-              className="min-h-11 rounded-xl bg-[#F5A524] px-5 text-[13px] font-bold text-black"
+              className="min-h-11 rounded-xl co-action-neutral px-5 text-[13px] font-bold"
             >
               Try again
             </button>
@@ -954,7 +954,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => navigate("/app/events")}
-                    className="mt-5 min-h-11 rounded-xl bg-[#F5A524] px-5 text-[13px] font-bold text-black"
+                    className="mt-5 min-h-11 rounded-xl co-action-neutral px-5 text-[13px] font-bold"
                   >
                     Go to Events
                   </button>

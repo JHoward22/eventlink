@@ -588,7 +588,7 @@ export function AlertsHubView({
                   type="button"
                   disabled={busyId === c.id}
                   onClick={() => void act(c.id, () => onDispatchCampaign(c.id), "Sending now.")}
-                  className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-[10px] co-press bg-[#F5A524] px-3.5 text-[12px] font-bold text-black disabled:opacity-50"
+                  className="flex min-h-9 shrink-0 items-center gap-1.5 rounded-[10px] co-press co-action-neutral px-3.5 text-[12px] font-bold disabled:opacity-50"
                 >
                   <Send size={13} /> Send now
                 </button>
