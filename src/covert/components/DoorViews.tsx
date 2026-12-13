@@ -36,6 +36,15 @@ import {
   hapticFeedback,
 } from "./MobileShell";
 import { formatEventWhen } from "../dates";
+import {
+  backOrReplaceUiHistory,
+  pushUiHistory,
+  replaceUiHistory,
+  uiHistoryEntry,
+} from "../uiHistory";
+
+type DoorSubPage =
+  "search" | "vip" | "history" | "conflicts" | "switcher" | "walkup" | "guide" | null;
 
 export interface ScanOutcome {
   status: "success" | "error";
@@ -131,9 +140,23 @@ export function DoorStaffLayout({
     if (requested && events.some((e) => e.id === requested)) return requested;
     return liveEvents[0]?.id || events[0]?.id || "";
   });
-  const [doorSubPage, setDoorSubPage] = useState<
-    "search" | "vip" | "history" | "conflicts" | "switcher" | "walkup" | "guide" | null
-  >(null);
+  const [doorSubPage, setDoorSubPage] = useState<DoorSubPage>(
+    () => uiHistoryEntry<DoorSubPage>("door") ?? null,
+  );
+
+  const openDoorPage = (page: Exclude<DoorSubPage, null>) => {
+    pushUiHistory("door", page);
+    setDoorSubPage(page);
+  };
+
+  const closeDoorPage = () => backOrReplaceUiHistory("door", null, setDoorSubPage);
+
+  useEffect(() => {
+    if (uiHistoryEntry<DoorSubPage>("door") === null) replaceUiHistory("door", null);
+    const restore = () => setDoorSubPage(uiHistoryEntry<DoorSubPage>("door") ?? null);
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
   const [manualCode, setManualCode] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [isScanning, setIsScanning] = useState(false);
@@ -450,11 +473,7 @@ export function DoorStaffLayout({
 
   if (doorSubPage === "guide") {
     return (
-      <GuideView
-        access={access ?? DOOR_ONLY_ACCESS}
-        onBack={() => setDoorSubPage(null)}
-        bottomNav={null}
-      />
+      <GuideView access={access ?? DOOR_ONLY_ACCESS} onBack={closeDoorPage} bottomNav={null} />
     );
   }
 
@@ -462,7 +481,7 @@ export function DoorStaffLayout({
     return (
       <MobileScreen
         contentWidth="narrow"
-        header={<MobileHeader title="Select Active Show" onBack={() => setDoorSubPage(null)} />}
+        header={<MobileHeader title="Select Active Show" onBack={closeDoorPage} />}
       >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {liveEvents.map((event) => (
@@ -472,7 +491,7 @@ export function DoorStaffLayout({
                 stopCamera();
                 setActiveEventId(event.id);
                 setScanResult(null);
-                setDoorSubPage(null);
+                closeDoorPage();
               }}
               className={`flex items-center gap-3.5 ${
                 activeEventId === event.id ? "border-[#F5A524]" : ""
@@ -507,7 +526,7 @@ export function DoorStaffLayout({
           <MobileHeader
             title="Walk-Up / Door Comp"
             subtitle={activeEvent.name}
-            onBack={() => setDoorSubPage(null)}
+            onBack={closeDoorPage}
           />
         }
         bottomBar={
@@ -549,7 +568,7 @@ export function DoorStaffLayout({
                   pricePaid: selectedWalkUpTier.price,
                   isComp: false,
                 });
-                setDoorSubPage(null);
+                closeDoorPage();
               } finally {
                 setWalkUpSaving(false);
               }
@@ -686,7 +705,7 @@ export function DoorStaffLayout({
           <MobileHeader
             title="Checked-In Guests"
             subtitle={activeEvent.name}
-            onBack={() => setDoorSubPage(null)}
+            onBack={closeDoorPage}
           />
         }
       >
@@ -756,7 +775,7 @@ export function DoorStaffLayout({
           <MobileHeader
             title="Offline Scan Conflicts"
             subtitle={activeEvent.name}
-            onBack={() => setDoorSubPage(null)}
+            onBack={closeDoorPage}
           />
         }
       >
@@ -836,11 +855,7 @@ export function DoorStaffLayout({
     return (
       <MobileScreen
         header={
-          <MobileHeader
-            title="Guest Lookup"
-            subtitle={activeEvent.name}
-            onBack={() => setDoorSubPage(null)}
-          />
+          <MobileHeader title="Guest Lookup" subtitle={activeEvent.name} onBack={closeDoorPage} />
         }
       >
         <div className="space-y-4">
@@ -967,7 +982,7 @@ export function DoorStaffLayout({
           <MobileHeader
             title="VIP & Ringside List"
             subtitle={activeEvent.name}
-            onBack={() => setDoorSubPage(null)}
+            onBack={closeDoorPage}
           />
         }
       >
@@ -1060,7 +1075,7 @@ export function DoorStaffLayout({
             type="button"
             onClick={() => {
               stopCamera();
-              setDoorSubPage("switcher");
+              openDoorPage("switcher");
             }}
             className="co-glass-control min-w-0 max-w-[68%] rounded-2xl px-4 py-2 text-center"
           >
@@ -1075,7 +1090,7 @@ export function DoorStaffLayout({
             aria-label="Open scanner guide"
             onClick={() => {
               stopCamera();
-              setDoorSubPage("guide");
+              openDoorPage("guide");
             }}
             className="co-glass-control grid size-11 shrink-0 place-items-center rounded-full text-[15px] font-bold"
           >
@@ -1175,7 +1190,7 @@ export function DoorStaffLayout({
                       onClick={() => {
                         setScanResult(null);
                         setSearchQuery("");
-                        setDoorSubPage("search");
+                        openDoorPage("search");
                       }}
                     >
                       <Search size={15} /> Search the guest list
@@ -1288,7 +1303,7 @@ export function DoorStaffLayout({
             {conflictTickets.length > 0 && (
               <button
                 type="button"
-                onClick={() => setDoorSubPage("conflicts")}
+                onClick={() => openDoorPage("conflicts")}
                 className="mb-3 flex w-full items-center gap-3 rounded-2xl border border-red-300/20 bg-red-400/10 px-4 py-3 text-left"
               >
                 <XCircle size={18} className="shrink-0 text-red-300" />
@@ -1314,7 +1329,7 @@ export function DoorStaffLayout({
                     type="button"
                     onClick={() => {
                       stopCamera();
-                      setDoorSubPage(action.page);
+                      openDoorPage(action.page);
                     }}
                     className="co-glass-list-row co-press flex min-h-[76px] flex-col items-center justify-center gap-1.5 rounded-2xl px-2 text-[11px] font-semibold"
                   >
@@ -1329,7 +1344,7 @@ export function DoorStaffLayout({
                 type="button"
                 onClick={() => {
                   stopCamera();
-                  setDoorSubPage("switcher");
+                  openDoorPage("switcher");
                 }}
                 className="co-glass-list-row"
               >
@@ -1348,7 +1363,7 @@ export function DoorStaffLayout({
                 type="button"
                 onClick={() => {
                   stopCamera();
-                  setDoorSubPage("guide");
+                  openDoorPage("guide");
                 }}
                 className="co-glass-list-row"
               >

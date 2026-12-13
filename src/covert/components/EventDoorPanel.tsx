@@ -40,6 +40,7 @@ import {
 } from "../../../supabase/functions/_shared/externalTickets";
 import { formatDateTime } from "../dates";
 import { EVENTBRITE_RETURN_KEY } from "../doorOutcome";
+import { HelpButton } from "./HelpButton";
 
 const card =
   "overflow-hidden rounded-[22px] border border-white/[0.07] bg-[linear-gradient(145deg,rgba(255,255,255,0.065),rgba(255,255,255,0.025))] p-4 shadow-[0_18px_46px_-32px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-xl";
@@ -127,6 +128,12 @@ export function EventDoorPanel({
                 <p className="text-[16px] font-semibold text-white">Door operations</p>
                 <p className="text-[11px] text-white/40">One entry list across every platform</p>
               </div>
+              <HelpButton title="How Door operations works">
+                <p>
+                  Import outside guest lists here, then use the EventLink scanner for one check-in
+                  flow. Imports are read-only and every scan stays in your entry record.
+                </p>
+              </HelpButton>
             </div>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full bg-[#56D99F]/10 px-2.5 py-1 text-[11px] font-semibold text-[#75E5B5]">
@@ -147,16 +154,15 @@ export function EventDoorPanel({
             </div>
           ))}
         </div>
-        <p className="mt-4 text-[12px] leading-5 text-white/45">
-          Import outside guest lists here, then use the EventLink scanner for one smooth check-in
-          flow. Imports are read-only and every scan stays in your entry record.
-        </p>
       </section>
 
       <section className="space-y-2.5" aria-labelledby="door-sources-heading">
         <div className="flex items-center gap-2 px-1">
           <Users size={14} className="text-white/35" />
-          <h2 id="door-sources-heading" className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35">
+          <h2
+            id="door-sources-heading"
+            className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35"
+          >
             Guest sources
           </h2>
         </div>
@@ -168,7 +174,10 @@ export function EventDoorPanel({
       <section className="space-y-2.5" aria-labelledby="door-log-heading">
         <div className="flex items-center gap-2 px-1">
           <ShieldCheck size={14} className="text-white/35" />
-          <h2 id="door-log-heading" className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35">
+          <h2
+            id="door-log-heading"
+            className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35"
+          >
             Entry record
           </h2>
         </div>
@@ -255,13 +264,19 @@ function EventbriteCard({
           <div className="flex items-center gap-2">
             <PlatformBadge platform="eventbrite" />
             <p className="text-[14px] font-bold text-white">Eventbrite</p>
+            <HelpButton title="Importing from Eventbrite">
+              <p>
+                Connect your Eventbrite account, choose the matching event, then import attendees
+                with their barcodes. Import again whenever you need to refresh the list.
+              </p>
+            </HelpButton>
           </div>
           <p className="mt-1 text-[12px] text-white/45">
             {status?.connected
-              ? `Connected${status.account ? ` as ${status.account}` : ""}. Import attendees with their barcodes.`
+              ? `Connected${status.account ? ` as ${status.account}` : ""}`
               : status && !status.available
                 ? "Eventbrite isn't switched on for this platform yet."
-                : "Connect your Eventbrite account to import attendees with their barcodes."}
+                : "Not connected"}
           </p>
         </div>
         {status?.connected ? (
@@ -390,12 +405,14 @@ function PoshCard({
       <div className="flex items-center gap-2">
         <PlatformBadge platform="posh" />
         <p className="text-[14px] font-bold text-white">Posh guest list</p>
+        <HelpButton title="Importing a Posh guest list">
+          <p>
+            Export the event's guest list from Posh as CSV and upload it here. Posh exports do not
+            include ticket codes, so door staff find guests by name, email or order number.
+          </p>
+          <p>Uploading the latest file again updates existing guests without duplicating them.</p>
+        </HelpButton>
       </div>
-      <p className="mt-1 text-[12px] leading-5 text-white/45">
-        In Posh, export the event's guest list as CSV and upload it here. Posh's export has no
-        ticket codes, so door staff check Posh guests in by name, email or order number. Upload
-        again any time; it updates the list and never duplicates anyone.
-      </p>
       <label className="mt-3 inline-flex cursor-pointer items-center gap-2 rounded-xl border border-white/[0.12] bg-[#1B1E27] px-3 py-2 text-[12px] font-semibold text-white">
         <Upload size={14} /> Upload Posh CSV
         <input
@@ -438,14 +455,15 @@ function PoshCard({
               )}
               {preview.ticketTypes.length > 0 && (
                 <div className="space-y-1.5 border-t border-white/[0.06] pt-2">
-                  <p className="text-[12px] font-semibold text-white/80">Price per ticket</p>
-                  <p className="text-[11px] text-white/40">
-                    What each guest paid is their ticket type's price × tickets. It's used for spend
-                    in your fan list.
-                    {preview.columns["amount"]
-                      ? " Orders with a total in the file keep that total."
-                      : ""}
-                  </p>
+                  <div className="flex items-center gap-1">
+                    <p className="text-[12px] font-semibold text-white/80">Price per ticket</p>
+                    <HelpButton title="Why add ticket prices">
+                      <p>
+                        EventLink calculates each guest's spend as the ticket type price multiplied
+                        by their ticket count. Orders that already include a total keep that total.
+                      </p>
+                    </HelpButton>
+                  </div>
                   {preview.ticketTypes.map((t) => (
                     <label
                       key={t.name}
@@ -495,11 +513,16 @@ function PoshCard({
         </div>
       )}
       <div className="mt-4 border-t border-white/[0.06] pt-3">
-        <p className="text-[12px] font-semibold text-white/70">Posh webhook (optional)</p>
-        <p className="mt-1 text-[11px] leading-5 text-white/40">
-          Paste this address into Posh › Settings › Webhooks and turn on "New order". EventLink only
-          records what Posh sends, so we can learn whether it includes ticket codes.
-        </p>
+        <div className="flex items-center gap-1">
+          <p className="text-[12px] font-semibold text-white/70">Posh webhook (optional)</p>
+          <HelpButton title="Setting up the Posh webhook">
+            <p>
+              Paste the capture address into Posh › Settings › Webhooks and turn on “New order.”
+              EventLink records only the payload Posh sends so you can verify whether ticket codes
+              are included.
+            </p>
+          </HelpButton>
+        </div>
         {capture ? (
           <div className="mt-2 space-y-2">
             <input

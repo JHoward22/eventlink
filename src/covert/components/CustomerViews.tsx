@@ -1,5 +1,5 @@
 // @ts-nocheck -- ported prototype code; strict types pending
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import QRCode from "qrcode";
 import {
@@ -50,6 +50,23 @@ import { getTicketingService } from "../services";
 import type { FeeConfig } from "../services/TicketingService";
 import { serviceFeeFor } from "../fees";
 import { formatEventDate, formatEventTime, formatEventWhen } from "../dates";
+import { googleMapsEmbedUrl } from "../googleMaps";
+import {
+  backOrReplaceUiHistory,
+  pushUiHistory,
+  replaceUiHistory,
+  uiHistoryEntry,
+} from "../uiHistory";
+
+type FanHistoryView = {
+  fanNav: "home" | "profile";
+  profilePage: FanProfilePage;
+  stage: "root" | "event" | "tickets" | "checkout" | "confirmation";
+  eventId?: string;
+  tierId?: string;
+  ticketId?: string;
+  quantity?: number;
+};
 
 export function CustomerLayout({
   events,
@@ -171,14 +188,89 @@ export function CustomerLayout({
     return path === "/tickets" || path.startsWith("/passes") ? "tickets" : null;
   });
   const openMyTickets = () => {
-    setFanNav("profile");
-    setProfilePage("tickets");
+    openFanView({ fanNav: "profile", profilePage: "tickets", stage: "root" });
   };
+
+  const fanHomeView: FanHistoryView = {
+    fanNav: "home",
+    profilePage: null,
+    stage: "root",
+  };
+
+  const fanViewForLocation = (): FanHistoryView => {
+    const path = window.location.pathname;
+    if (path.startsWith("/events/")) {
+      return {
+        fanNav: "home",
+        profilePage: null,
+        stage: "event",
+        eventId: decodeURIComponent(path.slice("/events/".length)),
+      };
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (path === "/tickets" || path.startsWith("/passes")) {
+      return { fanNav: "profile", profilePage: "tickets", stage: "root" };
+    }
+    if (params.get("signin") === "1") {
+      return { fanNav: "profile", profilePage: null, stage: "root" };
+    }
+    return fanHomeView;
+  };
+
+  const applyFanView = (view: FanHistoryView) => {
+    const event = view.eventId ? findEvent(view.eventId) || null : null;
+    const tier = event?.tiers.find((candidate) => candidate.id === view.tierId) || null;
+    const ticket = view.ticketId
+      ? tickets.find((candidate) => candidate.id === view.ticketId)
+      : null;
+    setFanNav(view.fanNav);
+    setProfilePage(view.profilePage);
+    setSelectedEvent(event);
+    setSelectedTier(tier);
+    setQuantity(view.quantity || 1);
+    setChoosingTickets(view.stage === "tickets" || view.stage === "checkout");
+    setIsCheckout(view.stage === "checkout");
+    setConfirmedTicket(view.stage === "confirmation" ? ticket || null : null);
+    setShowSearch(false);
+  };
+
+  const openFanView = (view: FanHistoryView) => {
+    pushUiHistory("fan", view);
+    applyFanView(view);
+  };
+
+  const backFromFanView = (fallback: FanHistoryView) =>
+    backOrReplaceUiHistory("fan", fallback, applyFanView);
+
+  const fanHistoryReady = useRef(false);
+  useEffect(() => {
+    const restore = () =>
+      applyFanView(uiHistoryEntry<FanHistoryView>("fan") || fanViewForLocation());
+    if (!fanHistoryReady.current) {
+      fanHistoryReady.current = true;
+      const existing = uiHistoryEntry<FanHistoryView>("fan");
+      if (existing) applyFanView(existing);
+      else replaceUiHistory("fan", fanViewForLocation());
+    }
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+    // Event and ticket records may arrive after the route; re-register with the latest collections.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events, tickets]);
 
   useEffect(() => {
     if (initialEventId) {
       const found = findEvent(initialEventId);
-      if (found) setSelectedEvent(found);
+      if (found) {
+        const view: FanHistoryView = {
+          fanNav: "home",
+          profilePage: null,
+          stage: "event",
+          eventId: found.id,
+        };
+        replaceUiHistory("fan", view);
+        applyFanView(view);
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialEventId, events]);
@@ -234,8 +326,13 @@ export function CustomerLayout({
         "",
         `${window.location.pathname}${rest ? `?${rest}` : ""}`,
       );
-      setFanNav("profile");
-      setProfilePage("payments");
+      const view: FanHistoryView = {
+        fanNav: "profile",
+        profilePage: "payments",
+        stage: "root",
+      };
+      replaceUiHistory("fan", view);
+      applyFanView(view);
       showToast(cards === "saved" ? "Card saved to your profile." : "No card was added.");
       return;
     }
@@ -310,13 +407,7 @@ export function CustomerLayout({
         event={activeSelectedEvent}
         ticket={confirmedTicket}
         showToast={showToast}
-        onBack={() => {
-          setConfirmedTicket(null);
-          setSelectedEvent(null);
-          setSelectedTier(null);
-          setIsCheckout(false);
-          setQuantity(1);
-        }}
+        onBack={() => backFromFanView(fanHomeView)}
       />
     );
   }
@@ -332,7 +423,14 @@ export function CustomerLayout({
         initialAccessCode={carriedCodes.accessCode}
         initialPromoCode={carriedCodes.promoCode}
         dataMode={dataMode}
-        onBack={() => setIsCheckout(false)}
+        onBack={() =>
+          backFromFanView({
+            fanNav,
+            profilePage,
+            stage: "tickets",
+            eventId: activeSelectedEvent.id,
+          })
+        }
         onConfirm={async (
           accessCode,
           promoCode,
@@ -352,6 +450,14 @@ export function CustomerLayout({
             marketingConsent,
             demoPaymentResult,
           });
+          const confirmation: FanHistoryView = {
+            fanNav,
+            profilePage,
+            stage: "confirmation",
+            eventId: activeSelectedEvent.id,
+            ticketId: newTicket.id,
+          };
+          pushUiHistory("fan", confirmation);
           setConfirmedTicket(newTicket);
           setIsCheckout(false);
           setChoosingTickets(false);
@@ -367,14 +473,26 @@ export function CustomerLayout({
         dataMode={dataMode}
         userProfile={userProfile}
         showToast={showToast}
-        onBack={() => setChoosingTickets(false)}
+        onBack={() =>
+          backFromFanView({
+            fanNav,
+            profilePage,
+            stage: "event",
+            eventId: activeSelectedEvent.id,
+          })
+        }
         onUnlockEvent={onUnlockEvent}
         onRequestVipTable={onRequestVipTable}
         onContinue={(tier, qty, codes) => {
-          setSelectedTier(tier);
-          setQuantity(qty);
           setCarriedCodes(codes);
-          setIsCheckout(true);
+          openFanView({
+            fanNav,
+            profilePage,
+            stage: "checkout",
+            eventId: activeSelectedEvent.id,
+            tierId: tier.id,
+            quantity: qty,
+          });
         }}
       />
     );
@@ -385,8 +503,15 @@ export function CustomerLayout({
       <EventDetailView
         event={activeSelectedEvent}
         showToast={showToast}
-        onBack={() => setSelectedEvent(null)}
-        onChooseTickets={() => setChoosingTickets(true)}
+        onBack={() => backFromFanView(fanHomeView)}
+        onChooseTickets={() =>
+          openFanView({
+            fanNav,
+            profilePage,
+            stage: "tickets",
+            eventId: activeSelectedEvent.id,
+          })
+        }
       />
     );
   }
@@ -397,14 +522,15 @@ export function CustomerLayout({
   const pageMissing = Boolean(pageSlug) && org === null;
 
   const openFanHome = () => {
-    setFanNav("home");
+    if (fanNav !== "home" || profilePage !== null) openFanView(fanHomeView);
     setFilter("upcoming");
     setShowSearch(false);
   };
 
   const openFanProfile = () => {
-    setFanNav("profile");
-    setProfilePage(null);
+    if (fanNav !== "profile" || profilePage !== null) {
+      openFanView({ fanNav: "profile", profilePage: null, stage: "root" });
+    }
     setShowSearch(false);
   };
 
@@ -525,8 +651,13 @@ export function CustomerLayout({
                 <Card
                   key={tk.id}
                   onClick={() => {
-                    setSelectedEvent(evt);
-                    setConfirmedTicket(tk);
+                    openFanView({
+                      fanNav: "profile",
+                      profilePage: "tickets",
+                      stage: "confirmation",
+                      eventId: evt.id,
+                      ticketId: tk.id,
+                    });
                   }}
                   className="flex items-center gap-3.5 hover:border-white/20 transition-colors"
                 >
@@ -645,7 +776,13 @@ export function CustomerLayout({
           setUserProfile={setUserProfile}
           showToast={showToast}
           page={profilePage}
-          onPage={setProfilePage}
+          onPage={(page) => {
+            if (page === null && profilePage !== null) {
+              backFromFanView({ fanNav: "profile", profilePage: null, stage: "root" });
+              return;
+            }
+            openFanView({ fanNav: "profile", profilePage: page, stage: "root" });
+          }}
           ticketCount={tickets.length}
           ticketsPage={myTicketsPage}
           onSignedIn={onSignedIn}
@@ -793,7 +930,12 @@ export function CustomerLayout({
                           type="button"
                           onClick={() => {
                             hapticFeedback("light");
-                            setSelectedEvent(event);
+                            openFanView({
+                              fanNav: "home",
+                              profilePage: null,
+                              stage: "event",
+                              eventId: event.id,
+                            });
                           }}
                           className="co-poster-card w-full text-left"
                         >
@@ -1857,6 +1999,7 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
   ) : null;
   if (!query) return contact ? <section aria-label="Contact">{contact}</section> : null;
   const encoded = encodeURIComponent(query);
+  const embedUrl = googleMapsEmbedUrl(query, import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY);
   const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encoded}`;
   const appleMapsUrl = `https://maps.apple.com/?daddr=${encoded}&dirflg=d`;
   const venue = details?.venue || event.venue;
@@ -1899,15 +2042,19 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
         aria-label={`View location for ${venue || query}`}
       >
         <div className="relative h-44 w-full overflow-hidden bg-[#1A1A1A] md:h-56">
-          <iframe
-            title={`Map of ${venue || query}`}
-            src={`https://maps.google.com/maps?q=${encoded}&z=15&output=embed`}
-            loading="lazy"
-            referrerPolicy="no-referrer-when-downgrade"
-            tabIndex={-1}
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 h-full w-full border-0 grayscale-[35%] contrast-[1.05]"
-          />
+          {embedUrl ? (
+            <iframe
+              title={`Map of ${venue || query}`}
+              src={embedUrl}
+              loading="lazy"
+              referrerPolicy="no-referrer-when-downgrade"
+              tabIndex={-1}
+              aria-hidden="true"
+              className="co-dark-google-map pointer-events-none absolute inset-0 h-full w-full border-0"
+            />
+          ) : (
+            <MapFallback venue={venue || query} />
+          )}
         </div>
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0">
@@ -1973,15 +2120,19 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
                   </div>
 
                   <div className="relative mt-5 h-60 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151515] sm:h-72">
-                    <iframe
-                      title={`Map of ${venue || query}`}
-                      src={`https://maps.google.com/maps?q=${encoded}&z=15&output=embed`}
-                      loading="lazy"
-                      referrerPolicy="no-referrer-when-downgrade"
-                      tabIndex={-1}
-                      aria-hidden="true"
-                      className="co-dark-google-map pointer-events-none absolute inset-0 h-full w-full border-0"
-                    />
+                    {embedUrl ? (
+                      <iframe
+                        title={`Map of ${venue || query}`}
+                        src={embedUrl}
+                        loading="lazy"
+                        referrerPolicy="no-referrer-when-downgrade"
+                        tabIndex={-1}
+                        aria-hidden="true"
+                        className="co-dark-google-map pointer-events-none absolute inset-0 h-full w-full border-0"
+                      />
+                    ) : (
+                      <MapFallback venue={venue || query} />
+                    )}
                     <span className="absolute left-1/2 top-1/2 grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white/20 shadow-xl backdrop-blur-md">
                       <span className="size-5 rounded-full border-[5px] border-white bg-white" />
                     </span>
@@ -2033,6 +2184,20 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
           document.body,
         )}
     </section>
+  );
+}
+
+function MapFallback({ venue }: { venue: string }) {
+  return (
+    <div className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_center,rgba(245,165,36,0.12),transparent_48%),linear-gradient(145deg,#202020,#0d0d0d)] px-6 text-center">
+      <div>
+        <span className="mx-auto grid size-11 place-items-center rounded-full border border-white/10 bg-black/35 text-[#F5A524] backdrop-blur-xl">
+          <MapPin size={20} />
+        </span>
+        <p className="mt-2 text-[12px] font-semibold text-white/65">{venue}</p>
+        <p className="mt-0.5 text-[10px] text-white/35">Open Google Maps for the live map</p>
+      </div>
+    </div>
   );
 }
 

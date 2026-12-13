@@ -5,6 +5,7 @@ import type { Event, ExternalListing, MyOrganization, PublicOrganization } from 
 const service = {
   getPublicOrganization: vi.fn(),
   getPublicExternalListings: vi.fn(),
+  getPublicEventDetails: vi.fn(),
   getMyOrganization: vi.fn(),
   updateOrganization: vi.fn(),
   checkSlugAvailable: vi.fn(),
@@ -74,6 +75,7 @@ const renderPage = (mode: "supabase" | "demo" = "supabase") =>
 
 beforeEach(() => {
   vi.clearAllMocks();
+  service.getPublicEventDetails.mockResolvedValue(null);
   window.history.replaceState(null, "", "/alpha-events");
 });
 afterEach(() => window.history.replaceState(null, "", "/"));
@@ -118,6 +120,40 @@ describe("a promoter's page", () => {
       "href",
       "/app",
     );
+  });
+
+  it("restores the exact previous fan page from browser history", async () => {
+    service.getPublicOrganization.mockResolvedValue(org);
+    service.getPublicExternalListings.mockResolvedValue([]);
+    renderPage();
+    const cardTitle = await screen.findByRole("heading", { name: "Alpha Night" });
+    fireEvent.click(cardTitle.closest("button")!);
+    expect(
+      await screen.findByRole("button", { name: /View location for Hall/ }),
+    ).toBeInTheDocument();
+    expect(window.history.state.eventlinkUi.view).toMatchObject({
+      stage: "event",
+      eventId: "ev1",
+    });
+
+    window.history.replaceState(
+      {
+        covertDepth: 0,
+        eventlinkUi: {
+          scope: "fan",
+          view: { fanNav: "home", profilePage: null, stage: "root" },
+        },
+      },
+      "",
+      "/alpha-events",
+    );
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("button", { name: /View location for Hall/ }),
+      ).not.toBeInTheDocument(),
+    );
+    expect(screen.getByRole("heading", { name: "Alpha Night" })).toBeInTheDocument();
   });
 });
 

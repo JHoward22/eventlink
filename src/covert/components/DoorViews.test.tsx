@@ -1,7 +1,11 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { buildDemoSnapshot } from "../demo/demoSeed";
 import { DoorStaffLayout } from "./DoorViews";
+
+beforeEach(() => {
+  window.history.replaceState({ covertDepth: 0 }, "", "/scan");
+});
 
 describe("DoorStaffLayout", () => {
   it("lets scanner staff sign out from the door actions", () => {
