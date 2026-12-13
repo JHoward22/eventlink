@@ -362,7 +362,7 @@ export function OrdersDesk({
       {title && <h2 className="text-[17px] font-bold text-white">{title}</h2>}
 
       {pendingRequests.length > 0 && (
-        <section className="space-y-2 rounded-2xl border border-[#F5A524]/25 bg-[#F5A524]/[0.06] p-4">
+        <section className="space-y-2 rounded-2xl border border-white/[0.07] bg-[#111] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]">
           <div className="flex items-center justify-between gap-2">
             <p className="text-[13px] font-bold text-white">
               Cancellation requests · {pendingRequests.length}

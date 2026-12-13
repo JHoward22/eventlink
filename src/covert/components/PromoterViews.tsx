@@ -104,6 +104,20 @@ const compactMoney = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 1,
 });
 
+export type EventPrimaryTab = "overview" | "analytics" | "orders" | "marketing";
+const EVENT_PRIMARY_TABS: EventPrimaryTab[] = ["overview", "analytics", "orders", "marketing"];
+
+export function eventTabFromSwipe(
+  tab: EventPrimaryTab,
+  deltaX: number,
+  deltaY: number,
+): EventPrimaryTab | null {
+  if (Math.abs(deltaX) < 52 || Math.abs(deltaX) < Math.abs(deltaY) * 1.2) return null;
+  const currentIndex = EVENT_PRIMARY_TABS.indexOf(tab);
+  const nextIndex = deltaX < 0 ? currentIndex + 1 : currentIndex - 1;
+  return EVENT_PRIMARY_TABS[nextIndex] ?? null;
+}
+
 export function PromoterLayout({
   activeTab,
   setActiveTab,
@@ -456,7 +470,7 @@ export function PromoterLayout({
           }}
           className="group flex min-h-[52px] flex-col items-center justify-center gap-1"
         >
-          <span className="grid size-11 place-items-center rounded-full co-action-neutral transition-transform group-active:scale-90">
+          <span className="grid size-11 place-items-center rounded-full co-action-gold transition-transform group-active:scale-90">
             <Plus size={22} strokeWidth={2.5} />
           </span>
         </button>
@@ -1606,7 +1620,9 @@ function EventManagementView({
     | "marketing"
     | "team";
   type MgmtNavTab = MgmtTab | "more";
+  type DetailPage = "attendees" | "door" | "tickets" | "team";
   const [tab, setTab] = useState<MgmtTab>(initialTab ?? "overview");
+  const [detailPage, setDetailPage] = useState<DetailPage | null>(initialTab ?? null);
   const [moreOpen, setMoreOpen] = useState(false);
 
   const [newPromo, setNewPromo] = useState({
@@ -1754,6 +1770,29 @@ function EventManagementView({
     showToast("Attendee list exported.");
   };
 
+  const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
+  const handleTabTouchStart = (touchEvent: React.TouchEvent<HTMLDivElement>) => {
+    const target = touchEvent.target as HTMLElement;
+    if (target.closest("button, a, input, textarea, select, [role='dialog'], [data-no-tab-swipe]")) {
+      swipeStartRef.current = null;
+      return;
+    }
+    const touch = touchEvent.touches[0];
+    if (touch) swipeStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+  const handleTabTouchEnd = (touchEvent: React.TouchEvent<HTMLDivElement>) => {
+    const start = swipeStartRef.current;
+    swipeStartRef.current = null;
+    const touch = touchEvent.changedTouches[0];
+    if (!start || !touch || detailPage) return;
+    const deltaX = touch.clientX - start.x;
+    const deltaY = touch.clientY - start.y;
+    const nextTab = eventTabFromSwipe(tab as EventPrimaryTab, deltaX, deltaY);
+    if (!nextTab) return;
+    hapticFeedback("light");
+    setTab(nextTab);
+  };
+
   const mgmtTabs: { id: MgmtNavTab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "analytics", label: "Analytics" },
@@ -1766,32 +1805,53 @@ function EventManagementView({
     <>
       <MobileScreen
         header={
-          <MobileHeader
-            title={event.name}
-            onBack={onBack}
-            rightAction={
-              <div className="flex items-center gap-1.5">
-                {onOpenScanner && (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    onClick={onOpenScanner}
-                    aria-label={`Scan tickets for ${event.name}`}
-                  >
-                    <ScanLine size={15} />
-                    Scan
+          detailPage ? (
+            <MobileHeader
+              title={
+                {
+                  attendees: "Attendees",
+                  door: "Door",
+                  tickets: "Tickets",
+                  team: "Team",
+                }[detailPage]
+              }
+              subtitle={event.name}
+              onBack={() => {
+                setDetailPage(null);
+                setTab("overview");
+                setMoreOpen(true);
+              }}
+            />
+          ) : (
+            <MobileHeader
+              title={event.name}
+              onBack={onBack}
+              rightAction={
+                <div className="flex items-center gap-1.5">
+                  {onOpenScanner && (
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      onClick={onOpenScanner}
+                      aria-label={`Scan tickets for ${event.name}`}
+                    >
+                      <ScanLine size={15} />
+                      Scan
+                    </Button>
+                  )}
+                  <Button variant="secondary" size="sm" onClick={onEditEvent}>
+                    Edit
                   </Button>
-                )}
-                <Button variant="secondary" size="sm" onClick={onEditEvent}>
-                  Edit
-                </Button>
-              </div>
-            }
-          />
+                </div>
+              }
+            />
+          )
         }
       >
-        {/* Event hero scrolls away naturally so pinning the tabs never changes layout height. */}
-        <div className="-mx-4">
+        {!detailPage && (
+          <>
+            {/* Event hero scrolls away naturally so pinning the tabs never changes layout height. */}
+            <div className="-mx-4">
           <div className="relative h-[200px] overflow-hidden">
             <EventImage
               src={resolveEventImage(event.image)}
@@ -1821,35 +1881,45 @@ function EventManagementView({
               )}
             </div>
           </div>
-        </div>
+            </div>
 
-        {/* Sticky horizontal tab bar */}
-        <div
-          data-mobile-header-lock
-          className="sticky top-0 z-10 bg-black -mx-4 px-4 border-b border-white/[0.07]"
-        >
-          <div className="posh-tab-bar">
-            {mgmtTabs.map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => {
-                  if (t.id === "more") {
-                    setMoreOpen(true);
-                    return;
-                  }
-                  setTab(t.id);
-                }}
-                className={tab === t.id ? "is-active" : ""}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
+            {/* Sticky horizontal tab bar */}
+            <div
+              data-mobile-header-lock
+              className="sticky top-0 z-10 bg-black -mx-4 px-4 border-b border-white/[0.07]"
+            >
+              <div className="posh-tab-bar">
+                {mgmtTabs.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      if (t.id === "more") {
+                        setMoreOpen(true);
+                        return;
+                      }
+                      setTab(t.id);
+                    }}
+                    className={tab === t.id ? "is-active" : ""}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </>
+        )}
 
         {/* Tab content */}
-        <div className="pt-4 space-y-5">
+        <motion.div
+          key={detailPage ?? tab}
+          initial={{ opacity: 0.68 }}
+          animate={{ opacity: 1 }}
+          transition={{ duration: 0.18, ease: "easeOut" }}
+          className={detailPage ? "space-y-5 pb-8 pt-2" : "touch-pan-y space-y-5 pt-4"}
+          onTouchStart={handleTabTouchStart}
+          onTouchEnd={handleTabTouchEnd}
+        >
           {/* Overview */}
           {tab === "overview" && (
             <div className="space-y-5">
@@ -2675,6 +2745,7 @@ function EventManagementView({
                   type="button"
                   onClick={() => {
                     setTab("attendees");
+                    setDetailPage("attendees");
                     setMoreOpen(false);
                   }}
                   className="co-nav-row"
@@ -2691,6 +2762,7 @@ function EventManagementView({
                   type="button"
                   onClick={() => {
                     setTab("door");
+                    setDetailPage("door");
                     setMoreOpen(false);
                   }}
                   className="co-nav-row"
@@ -2707,6 +2779,7 @@ function EventManagementView({
                   type="button"
                   onClick={() => {
                     setTab("tickets");
+                    setDetailPage("tickets");
                     setMoreOpen(false);
                   }}
                   className="co-nav-row"
@@ -2723,6 +2796,7 @@ function EventManagementView({
                   type="button"
                   onClick={() => {
                     setTab("team");
+                    setDetailPage("team");
                     setMoreOpen(false);
                   }}
                   className="co-nav-row"
@@ -2738,7 +2812,7 @@ function EventManagementView({
               </nav>
 
               <section className="space-y-4" aria-label="Event settings">
-                <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3">
+                <div className="rounded-2xl bg-[#111] p-4 flex items-center justify-between gap-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]">
                   <div>
                     <p className="text-[14px] font-bold text-white">
                       {event.status === "Live"
@@ -2781,7 +2855,11 @@ function EventManagementView({
                         setPublishBusy(false);
                       }
                     }}
-                    className="min-h-[38px] rounded-xl border-0 bg-white/[0.08] px-5 text-[13px] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors hover:bg-white/[0.12] disabled:opacity-60 co-press"
+                    className={`min-h-[38px] rounded-xl px-5 text-[13px] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors hover:bg-white/[0.12] disabled:opacity-60 co-press ${
+                      event.status === "Live"
+                        ? "border border-white/15 bg-transparent"
+                        : "border-0 bg-white/[0.08]"
+                    }`}
                   >
                     {publishBusy ? "Saving…" : event.status === "Live" ? "Unpublish" : "Publish"}
                   </button>
@@ -2878,7 +2956,7 @@ function EventManagementView({
               </motion.div>
             )}
           </AnimatePresence>
-        </div>
+        </motion.div>
       </MobileScreen>
 
       {/* Fan-facing event page preview overlay */}

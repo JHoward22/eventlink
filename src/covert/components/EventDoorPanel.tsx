@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
-import { Download, FileText, Link2, Printer, RefreshCw, Upload, X } from "lucide-react";
+import {
+  Download,
+  FileText,
+  Link2,
+  Printer,
+  RefreshCw,
+  ScanLine,
+  ShieldCheck,
+  Upload,
+  Users,
+  X,
+} from "lucide-react";
 import type {
   Event,
   EventbriteEventSummary,
@@ -30,7 +41,8 @@ import {
 import { formatDateTime } from "../dates";
 import { EVENTBRITE_RETURN_KEY } from "../doorOutcome";
 
-const card = "rounded-2xl border border-white/[0.07] bg-[#111] p-4";
+const card =
+  "overflow-hidden rounded-[22px] border border-white/[0.07] bg-[linear-gradient(145deg,rgba(255,255,255,0.065),rgba(255,255,255,0.025))] p-4 shadow-[0_18px_46px_-32px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.05)] backdrop-blur-xl";
 const readText = (file: File) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -95,7 +107,7 @@ export function EventDoorPanel({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
       {error && (
         <p
           role="alert"
@@ -104,21 +116,64 @@ export function EventDoorPanel({
           {error}
         </p>
       )}
-      <div className={card}>
-        <p className="text-[14px] font-bold text-white">Other platforms</p>
-        <p className="mt-1 text-[12px] leading-5 text-white/45">
-          Selling on Eventbrite or Posh too? Bring those guests in and your EventLink scanner lets
-          everyone in at one door. EventLink only reads from them; it never changes anything on
-          Eventbrite or Posh. Every scan is saved here as your record.
+      <section className="overflow-hidden rounded-[26px] bg-[radial-gradient(circle_at_top_right,rgba(86,217,159,0.12),transparent_42%),linear-gradient(145deg,rgba(255,255,255,0.075),rgba(255,255,255,0.025))] p-5 shadow-[0_22px_60px_-38px_rgba(0,0,0,0.95),inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-2xl">
+        <div className="flex items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="grid size-9 place-items-center rounded-xl bg-white/[0.07] text-white">
+                <ScanLine size={18} />
+              </span>
+              <div>
+                <p className="text-[16px] font-semibold text-white">Door operations</p>
+                <p className="text-[11px] text-white/40">One entry list across every platform</p>
+              </div>
+            </div>
+          </div>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#56D99F]/10 px-2.5 py-1 text-[11px] font-semibold text-[#75E5B5]">
+            <ShieldCheck size={12} /> Ready
+          </span>
+        </div>
+        <div className="mt-5 grid grid-cols-3 gap-2">
+          {[
+            { label: "Imported", value: guests.length },
+            { label: "Eventbrite", value: counts.eventbrite },
+            { label: "Posh", value: counts.posh },
+          ].map((item) => (
+            <div key={item.label} className="rounded-2xl bg-black/25 px-3 py-3">
+              <p className="text-[20px] font-semibold tabular-nums text-white">{item.value}</p>
+              <p className="mt-0.5 truncate text-[10px] font-medium uppercase tracking-[0.08em] text-white/35">
+                {item.label}
+              </p>
+            </div>
+          ))}
+        </div>
+        <p className="mt-4 text-[12px] leading-5 text-white/45">
+          Import outside guest lists here, then use the EventLink scanner for one smooth check-in
+          flow. Imports are read-only and every scan stays in your entry record.
         </p>
-        <p className="mt-2 text-[12px] text-white/60">
-          {counts.eventbrite} from Eventbrite · {counts.posh} Posh orders
-        </p>
-      </div>
-      <EventbriteCard event={event} showToast={showToast} onImported={refresh} />
-      <PoshCard event={event} showToast={showToast} onImported={refresh} />
+      </section>
+
+      <section className="space-y-2.5" aria-labelledby="door-sources-heading">
+        <div className="flex items-center gap-2 px-1">
+          <Users size={14} className="text-white/35" />
+          <h2 id="door-sources-heading" className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35">
+            Guest sources
+          </h2>
+        </div>
+        <EventbriteCard event={event} showToast={showToast} onImported={refresh} />
+        <PoshCard event={event} showToast={showToast} onImported={refresh} />
+      </section>
+
       {guests.length > 0 && <ImportedGuests guests={guests} onEvidence={openEvidence} />}
-      <ScanLogCard event={event} log={log} onRefresh={refresh} onEvidence={openEvidence} />
+      <section className="space-y-2.5" aria-labelledby="door-log-heading">
+        <div className="flex items-center gap-2 px-1">
+          <ShieldCheck size={14} className="text-white/35" />
+          <h2 id="door-log-heading" className="text-[11px] font-semibold uppercase tracking-[0.1em] text-white/35">
+            Entry record
+          </h2>
+        </div>
+        <ScanLogCard event={event} log={log} onRefresh={refresh} onEvidence={openEvidence} />
+      </section>
       {evidence && <EvidenceSheet evidence={evidence} onClose={() => setEvidence(null)} />}
     </div>
   );
@@ -195,7 +250,7 @@ function EventbriteCard({
 
   return (
     <div className={card}>
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <PlatformBadge platform="eventbrite" />
@@ -553,7 +608,7 @@ function ScanLogCard({
     <div className={card}>
       <div className="flex items-center justify-between gap-3">
         <p className="text-[14px] font-bold text-white">Scan log</p>
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           <Button
             variant="ghost"
             size="sm"

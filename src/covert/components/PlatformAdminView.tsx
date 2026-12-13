@@ -252,7 +252,7 @@ export function PlatformAdminView({
               </p>
               <Button
                 variant="gold"
-                className="w-full"
+                className="co-action-gold w-full"
                 disabled={!data.configured || data.balance.available <= 0}
                 onClick={() => setWithdrawOpen(true)}
               >
@@ -946,7 +946,7 @@ function PlatformWithdraw({
         {error && <p className="rounded-xl bg-red-500/10 p-3 text-[12px] text-red-300">{error}</p>}
         <Button
           variant="gold"
-          className="w-full"
+          className="co-action-gold w-full"
           disabled={busy || amount < 1 || amount > max + 0.001}
           onClick={async () => {
             setBusy(true);

@@ -652,15 +652,8 @@ export function CustomerLayout({
           dataMode={dataMode}
           authMode={authMode}
         />
-      </MobileScreen>
-    );
-  }
-
-  return (
-    <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
-      <div className="space-y-8">
-        {!pageSlug && (
-          <Card className="flex flex-col gap-4 border-[#F5A524]/20 bg-[#F5A524]/[0.06] sm:flex-row sm:items-center sm:justify-between">
+        {!pageSlug && profilePage === null && (
+          <Card className="mx-auto mt-7 flex w-full max-w-2xl flex-col gap-4 border-white/[0.07] bg-white/[0.035] sm:flex-row sm:items-center sm:justify-between">
             <div>
               <p className="text-[16px] font-bold text-white">Hosting an event?</p>
               <p className="mt-1 text-[13px] text-white/50">
@@ -675,6 +668,13 @@ export function CustomerLayout({
             </a>
           </Card>
         )}
+      </MobileScreen>
+    );
+  }
+
+  return (
+    <MobileScreen header={fanHeader} bottomBar={fanBottomBar} className="fan-surface">
+      <div className="space-y-8">
         {org && <PromoterProfileHeader org={org} />}
         {pageMissing && (
           <Card className="space-y-2 py-12 text-center">
