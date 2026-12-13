@@ -21,9 +21,8 @@ import {
   Smartphone,
   Ticket,
   User,
-  X,
 } from "lucide-react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useDragControls } from "motion/react";
 import {
   Event,
   ExternalListing,
@@ -1156,7 +1155,7 @@ function FanProfileView({
         <button
           type="button"
           onClick={() => onPage("tickets")}
-          className="co-glass-list-row co-press rounded-2xl border border-white/[0.07] text-left"
+          className="co-nav-row co-press text-left"
         >
           <Ticket size={17} className="shrink-0 text-white/45" />
           <span className="min-w-0 flex-1">
@@ -1247,7 +1246,6 @@ function FanProfileView({
     id: Exclude<FanProfilePage, null>;
     label: string;
     hint: string;
-    icon: typeof Ticket;
   }[] = [
     {
       id: "tickets",
@@ -1255,15 +1253,13 @@ function FanProfileView({
       hint: ticketCount
         ? `${ticketCount} ${ticketCount === 1 ? "pass" : "passes"}`
         : "Your passes for upcoming and past events",
-      icon: Ticket,
     },
     {
       id: "payments",
       label: "Payment methods",
       hint: "Cards are remembered by Stripe Link",
-      icon: CreditCard,
     },
-    { id: "details", label: "Personal info", hint: "Name, email and mobile", icon: User },
+    { id: "details", label: "Personal info", hint: "Name, email and mobile" },
   ];
 
   return (
@@ -1282,21 +1278,17 @@ function FanProfileView({
         </div>
       </header>
 
-      <nav className="co-glass-list" aria-label="Profile">
+      <nav className="co-nav-list" aria-label="Profile">
         {rows.map((row) => {
-          const Icon = row.icon;
           return (
             <button
               key={row.id}
               type="button"
               onClick={() => onPage(row.id)}
-              className="co-glass-list-row co-press text-left"
+              className="co-nav-row co-press text-left"
             >
-              <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-[#F5A524]/10 text-[#F5A524]">
-                <Icon size={17} />
-              </span>
               <span className="min-w-0 flex-1">
-                <span className="block text-[14px] font-medium text-white">{row.label}</span>
+                <span className="block text-[16px] font-medium text-white">{row.label}</span>
                 <span className="block truncate text-[12.5px] text-white/45">{row.hint}</span>
               </span>
               <ChevronRight size={16} className="shrink-0 text-white/30" />
@@ -1399,21 +1391,23 @@ export function EventDetailView({
             </Button>
           </div>
         ) : (
-          <Button
-            disabled={soldOut}
-            onClick={onChooseTickets}
-            variant="primary"
-            size="lg"
-            className="w-full"
-          >
-            {soldOut
-              ? "Sold out"
-              : allFree
-                ? "RSVP"
-                : Number.isFinite(fromPrice) && fromPrice > 0
-                  ? `Get tickets · from $${fromPrice.toFixed(2)}`
-                  : "Get tickets"}
-          </Button>
+          <div className="flex justify-center">
+            <Button
+              disabled={soldOut}
+              onClick={onChooseTickets}
+              variant="outline"
+              size="lg"
+              className="co-fan-ticket-cta"
+            >
+              {soldOut
+                ? "Sold out"
+                : allFree
+                  ? "RSVP"
+                  : Number.isFinite(fromPrice) && fromPrice > 0
+                    ? `Get tickets · from $${fromPrice.toFixed(2)}`
+                    : "Get tickets"}
+            </Button>
+          </div>
         )
       }
     >
@@ -1642,10 +1636,8 @@ export function TicketSelectView({
             return (
               <div
                 key={tier.id}
-                className={`rounded-2xl border p-4 transition-colors ${
-                  qty > 0
-                    ? "border-[#F5A524]/45 bg-[#F5A524]/[0.05]"
-                    : "border-white/[0.08] bg-white/[0.025]"
+                className={`co-ticket-glass-tile rounded-2xl border p-4 transition-colors ${
+                  qty > 0 ? "is-selected border-[#F5A524]/45" : "border-white/[0.09]"
                 } ${isSoldOut ? "opacity-50" : ""}`}
               >
                 <div className="flex items-start justify-between gap-3">
@@ -1714,7 +1706,7 @@ export function TicketSelectView({
         {event.tableDeposit && event.tableDeposit > 0 && (
           <section className="space-y-2.5" aria-label="VIP table">
             <h3 className="co-section-label">VIP table</h3>
-            <div className="space-y-3 rounded-2xl border border-[#F5A524]/25 p-4">
+            <div className="co-ticket-glass-tile space-y-3 rounded-2xl border border-[#F5A524]/25 p-4">
               <div className="flex items-start justify-between gap-3">
                 <div>
                   <p className="text-[15px] font-semibold text-white">VIP Table Deposit</p>
@@ -1844,6 +1836,7 @@ export function mapQuery(
 function EventLocation({ event, details }: { event: Event; details: PublicEventDetails | null }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
+  const dragControls = useDragControls();
   const query = mapQuery(event, details);
   useEffect(() => {
     if (!open) return;
@@ -1945,14 +1938,30 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
                   role="dialog"
                   aria-modal="true"
                   aria-label={`Location for ${venue || query}`}
+                  drag="y"
+                  dragControls={dragControls}
+                  dragListener={false}
+                  dragConstraints={{ top: 0, bottom: 0 }}
+                  dragElastic={{ top: 0, bottom: 0.5 }}
+                  onDragEnd={(_, info) => {
+                    if (info.offset.y > 105 || info.velocity.y > 650) setOpen(false);
+                  }}
                   initial={{ y: 42, opacity: 0, scale: 0.98 }}
                   animate={{ y: 0, opacity: 1, scale: 1 }}
                   exit={{ y: 30, opacity: 0, scale: 0.985 }}
                   transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                   className="co-location-sheet safe-bottom max-h-[92vh] w-full overflow-y-auto rounded-t-[30px] p-4 shadow-2xl sm:max-w-xl sm:rounded-[30px] sm:p-5"
                 >
-                  <div className="mx-auto mb-4 h-1.5 w-16 rounded-full bg-white/25 sm:hidden" />
-                  <div className="flex items-start gap-4">
+                  <button
+                    type="button"
+                    aria-label="Swipe down to close location"
+                    onPointerDown={(pointerEvent) => dragControls.start(pointerEvent)}
+                    onClick={() => setOpen(false)}
+                    className="mx-auto mb-4 flex min-h-6 w-24 touch-none items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                  >
+                    <span className="h-1.5 w-16 rounded-full bg-white/25" />
+                  </button>
+                  <div className="min-w-0">
                     <div className="min-w-0 flex-1">
                       <h2 className="truncate text-[25px] font-semibold tracking-[-0.03em] text-white">
                         {venue || "Event location"}
@@ -1961,14 +1970,6 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
                         <p className="mt-1 text-[14px] leading-relaxed text-white/45">{line}</p>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      aria-label="Close location"
-                      onClick={() => setOpen(false)}
-                      className="co-glass-control grid size-11 shrink-0 place-items-center rounded-full"
-                    >
-                      <X size={19} />
-                    </button>
                   </div>
 
                   <div className="relative mt-5 h-60 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151515] sm:h-72">
@@ -1979,7 +1980,7 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
                       referrerPolicy="no-referrer-when-downgrade"
                       tabIndex={-1}
                       aria-hidden="true"
-                      className="pointer-events-none absolute inset-0 h-full w-full border-0 grayscale-[55%] contrast-[1.08] brightness-75"
+                      className="co-dark-google-map pointer-events-none absolute inset-0 h-full w-full border-0"
                     />
                     <span className="absolute left-1/2 top-1/2 grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white/20 shadow-xl backdrop-blur-md">
                       <span className="size-5 rounded-full border-[5px] border-white bg-white" />

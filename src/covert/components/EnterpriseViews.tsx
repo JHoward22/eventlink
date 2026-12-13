@@ -927,7 +927,7 @@ export function SettingsView({
     <button
       type="button"
       onClick={onClick}
-      className={`co-glass-list-row text-left ${destructive ? "text-[#F87171]" : ""}`}
+      className={`co-nav-row text-left ${destructive ? "text-[#F87171]" : ""}`}
     >
       <div>
         <p
@@ -961,7 +961,7 @@ export function SettingsView({
     value: boolean,
     onToggle: (v: boolean) => void,
   ) => (
-    <div className="co-glass-list-row">
+    <div className="co-nav-row">
       <div>
         <p className="text-[14px] font-semibold text-white">{label}</p>
         {desc && <p className="text-[12px] text-white/35 mt-0.5">{desc}</p>}
@@ -1013,7 +1013,7 @@ export function SettingsView({
           <p className="text-[13px] text-white/40">
             Control which in-app alerts appear in your Activity feed.
           </p>
-          <div className="co-glass-list">
+          <div className="co-nav-list">
             {toggleRow("New sales", "Alert when a ticket order is placed", notifSales, (v) => {
               setNotifSales(v);
               save("notif-sales", v);
@@ -1043,7 +1043,7 @@ export function SettingsView({
         {/* Each section rises in like the Home tiles; its label sticks while you scroll it. */}
         <Reveal as="section" index={0} className="space-y-2">
           <StickySectionHeader label="Help" />
-          <div className="co-glass-list">
+          <div className="co-nav-list">
             {settingsRow(
               "Guide",
               "How to set up tickets, scan at the door, message fans and more",
@@ -1059,7 +1059,7 @@ export function SettingsView({
 
         <Reveal as="section" index={1} className="space-y-2">
           <StickySectionHeader label="Organization" />
-          <div className="co-glass-list">
+          <div className="co-nav-list">
             {access.canManageTeam &&
               onViewTeam &&
               settingsRow(
@@ -1082,7 +1082,7 @@ export function SettingsView({
 
         <Reveal as="section" index={1} className="space-y-2">
           <StickySectionHeader label="Money & Campaigns" />
-          <div className="co-glass-list">
+          <div className="co-nav-list">
             {access.finance &&
               onViewFinances &&
               settingsRow(
@@ -1104,7 +1104,7 @@ export function SettingsView({
         {access.platformAdmin && onViewPlatform && (
           <Reveal as="section" index={2} className="space-y-2">
             <StickySectionHeader label="Platform (owner)" />
-            <div className="co-glass-list">
+            <div className="co-nav-list">
               {settingsRow(
                 "Platform console",
                 "Service fees, your fee balance and connected organizations",
@@ -1116,14 +1116,14 @@ export function SettingsView({
 
         <Reveal as="section" index={3} className="space-y-2">
           <StickySectionHeader label="Scanner & Door Access" />
-          <div className="co-glass-list">
+          <div className="co-nav-list">
             {settingsRow("Open Scanner", "Launch door scan mode on this device", onOpenScanner)}
           </div>
         </Reveal>
 
         <Reveal as="section" index={4} className="space-y-2">
           <StickySectionHeader label="Fan Store" />
-          <div className="co-glass-list">
+          <div className="co-nav-list">
             {(access.level === "owner" || access.level === "manager" || access.level === "full") &&
               settingsRow(
                 "Public page",
@@ -1146,7 +1146,7 @@ export function SettingsView({
 
         <Reveal as="section" index={5} className="space-y-2">
           <StickySectionHeader label="Data & App" />
-          <div className="co-glass-list">
+          <div className="co-nav-list">
             {onViewCRM &&
               settingsRow(
                 "Customer CRM",
@@ -1163,7 +1163,7 @@ export function SettingsView({
                 if (v) hapticFeedback("medium");
               },
             )}
-            <div className="co-glass-list-row">
+            <div className="co-nav-row">
               <div>
                 <p className="text-[14px] font-semibold text-white">Data Mode</p>
                 <p className="text-[12px] text-white/35 mt-0.5">

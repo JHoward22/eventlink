@@ -68,6 +68,15 @@ describe("fan event page", () => {
     expect(map.compareDocumentPosition(contact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(contact.getAttribute("href")).toBe(`mailto:hello@example.test?subject=${encodeURIComponent("Spring Clash")}`);
     fireEvent.click(map);
+    expect(screen.queryByRole("button", { name: "Close location" })).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Swipe down to close location" }),
+    ).toBeInTheDocument();
+    expect(
+      screen
+        .getAllByTitle("Map of Test Hall")
+        .some((mapFrame) => mapFrame.classList.contains("co-dark-google-map")),
+    ).toBe(true);
     const googleMaps = await screen.findByRole("link", { name: "Open in Google Maps" });
     expect(googleMaps).toHaveAttribute(
       "href",
@@ -83,6 +92,12 @@ describe("fan event page", () => {
         "123 Peachtree St NE, Atlanta, GA, US",
       ),
     );
+    fireEvent.click(screen.getByRole("button", { name: "Swipe down to close location" }));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Location for Test Hall" }),
+      ).not.toBeInTheDocument(),
+    );
   });
 
   it("has no tickets on the page itself, just one button to the ticket screen", async () => {
@@ -91,7 +106,10 @@ describe("fan event page", () => {
     expect(screen.queryByText("GA")).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/promo or presale code/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/View Location|Add to calendar/i)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Get tickets · from \$20\.00/ }));
+    const getTickets = screen.getByRole("button", { name: /Get tickets · from \$20\.00/ });
+    expect(getTickets).toHaveClass("co-fan-ticket-cta");
+    expect(getTickets).not.toHaveClass("w-full");
+    fireEvent.click(getTickets);
     expect(choose).toHaveBeenCalled();
     await screen.findByRole("button", { name: /View location/ });
   });
@@ -138,6 +156,7 @@ describe("ticket screen", () => {
     renderTickets();
     const code = screen.getByLabelText("Password, promo or presale code");
     const ga = screen.getByText("GA");
+    expect(ga.closest(".co-ticket-glass-tile")).not.toBeNull();
     expect(code.compareDocumentPosition(ga) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("General admission, standing room.")).toBeInTheDocument();
     expect(screen.getByText("Welcome drink")).toBeInTheDocument();

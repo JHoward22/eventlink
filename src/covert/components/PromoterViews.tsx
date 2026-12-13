@@ -1095,8 +1095,8 @@ export function PromoterLayout({
                 }}
                 className={`relative flex min-h-[38px] min-w-[38px] items-center justify-center rounded-full border transition-colors ${
                   unreadNotifs > 0
-                    ? "border-[#F5A524]/40 bg-[#F5A524]/10 text-[#F5A524]"
-                    : "border-white/10 bg-white/[0.05] text-white/50 hover:text-white/80"
+                    ? "border-white/80 bg-black text-white"
+                    : "border-white/70 bg-black text-white/90 hover:border-white hover:text-white"
                 }`}
               >
                 <Bell size={17} />
@@ -1772,14 +1772,11 @@ function EventManagementView({
   const mgmtTabs: { id: MgmtTab; label: string }[] = [
     { id: "overview", label: "Overview" },
     { id: "analytics", label: "Analytics" },
-    { id: "attendees", label: `Attendees (${tickets.length})` },
-    { id: "door", label: "Door" },
-    { id: "tickets", label: "Tickets" },
     { id: "orders", label: `Orders (${orders.length})` },
     { id: "marketing", label: "Marketing" },
-    { id: "team", label: "Team" },
-    { id: "settings", label: "Settings" },
+    { id: "settings", label: "More" },
   ];
+  const moreTabs: MgmtTab[] = ["attendees", "door", "tickets", "team", "settings"];
 
   return (
     <>
@@ -1792,7 +1789,7 @@ function EventManagementView({
               <div className="flex items-center gap-1.5">
                 {onOpenScanner && (
                   <Button
-                    variant="primary"
+                    variant="secondary"
                     size="sm"
                     onClick={onOpenScanner}
                     aria-label={`Scan tickets for ${event.name}`}
@@ -1856,7 +1853,9 @@ function EventManagementView({
                 key={t.id}
                 type="button"
                 onClick={() => setTab(t.id)}
-                className={tab === t.id ? "is-active" : ""}
+                className={
+                  tab === t.id || (t.id === "settings" && moreTabs.includes(tab)) ? "is-active" : ""
+                }
               >
                 {t.label}
               </button>
@@ -2666,145 +2665,184 @@ function EventManagementView({
             />
           )}
 
-          {/* Settings */}
+          {/* More */}
           {tab === "settings" && (
-            <div className="space-y-3">
-              <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[14px] font-bold text-white">
-                    {event.status === "Live"
-                      ? "Published"
-                      : event.pausedForReview
-                        ? "Paused"
-                        : "Draft"}
-                  </p>
-                  <p className="text-[12px] text-white/40 mt-0.5">
-                    {event.status === "Live"
-                      ? "Visible to ticket buyers"
-                      : event.pausedForReview
-                        ? "The date, time or venue changed in Covert OS. Review it, then publish again."
-                        : "Hidden from public"}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={publishBusy}
-                  onClick={async () => {
-                    // Wait for the save: the label flips only once the change is really saved.
-                    const next = event.status === "Live" ? "Draft" : "Live";
-                    setPublishBusy(true);
-                    try {
-                      await onUpdateEvent({ ...event, status: next });
-                      hapticFeedback("success");
-                      showToast(
-                        next === "Live"
-                          ? "Published. Tickets are on sale."
-                          : "Unpublished. The ticket page is hidden from fans.",
-                      );
-                    } catch (error) {
-                      hapticFeedback("error");
-                      showToast(
-                        error instanceof Error
-                          ? error.message
-                          : "Couldn't change the event. Try again.",
-                      );
-                    } finally {
-                      setPublishBusy(false);
-                    }
-                  }}
-                  className={`min-h-[38px] px-5 rounded-xl co-press text-[13px] font-bold transition-colors disabled:opacity-60 ${event.status === "Live" ? "bg-white/[0.08] border border-white/10 text-white" : "bg-[#F5A524] text-black"}`}
-                >
-                  {publishBusy ? "Saving…" : event.status === "Live" ? "Unpublish" : "Publish"}
+            <div className="space-y-6">
+              <nav className="co-nav-list" aria-label="Event management">
+                <button type="button" onClick={() => setTab("attendees")} className="co-nav-row">
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="block text-[16px] font-medium text-white">Attendees</span>
+                    <span className="block text-[12px] text-white/35">
+                      {tickets.length} {tickets.length === 1 ? "guest" : "guests"}
+                    </span>
+                  </span>
+                  <ChevronRight size={17} className="shrink-0 text-white/30" />
                 </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(fanLink);
-                  hapticFeedback("success");
-                  showToast("Ticket link copied!");
-                }}
-                className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4"
-              >
-                <div>
-                  <p className="text-[14px] font-semibold text-white text-left">Copy Ticket Link</p>
-                  <p className="text-[11px] text-white/35 mt-0.5 text-left font-mono break-all">
-                    {event.publicSlug || `/?event=${event.id}`}
-                  </p>
-                </div>
-                <Copy size={16} className="text-white/35 shrink-0" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setShowFanPreview(true)}
-                className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4"
-              >
-                <div>
-                  <p className="text-[14px] font-semibold text-white text-left">View Event Page</p>
-                  <p className="text-[12px] text-white/35 mt-0.5 text-left">
-                    Preview the fan-facing ticket store
-                  </p>
-                </div>
-                <Eye size={15} className="text-white/25 shrink-0" />
-              </button>
-
-              <button
-                type="button"
-                onClick={onEditEvent}
-                className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4"
-              >
-                <p className="text-[14px] font-semibold text-white">Edit Event Details</p>
-                <ChevronRight size={16} className="text-white/35" />
-              </button>
-
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                className="w-full flex items-center justify-between gap-3 rounded-2xl border border-white/[0.07] bg-[#111] p-4"
-              >
-                <p className="text-[14px] font-semibold text-white">Export Attendee List</p>
-                <ChevronRight size={16} className="text-white/35" />
-              </button>
-
-              {!showCancelConfirm ? (
-                <button
-                  type="button"
-                  onClick={() => setShowCancelConfirm(true)}
-                  className="w-full flex items-center justify-between gap-3 rounded-2xl border border-[#F87171]/20 bg-[#F87171]/[0.05] p-4"
-                >
-                  <p className="text-[14px] font-semibold text-[#F87171]">Cancel Event</p>
-                  <ChevronRight size={16} className="text-[#F87171]/50" />
+                <button type="button" onClick={() => setTab("door")} className="co-nav-row">
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="block text-[16px] font-medium text-white">Door</span>
+                    <span className="block text-[12px] text-white/35">
+                      Scanner, guest list and entry log
+                    </span>
+                  </span>
+                  <ChevronRight size={17} className="shrink-0 text-white/30" />
                 </button>
-              ) : (
-                <Card className="space-y-3">
-                  <p className="text-[13px] font-semibold text-white">Cancel "{event.name}"?</p>
-                  <p className="text-[12px] text-white/50">
-                    This marks the event as ended. Issued tickets are unaffected.
-                  </p>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setShowCancelConfirm(false)}
-                      className="flex-1 min-h-[40px] rounded-xl co-press bg-white/[0.07] text-[13px] font-semibold text-white"
-                    >
-                      Keep
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        onUpdateEvent({ ...event, status: "Ended" });
-                        showToast("Event cancelled.");
-                        setShowCancelConfirm(false);
-                      }}
-                      className="flex-1 min-h-[40px] rounded-xl co-press bg-[#F87171]/20 text-[13px] font-semibold text-[#F87171]"
-                    >
-                      Cancel Event
-                    </button>
+                <button type="button" onClick={() => setTab("tickets")} className="co-nav-row">
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="block text-[16px] font-medium text-white">Tickets</span>
+                    <span className="block text-[12px] text-white/35">
+                      Ticket types and promo codes
+                    </span>
+                  </span>
+                  <ChevronRight size={17} className="shrink-0 text-white/30" />
+                </button>
+                <button type="button" onClick={() => setTab("team")} className="co-nav-row">
+                  <span className="min-w-0 flex-1 text-left">
+                    <span className="block text-[16px] font-medium text-white">Team</span>
+                    <span className="block text-[12px] text-white/35">
+                      Event access and door crew
+                    </span>
+                  </span>
+                  <ChevronRight size={17} className="shrink-0 text-white/30" />
+                </button>
+              </nav>
+
+              <section className="space-y-4" aria-label="Event settings">
+                <div className="rounded-2xl border border-white/[0.07] bg-[#111] p-4 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[14px] font-bold text-white">
+                      {event.status === "Live"
+                        ? "Published"
+                        : event.pausedForReview
+                          ? "Paused"
+                          : "Draft"}
+                    </p>
+                    <p className="text-[12px] text-white/40 mt-0.5">
+                      {event.status === "Live"
+                        ? "Visible to ticket buyers"
+                        : event.pausedForReview
+                          ? "The date, time or venue changed in Covert OS. Review it, then publish again."
+                          : "Hidden from public"}
+                    </p>
                   </div>
-                </Card>
-              )}
+                  <button
+                    type="button"
+                    disabled={publishBusy}
+                    onClick={async () => {
+                      // Wait for the save: the label flips only once the change is really saved.
+                      const next = event.status === "Live" ? "Draft" : "Live";
+                      setPublishBusy(true);
+                      try {
+                        await onUpdateEvent({ ...event, status: next });
+                        hapticFeedback("success");
+                        showToast(
+                          next === "Live"
+                            ? "Published. Tickets are on sale."
+                            : "Unpublished. The ticket page is hidden from fans.",
+                        );
+                      } catch (error) {
+                        hapticFeedback("error");
+                        showToast(
+                          error instanceof Error
+                            ? error.message
+                            : "Couldn't change the event. Try again.",
+                        );
+                      } finally {
+                        setPublishBusy(false);
+                      }
+                    }}
+                    className={`min-h-[38px] px-5 rounded-xl co-press text-[13px] font-bold transition-colors disabled:opacity-60 ${event.status === "Live" ? "bg-white/[0.08] border border-white/10 text-white" : "bg-[#F5A524] text-black"}`}
+                  >
+                    {publishBusy ? "Saving…" : event.status === "Live" ? "Unpublish" : "Publish"}
+                  </button>
+                </div>
+
+                <nav className="co-nav-list" aria-label="Event actions">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(fanLink);
+                      hapticFeedback("success");
+                      showToast("Ticket link copied!");
+                    }}
+                    className="co-nav-row"
+                  >
+                    <div>
+                      <p className="text-[14px] font-semibold text-white text-left">
+                        Copy Ticket Link
+                      </p>
+                      <p className="text-[11px] text-white/35 mt-0.5 text-left font-mono break-all">
+                        {event.publicSlug || `/?event=${event.id}`}
+                      </p>
+                    </div>
+                    <ChevronRight size={17} className="shrink-0 text-white/30" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowFanPreview(true)}
+                    className="co-nav-row"
+                  >
+                    <div>
+                      <p className="text-[14px] font-semibold text-white text-left">
+                        View Event Page
+                      </p>
+                      <p className="text-[12px] text-white/35 mt-0.5 text-left">
+                        Preview the fan-facing ticket store
+                      </p>
+                    </div>
+                    <ChevronRight size={17} className="shrink-0 text-white/30" />
+                  </button>
+
+                  <button type="button" onClick={onEditEvent} className="co-nav-row">
+                    <p className="text-[14px] font-semibold text-white">Edit Event Details</p>
+                    <ChevronRight size={16} className="text-white/35" />
+                  </button>
+
+                  <button type="button" onClick={handleExportCsv} className="co-nav-row">
+                    <p className="text-[14px] font-semibold text-white">Export Attendee List</p>
+                    <ChevronRight size={16} className="text-white/35" />
+                  </button>
+                </nav>
+
+                {!showCancelConfirm ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowCancelConfirm(true)}
+                    className="w-full flex items-center justify-between gap-3 rounded-2xl border border-[#F87171]/20 bg-[#F87171]/[0.05] p-4"
+                  >
+                    <p className="text-[14px] font-semibold text-[#F87171]">Cancel Event</p>
+                    <ChevronRight size={16} className="text-[#F87171]/50" />
+                  </button>
+                ) : (
+                  <Card className="space-y-3">
+                    <p className="text-[13px] font-semibold text-white">Cancel "{event.name}"?</p>
+                    <p className="text-[12px] text-white/50">
+                      This marks the event as ended. Issued tickets are unaffected.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setShowCancelConfirm(false)}
+                        className="flex-1 min-h-[40px] rounded-xl co-press bg-white/[0.07] text-[13px] font-semibold text-white"
+                      >
+                        Keep
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateEvent({ ...event, status: "Ended" });
+                          showToast("Event cancelled.");
+                          setShowCancelConfirm(false);
+                        }}
+                        className="flex-1 min-h-[40px] rounded-xl co-press bg-[#F87171]/20 text-[13px] font-semibold text-[#F87171]"
+                      >
+                        Cancel Event
+                      </button>
+                    </div>
+                  </Card>
+                )}
+              </section>
             </div>
           )}
         </div>
