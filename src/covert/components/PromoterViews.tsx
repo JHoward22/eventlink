@@ -96,6 +96,13 @@ import { PlatformAdminView } from "./PlatformAdminView";
 import { getTicketingService } from "../services";
 import type { DirectMessageInput } from "../domain/contracts";
 import { formatDateTime, formatEventWhen } from "../dates";
+import {
+  backOrReplaceUiHistory,
+  pushUiHistory,
+  replaceUiHistory,
+  uiHistoryEntry,
+  uiHistoryScope,
+} from "../uiHistory";
 
 const compactMoney = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -106,6 +113,19 @@ const compactMoney = new Intl.NumberFormat("en-US", {
 
 export type EventPrimaryTab = "overview" | "analytics" | "orders" | "marketing";
 const EVENT_PRIMARY_TABS: EventPrimaryTab[] = ["overview", "analytics", "orders", "marketing"];
+
+type PromoterHistoryView = {
+  page: "create-event" | "event-stats" | "customer-profile";
+  eventId?: string;
+  customerId?: string;
+};
+
+type EventManagementHistoryView = {
+  eventId: string;
+  tab: EventPrimaryTab | "attendees" | "door" | "tickets" | "team";
+  page: "event" | "more" | "detail";
+  detailPage?: "attendees" | "door" | "tickets" | "team";
+};
 
 export function eventTabFromSwipe(
   tab: EventPrimaryTab,
@@ -224,6 +244,49 @@ export function PromoterLayout({
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [eventFilter, setEventFilter] = useState<"Upcoming" | "Past">("Upcoming");
   const [eventQuery, setEventQuery] = useState("");
+
+  const applyPromoterHistory = (view: PromoterHistoryView | null) => {
+    setSubPage(view?.page ?? null);
+    setViewingEventId(view?.eventId ?? null);
+    setViewingCustomerId(view?.customerId ?? null);
+    if (view?.page === "create-event") {
+      setEditingEvent(
+        view.eventId ? events.find((event) => event.id === view.eventId) || null : null,
+      );
+    } else {
+      setEditingEvent(null);
+    }
+  };
+
+  const openPromoterPage = (view: PromoterHistoryView) => {
+    pushUiHistory("promoter", view);
+    applyPromoterHistory(view);
+  };
+
+  const closePromoterPage = () =>
+    backOrReplaceUiHistory("promoter", null, () => applyPromoterHistory(null));
+
+  useEffect(() => {
+    const restore = () => {
+      const promoterView = uiHistoryEntry<PromoterHistoryView>("promoter");
+      if (promoterView) {
+        applyPromoterHistory(promoterView);
+        return;
+      }
+      const eventView = uiHistoryEntry<EventManagementHistoryView>("event-management");
+      if (eventView) {
+        setSubPage("event-stats");
+        setViewingEventId(eventView.eventId);
+        setViewingCustomerId(null);
+        setEditingEvent(null);
+        return;
+      }
+      if (!uiHistoryScope()) applyPromoterHistory(null);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [events]);
   const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [overviewRange, setOverviewRange] = useState<"1d" | "7d" | "30d" | "all">("30d");
 
@@ -324,9 +387,8 @@ export function PromoterLayout({
     );
     const openDoor = () => {
       if (!eventId) return;
-      setViewingEventId(eventId);
       setEventInitialTab("door");
-      setSubPage("event-stats");
+      openPromoterPage({ page: "event-stats", eventId });
     };
     if (outcome === "callback" && code && state) {
       getTicketingService()
@@ -342,7 +404,7 @@ export function PromoterLayout({
     }
     showToast(`Eventbrite didn't connect${reason ? `: ${reason}` : "."}`);
     openDoor();
-  }, [events, showToast]);
+  }, [events, showToast, openPromoterPage]);
   // Orders › Message buyers and Fans › Message open Campaigns › New with those people (or segment).
   const [campaignPreset, setCampaignPreset] = useState<{
     fanIds?: string[];
@@ -359,8 +421,7 @@ export function PromoterLayout({
   // Managers create the canonical event here with the same wizard as Covert OS.
   const canCreateEvents = access.canManageTeam;
   const openNewEvent = () => {
-    setEditingEvent(null);
-    setSubPage("create-event");
+    openPromoterPage({ page: "create-event" });
   };
   const unreadNotifs = notifications.filter((n) => !n.isRead).length;
 
@@ -573,8 +634,7 @@ export function PromoterLayout({
         <button
           type="button"
           onClick={() => {
-            setEditingEvent(null);
-            setSubPage("create-event");
+            openPromoterPage({ page: "create-event" });
           }}
           className="w-full py-2.5 rounded-xl co-press co-action-neutral flex flex-col items-center justify-center gap-1"
         >
@@ -683,8 +743,7 @@ export function PromoterLayout({
             if (created) setEditingEvent(created);
           }}
           onClose={() => {
-            setSubPage(null);
-            setEditingEvent(null);
+            closePromoterPage();
           }}
           onDone={(_eventId, saved, created) => {
             setSubPage(null);
@@ -721,13 +780,11 @@ export function PromoterLayout({
           crew={crew}
           onUpdateEvent={onUpdateEvent}
           onEditEvent={() => {
-            setEditingEvent(viewingEvent);
-            setSubPage("create-event");
+            openPromoterPage({ page: "create-event", eventId: viewingEvent.id });
           }}
           onBack={() => {
-            setSubPage(null);
-            setViewingEventId(null);
             setEventInitialTab(undefined);
+            closePromoterPage();
           }}
           initialTab={eventInitialTab}
           showToast={showToast}
@@ -753,8 +810,7 @@ export function PromoterLayout({
           showToast={showToast}
           onMessage={(fanId, name) => messageFans([fanId], name)}
           onBack={() => {
-            setSubPage(null);
-            setViewingCustomerId(null);
+            closePromoterPage();
           }}
         />
       );
@@ -872,8 +928,7 @@ export function PromoterLayout({
       return (
         <FanListView
           onSelectFan={(fanId) => {
-            setViewingCustomerId(fanId);
-            setSubPage("customer-profile");
+            openPromoterPage({ page: "customer-profile", customerId: fanId });
           }}
           onMessageFans={messageFans}
           onMessageSegment={(filter, label) => {
@@ -982,8 +1037,7 @@ export function PromoterLayout({
                   <div
                     key={ev.id}
                     onClick={() => {
-                      setViewingEventId(ev.id);
-                      setSubPage("event-stats");
+                      openPromoterPage({ page: "event-stats", eventId: ev.id });
                     }}
                     // Phones: picture on top. Tablets and computers: one compact row, picture left.
                     className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform md:flex md:items-stretch"
@@ -1050,8 +1104,7 @@ export function PromoterLayout({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setViewingEventId(ev.id);
-                            setSubPage("event-stats");
+                            openPromoterPage({ page: "event-stats", eventId: ev.id });
                           }}
                           className="text-[13px] font-semibold text-[#F5A524]"
                         >
@@ -1135,8 +1188,7 @@ export function PromoterLayout({
                   <div
                     onClick={() => {
                       hapticFeedback("medium");
-                      setViewingEventId(nextEvent.id);
-                      setSubPage("event-stats");
+                      openPromoterPage({ page: "event-stats", eventId: nextEvent.id });
                     }}
                     className="cursor-pointer overflow-hidden rounded-2xl border border-white/[0.07] bg-[#111111] active:scale-[0.99] transition-transform"
                   >
@@ -1196,8 +1248,7 @@ export function PromoterLayout({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            setViewingEventId(nextEvent.id);
-                            setSubPage("event-stats");
+                            openPromoterPage({ page: "event-stats", eventId: nextEvent.id });
                           }}
                           className="text-[13px] font-semibold text-[#F5A524]"
                         >
@@ -1611,19 +1662,54 @@ function EventManagementView({
   covertOsBaseUrl?: string | undefined;
 }) {
   type MgmtTab =
-    | "overview"
-    | "analytics"
-    | "attendees"
-    | "door"
-    | "tickets"
-    | "orders"
-    | "marketing"
-    | "team";
+    "overview" | "analytics" | "attendees" | "door" | "tickets" | "orders" | "marketing" | "team";
   type MgmtNavTab = MgmtTab | "more";
   type DetailPage = "attendees" | "door" | "tickets" | "team";
-  const [tab, setTab] = useState<MgmtTab>(initialTab ?? "overview");
-  const [detailPage, setDetailPage] = useState<DetailPage | null>(initialTab ?? null);
-  const [moreOpen, setMoreOpen] = useState(false);
+  const savedHistory = uiHistoryEntry<EventManagementHistoryView>("event-management");
+  const savedEventHistory = savedHistory?.eventId === event.id ? savedHistory : null;
+  const [tab, setTab] = useState<MgmtTab>(savedEventHistory?.tab ?? initialTab ?? "overview");
+  const [detailPage, setDetailPage] = useState<DetailPage | null>(
+    savedEventHistory?.detailPage ?? initialTab ?? null,
+  );
+  const [moreOpen, setMoreOpen] = useState(savedEventHistory?.page === "more");
+
+  const applyEventHistory = (view: EventManagementHistoryView) => {
+    if (view.eventId !== event.id) return;
+    setTab(view.tab);
+    setDetailPage(view.page === "detail" ? view.detailPage || null : null);
+    setMoreOpen(view.page === "more");
+  };
+
+  const eventBaseView = (): EventManagementHistoryView => ({
+    eventId: event.id,
+    tab: initialTab ?? "overview",
+    page: initialTab ? "detail" : "event",
+    ...(initialTab ? { detailPage: initialTab } : {}),
+  });
+
+  const openEventHistory = (view: EventManagementHistoryView) => {
+    pushUiHistory("event-management", view);
+    applyEventHistory(view);
+  };
+
+  const backEventHistory = (fallback: EventManagementHistoryView, onFallback?: () => void) =>
+    backOrReplaceUiHistory("event-management", fallback, (view) => {
+      applyEventHistory(view);
+      onFallback?.();
+    });
+
+  useEffect(() => {
+    const existing = uiHistoryEntry<EventManagementHistoryView>("event-management");
+    if (!existing || existing.eventId !== event.id)
+      replaceUiHistory("event-management", eventBaseView());
+    const restore = () => {
+      const view = uiHistoryEntry<EventManagementHistoryView>("event-management");
+      if (view?.eventId === event.id) applyEventHistory(view);
+    };
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [event.id]);
 
   const [newPromo, setNewPromo] = useState({
     code: "",
@@ -1773,7 +1859,9 @@ function EventManagementView({
   const swipeStartRef = useRef<{ x: number; y: number } | null>(null);
   const handleTabTouchStart = (touchEvent: React.TouchEvent<HTMLDivElement>) => {
     const target = touchEvent.target as HTMLElement;
-    if (target.closest("button, a, input, textarea, select, [role='dialog'], [data-no-tab-swipe]")) {
+    if (
+      target.closest("button, a, input, textarea, select, [role='dialog'], [data-no-tab-swipe]")
+    ) {
       swipeStartRef.current = null;
       return;
     }
@@ -1816,16 +1904,12 @@ function EventManagementView({
                 }[detailPage]
               }
               subtitle={event.name}
-              onBack={() => {
-                setDetailPage(null);
-                setTab("overview");
-                setMoreOpen(true);
-              }}
+              onBack={() => backEventHistory({ eventId: event.id, tab: "overview", page: "more" })}
             />
           ) : (
             <MobileHeader
               title={event.name}
-              onBack={onBack}
+              onBack={() => backEventHistory(eventBaseView(), onBack)}
               rightAction={
                 <div className="flex items-center gap-1.5">
                   {onOpenScanner && (
@@ -1852,35 +1936,35 @@ function EventManagementView({
           <>
             {/* Event hero scrolls away naturally so pinning the tabs never changes layout height. */}
             <div className="-mx-4">
-          <div className="relative h-[200px] overflow-hidden">
-            <EventImage
-              src={resolveEventImage(event.image)}
-              alt={event.name}
-              className="w-full h-full object-cover"
-            />
-            <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-            <div className="absolute bottom-3 left-4 right-4">
-              <span
-                className={`inline-flex items-center gap-1.5 text-[11px] font-bold mb-1 ${
-                  event.status === "Live" && !event.isPast ? "text-[#56D99F]" : "text-white/50"
-                }`}
-              >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full ${event.status === "Live" && !event.isPast ? "bg-[#56D99F]" : "bg-white/30"}`}
+              <div className="relative h-[200px] overflow-hidden">
+                <EventImage
+                  src={resolveEventImage(event.image)}
+                  alt={event.name}
+                  className="w-full h-full object-cover"
                 />
-                {event.isPast ? "Past" : event.status}
-              </span>
-              <h2 className="font-display-title text-2xl font-extrabold text-white leading-tight">
-                {event.name}
-              </h2>
-              {(event.date || event.venue) && (
-                <p className="text-[12px] text-white/50 mt-0.5">
-                  {formatEventWhen(event)}
-                  {event.venue ? ` · ${event.venue}` : ""}
-                </p>
-              )}
-            </div>
-          </div>
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
+                <div className="absolute bottom-3 left-4 right-4">
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[11px] font-bold mb-1 ${
+                      event.status === "Live" && !event.isPast ? "text-[#56D99F]" : "text-white/50"
+                    }`}
+                  >
+                    <span
+                      className={`w-1.5 h-1.5 rounded-full ${event.status === "Live" && !event.isPast ? "bg-[#56D99F]" : "bg-white/30"}`}
+                    />
+                    {event.isPast ? "Past" : event.status}
+                  </span>
+                  <h2 className="font-display-title text-2xl font-extrabold text-white leading-tight">
+                    {event.name}
+                  </h2>
+                  {(event.date || event.venue) && (
+                    <p className="text-[12px] text-white/50 mt-0.5">
+                      {formatEventWhen(event)}
+                      {event.venue ? ` · ${event.venue}` : ""}
+                    </p>
+                  )}
+                </div>
+              </div>
             </div>
 
             {/* Sticky horizontal tab bar */}
@@ -1895,7 +1979,7 @@ function EventManagementView({
                     type="button"
                     onClick={() => {
                       if (t.id === "more") {
-                        setMoreOpen(true);
+                        openEventHistory({ eventId: event.id, tab, page: "more" });
                         return;
                       }
                       setTab(t.id);
@@ -2735,222 +2819,244 @@ function EventManagementView({
                     <MobileHeader
                       title="More"
                       subtitle={event.name}
-                      onBack={() => setMoreOpen(false)}
+                      onBack={() => backEventHistory({ eventId: event.id, tab, page: "event" })}
                     />
                   }
                 >
                   <div className="space-y-6 pt-2">
-              <nav className="co-nav-list" aria-label="Event management">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("attendees");
-                    setDetailPage("attendees");
-                    setMoreOpen(false);
-                  }}
-                  className="co-nav-row"
-                >
-                  <span className="min-w-0 flex-1 text-left">
-                    <span className="block text-[16px] font-medium text-white">Attendees</span>
-                    <span className="block text-[12px] text-white/35">
-                      {tickets.length} {tickets.length === 1 ? "guest" : "guests"}
-                    </span>
-                  </span>
-                  <ChevronRight size={17} className="shrink-0 text-white/30" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("door");
-                    setDetailPage("door");
-                    setMoreOpen(false);
-                  }}
-                  className="co-nav-row"
-                >
-                  <span className="min-w-0 flex-1 text-left">
-                    <span className="block text-[16px] font-medium text-white">Door</span>
-                    <span className="block text-[12px] text-white/35">
-                      Scanner, guest list and entry log
-                    </span>
-                  </span>
-                  <ChevronRight size={17} className="shrink-0 text-white/30" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("tickets");
-                    setDetailPage("tickets");
-                    setMoreOpen(false);
-                  }}
-                  className="co-nav-row"
-                >
-                  <span className="min-w-0 flex-1 text-left">
-                    <span className="block text-[16px] font-medium text-white">Tickets</span>
-                    <span className="block text-[12px] text-white/35">
-                      Ticket types and promo codes
-                    </span>
-                  </span>
-                  <ChevronRight size={17} className="shrink-0 text-white/30" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("team");
-                    setDetailPage("team");
-                    setMoreOpen(false);
-                  }}
-                  className="co-nav-row"
-                >
-                  <span className="min-w-0 flex-1 text-left">
-                    <span className="block text-[16px] font-medium text-white">Team</span>
-                    <span className="block text-[12px] text-white/35">
-                      Event access and door crew
-                    </span>
-                  </span>
-                  <ChevronRight size={17} className="shrink-0 text-white/30" />
-                </button>
-              </nav>
-
-              <section className="space-y-4" aria-label="Event settings">
-                <div className="rounded-2xl bg-[#111] p-4 flex items-center justify-between gap-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]">
-                  <div>
-                    <p className="text-[14px] font-bold text-white">
-                      {event.status === "Live"
-                        ? "Published"
-                        : event.pausedForReview
-                          ? "Paused"
-                          : "Draft"}
-                    </p>
-                    <p className="text-[12px] text-white/40 mt-0.5">
-                      {event.status === "Live"
-                        ? "Visible to ticket buyers"
-                        : event.pausedForReview
-                          ? "The date, time or venue changed in Covert OS. Review it, then publish again."
-                          : "Hidden from public"}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={publishBusy}
-                    onClick={async () => {
-                      // Wait for the save: the label flips only once the change is really saved.
-                      const next = event.status === "Live" ? "Draft" : "Live";
-                      setPublishBusy(true);
-                      try {
-                        await onUpdateEvent({ ...event, status: next });
-                        hapticFeedback("success");
-                        showToast(
-                          next === "Live"
-                            ? "Published. Tickets are on sale."
-                            : "Unpublished. The ticket page is hidden from fans.",
-                        );
-                      } catch (error) {
-                        hapticFeedback("error");
-                        showToast(
-                          error instanceof Error
-                            ? error.message
-                            : "Couldn't change the event. Try again.",
-                        );
-                      } finally {
-                        setPublishBusy(false);
-                      }
-                    }}
-                    className={`min-h-[38px] rounded-xl px-5 text-[13px] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors hover:bg-white/[0.12] disabled:opacity-60 co-press ${
-                      event.status === "Live"
-                        ? "border border-white/15 bg-transparent"
-                        : "border-0 bg-white/[0.08]"
-                    }`}
-                  >
-                    {publishBusy ? "Saving…" : event.status === "Live" ? "Unpublish" : "Publish"}
-                  </button>
-                </div>
-
-                <nav className="co-nav-list" aria-label="Event actions">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(fanLink);
-                      hapticFeedback("success");
-                      showToast("Ticket link copied!");
-                    }}
-                    className="co-nav-row"
-                  >
-                    <div>
-                      <p className="text-[14px] font-semibold text-white text-left">
-                        Copy Ticket Link
-                      </p>
-                      <p className="text-[11px] text-white/35 mt-0.5 text-left font-mono break-all">
-                        {event.publicSlug || `/?event=${event.id}`}
-                      </p>
-                    </div>
-                    <ChevronRight size={17} className="shrink-0 text-white/30" />
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setShowFanPreview(true)}
-                    className="co-nav-row"
-                  >
-                    <div>
-                      <p className="text-[14px] font-semibold text-white text-left">
-                        View Event Page
-                      </p>
-                      <p className="text-[12px] text-white/35 mt-0.5 text-left">
-                        Preview the fan-facing ticket store
-                      </p>
-                    </div>
-                    <ChevronRight size={17} className="shrink-0 text-white/30" />
-                  </button>
-
-                  <button type="button" onClick={onEditEvent} className="co-nav-row">
-                    <p className="text-[14px] font-semibold text-white">Edit Event Details</p>
-                    <ChevronRight size={16} className="text-white/35" />
-                  </button>
-
-                  <button type="button" onClick={handleExportCsv} className="co-nav-row">
-                    <p className="text-[14px] font-semibold text-white">Export Attendee List</p>
-                    <ChevronRight size={16} className="text-white/35" />
-                  </button>
-                </nav>
-
-                {!showCancelConfirm ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowCancelConfirm(true)}
-                    className="w-full flex items-center justify-between gap-3 rounded-2xl border border-[#F87171]/20 bg-[#F87171]/[0.05] p-4"
-                  >
-                    <p className="text-[14px] font-semibold text-[#F87171]">Cancel Event</p>
-                    <ChevronRight size={16} className="text-[#F87171]/50" />
-                  </button>
-                ) : (
-                  <Card className="space-y-3">
-                    <p className="text-[13px] font-semibold text-white">Cancel "{event.name}"?</p>
-                    <p className="text-[12px] text-white/50">
-                      This marks the event as ended. Issued tickets are unaffected.
-                    </p>
-                    <div className="flex gap-2">
+                    <nav className="co-nav-list" aria-label="Event management">
                       <button
                         type="button"
-                        onClick={() => setShowCancelConfirm(false)}
-                        className="flex-1 min-h-[40px] rounded-xl co-press bg-white/[0.07] text-[13px] font-semibold text-white"
+                        onClick={() => {
+                          openEventHistory({
+                            eventId: event.id,
+                            tab: "attendees",
+                            page: "detail",
+                            detailPage: "attendees",
+                          });
+                        }}
+                        className="co-nav-row"
                       >
-                        Keep
+                        <span className="min-w-0 flex-1 text-left">
+                          <span className="block text-[16px] font-medium text-white">
+                            Attendees
+                          </span>
+                          <span className="block text-[12px] text-white/35">
+                            {tickets.length} {tickets.length === 1 ? "guest" : "guests"}
+                          </span>
+                        </span>
+                        <ChevronRight size={17} className="shrink-0 text-white/30" />
                       </button>
                       <button
                         type="button"
                         onClick={() => {
-                          onUpdateEvent({ ...event, status: "Ended" });
-                          showToast("Event cancelled.");
-                          setShowCancelConfirm(false);
+                          openEventHistory({
+                            eventId: event.id,
+                            tab: "door",
+                            page: "detail",
+                            detailPage: "door",
+                          });
                         }}
-                        className="flex-1 min-h-[40px] rounded-xl co-press bg-[#F87171]/20 text-[13px] font-semibold text-[#F87171]"
+                        className="co-nav-row"
                       >
-                        Cancel Event
+                        <span className="min-w-0 flex-1 text-left">
+                          <span className="block text-[16px] font-medium text-white">Door</span>
+                          <span className="block text-[12px] text-white/35">
+                            Scanner, guest list and entry log
+                          </span>
+                        </span>
+                        <ChevronRight size={17} className="shrink-0 text-white/30" />
                       </button>
-                    </div>
-                  </Card>
-                )}
-              </section>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openEventHistory({
+                            eventId: event.id,
+                            tab: "tickets",
+                            page: "detail",
+                            detailPage: "tickets",
+                          });
+                        }}
+                        className="co-nav-row"
+                      >
+                        <span className="min-w-0 flex-1 text-left">
+                          <span className="block text-[16px] font-medium text-white">Tickets</span>
+                          <span className="block text-[12px] text-white/35">
+                            Ticket types and promo codes
+                          </span>
+                        </span>
+                        <ChevronRight size={17} className="shrink-0 text-white/30" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          openEventHistory({
+                            eventId: event.id,
+                            tab: "team",
+                            page: "detail",
+                            detailPage: "team",
+                          });
+                        }}
+                        className="co-nav-row"
+                      >
+                        <span className="min-w-0 flex-1 text-left">
+                          <span className="block text-[16px] font-medium text-white">Team</span>
+                          <span className="block text-[12px] text-white/35">
+                            Event access and door crew
+                          </span>
+                        </span>
+                        <ChevronRight size={17} className="shrink-0 text-white/30" />
+                      </button>
+                    </nav>
+
+                    <section className="space-y-4" aria-label="Event settings">
+                      <div className="rounded-2xl bg-[#111] p-4 flex items-center justify-between gap-3 shadow-[inset_0_1px_0_rgba(255,255,255,0.035)]">
+                        <div>
+                          <p className="text-[14px] font-bold text-white">
+                            {event.status === "Live"
+                              ? "Published"
+                              : event.pausedForReview
+                                ? "Paused"
+                                : "Draft"}
+                          </p>
+                          <p className="text-[12px] text-white/40 mt-0.5">
+                            {event.status === "Live"
+                              ? "Visible to ticket buyers"
+                              : event.pausedForReview
+                                ? "The date, time or venue changed in Covert OS. Review it, then publish again."
+                                : "Hidden from public"}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={publishBusy}
+                          onClick={async () => {
+                            // Wait for the save: the label flips only once the change is really saved.
+                            const next = event.status === "Live" ? "Draft" : "Live";
+                            setPublishBusy(true);
+                            try {
+                              await onUpdateEvent({ ...event, status: next });
+                              hapticFeedback("success");
+                              showToast(
+                                next === "Live"
+                                  ? "Published. Tickets are on sale."
+                                  : "Unpublished. The ticket page is hidden from fans.",
+                              );
+                            } catch (error) {
+                              hapticFeedback("error");
+                              showToast(
+                                error instanceof Error
+                                  ? error.message
+                                  : "Couldn't change the event. Try again.",
+                              );
+                            } finally {
+                              setPublishBusy(false);
+                            }
+                          }}
+                          className={`min-h-[38px] rounded-xl px-5 text-[13px] font-bold text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] transition-colors hover:bg-white/[0.12] disabled:opacity-60 co-press ${
+                            event.status === "Live"
+                              ? "border border-white/15 bg-transparent"
+                              : "border-0 bg-white/[0.08]"
+                          }`}
+                        >
+                          {publishBusy
+                            ? "Saving…"
+                            : event.status === "Live"
+                              ? "Unpublish"
+                              : "Publish"}
+                        </button>
+                      </div>
+
+                      <nav className="co-nav-list" aria-label="Event actions">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            navigator.clipboard?.writeText(fanLink);
+                            hapticFeedback("success");
+                            showToast("Ticket link copied!");
+                          }}
+                          className="co-nav-row"
+                        >
+                          <div>
+                            <p className="text-[14px] font-semibold text-white text-left">
+                              Copy Ticket Link
+                            </p>
+                            <p className="text-[11px] text-white/35 mt-0.5 text-left font-mono break-all">
+                              {event.publicSlug || `/?event=${event.id}`}
+                            </p>
+                          </div>
+                          <ChevronRight size={17} className="shrink-0 text-white/30" />
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowFanPreview(true)}
+                          className="co-nav-row"
+                        >
+                          <div>
+                            <p className="text-[14px] font-semibold text-white text-left">
+                              View Event Page
+                            </p>
+                            <p className="text-[12px] text-white/35 mt-0.5 text-left">
+                              Preview the fan-facing ticket store
+                            </p>
+                          </div>
+                          <ChevronRight size={17} className="shrink-0 text-white/30" />
+                        </button>
+
+                        <button type="button" onClick={onEditEvent} className="co-nav-row">
+                          <p className="text-[14px] font-semibold text-white">Edit Event Details</p>
+                          <ChevronRight size={16} className="text-white/35" />
+                        </button>
+
+                        <button type="button" onClick={handleExportCsv} className="co-nav-row">
+                          <p className="text-[14px] font-semibold text-white">
+                            Export Attendee List
+                          </p>
+                          <ChevronRight size={16} className="text-white/35" />
+                        </button>
+                      </nav>
+
+                      {!showCancelConfirm ? (
+                        <button
+                          type="button"
+                          onClick={() => setShowCancelConfirm(true)}
+                          className="w-full flex items-center justify-between gap-3 rounded-2xl border border-[#F87171]/20 bg-[#F87171]/[0.05] p-4"
+                        >
+                          <p className="text-[14px] font-semibold text-[#F87171]">Cancel Event</p>
+                          <ChevronRight size={16} className="text-[#F87171]/50" />
+                        </button>
+                      ) : (
+                        <Card className="space-y-3">
+                          <p className="text-[13px] font-semibold text-white">
+                            Cancel "{event.name}"?
+                          </p>
+                          <p className="text-[12px] text-white/50">
+                            This marks the event as ended. Issued tickets are unaffected.
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setShowCancelConfirm(false)}
+                              className="flex-1 min-h-[40px] rounded-xl co-press bg-white/[0.07] text-[13px] font-semibold text-white"
+                            >
+                              Keep
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onUpdateEvent({ ...event, status: "Ended" });
+                                showToast("Event cancelled.");
+                                setShowCancelConfirm(false);
+                              }}
+                              className="flex-1 min-h-[40px] rounded-xl co-press bg-[#F87171]/20 text-[13px] font-semibold text-[#F87171]"
+                            >
+                              Cancel Event
+                            </button>
+                          </div>
+                        </Card>
+                      )}
+                    </section>
                   </div>
                 </MobileScreen>
               </motion.div>

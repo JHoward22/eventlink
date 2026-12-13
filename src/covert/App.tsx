@@ -60,6 +60,7 @@ function ScreenLoader() {
 }
 import type { User } from "@supabase/supabase-js";
 import type { DirectMessageInput } from "./domain/contracts";
+import { clearUiHistoryState } from "./uiHistory";
 
 const EMPTY_PROVIDER_STATE: ProviderState = {
   dataMode: "mock",
@@ -474,7 +475,7 @@ export default function App() {
 
   /** Swap the address without adding a Back step (used when sending someone to their screens). */
   const replaceRoute = (path: string) => {
-    window.history.replaceState(window.history.state, "", path);
+    window.history.replaceState(clearUiHistoryState(window.history.state), "", path);
     window.dispatchEvent(new PopStateEvent("popstate"));
   };
 
@@ -483,7 +484,11 @@ export default function App() {
     const depth = Number(
       (window.history.state as { covertDepth?: number } | null)?.covertDepth ?? 0,
     );
-    window.history.pushState({ covertDepth: depth + 1 }, "", path);
+    window.history.pushState(
+      { ...clearUiHistoryState(window.history.state), covertDepth: depth + 1 },
+      "",
+      path,
+    );
     window.dispatchEvent(new PopStateEvent("popstate"));
   };
 

@@ -15,7 +15,9 @@ const tiers = [
     quantity: 100,
     sold: 0,
     description: "General admission, standing room.",
-    entitlements: [{ code: "drink", name: "Welcome drink", kind: "other", quantity: 1, description: "" }],
+    entitlements: [
+      { code: "drink", name: "Welcome drink", kind: "other", quantity: 1, description: "" },
+    ],
   },
   { id: "vip", name: "VIP", price: 80, quantity: 10, sold: 0 },
   { id: "rsvp", name: "Free RSVP", price: 0, kind: "rsvp", quantity: 50, sold: 0 },
@@ -46,10 +48,18 @@ const details: PublicEventDetails = {
 };
 
 const renderPage = (onChooseTickets = vi.fn()) =>
-  render(<EventDetailView event={event} onBack={vi.fn()} onChooseTickets={onChooseTickets} showToast={vi.fn()} />);
+  render(
+    <EventDetailView
+      event={event}
+      onBack={vi.fn()}
+      onChooseTickets={onChooseTickets}
+      showToast={vi.fn()}
+    />,
+  );
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("VITE_GOOGLE_MAPS_EMBED_KEY", "test-google-key");
   service.getPublicEventDetails.mockResolvedValue(details);
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
@@ -66,7 +76,9 @@ describe("fan event page", () => {
     const contact = await screen.findByRole("link", { name: /Contact Fourth Rope/ });
     expect(about.compareDocumentPosition(map) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(map.compareDocumentPosition(contact) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(contact.getAttribute("href")).toBe(`mailto:hello@example.test?subject=${encodeURIComponent("Spring Clash")}`);
+    expect(contact.getAttribute("href")).toBe(
+      `mailto:hello@example.test?subject=${encodeURIComponent("Spring Clash")}`,
+    );
     fireEvent.click(map);
     expect(screen.queryByRole("button", { name: "Close location" })).not.toBeInTheDocument();
     expect(
@@ -77,6 +89,10 @@ describe("fan event page", () => {
         .getAllByTitle("Map of Test Hall")
         .some((mapFrame) => mapFrame.classList.contains("co-dark-google-map")),
     ).toBe(true);
+    expect(screen.getAllByTitle("Map of Test Hall")[0]).toHaveAttribute(
+      "src",
+      expect.stringMatching(/^https:\/\/www\.google\.com\/maps\/embed\/v1\/place\?/),
+    );
     const googleMaps = await screen.findByRole("link", { name: "Open in Google Maps" });
     expect(googleMaps).toHaveAttribute(
       "href",
@@ -114,9 +130,22 @@ describe("fan event page", () => {
     await screen.findByRole("button", { name: /View location/ });
   });
 
+  it("shows a clean location fallback instead of Google's iframe error without a key", async () => {
+    vi.stubEnv("VITE_GOOGLE_MAPS_EMBED_KEY", "");
+    renderPage();
+    const location = await screen.findByRole("button", { name: /View location for Test Hall/ });
+    expect(location.querySelector("iframe")).toBeNull();
+    expect(screen.getByText("Open Google Maps for the live map")).toBeInTheDocument();
+  });
+
   it("past events say they've ended instead of selling", async () => {
     render(
-      <EventDetailView event={{ ...(event as object), isPast: true, status: "Ended", tiers: [] } as never} onBack={vi.fn()} onChooseTickets={vi.fn()} showToast={vi.fn()} />,
+      <EventDetailView
+        event={{ ...(event as object), isPast: true, status: "Ended", tiers: [] } as never}
+        onBack={vi.fn()}
+        onChooseTickets={vi.fn()}
+        showToast={vi.fn()}
+      />,
     );
     expect(screen.getByText("This event has ended.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Get tickets|RSVP/ })).not.toBeInTheDocument();
@@ -184,25 +213,46 @@ describe("ticket screen", () => {
 
   it("a presale code unlocks hidden tickets and travels to checkout", async () => {
     const props = renderTickets({ onUnlockEvent: vi.fn().mockResolvedValue(undefined) });
-    fireEvent.change(screen.getByLabelText("Password, promo or presale code"), { target: { value: "vip24" } });
+    fireEvent.change(screen.getByLabelText("Password, promo or presale code"), {
+      target: { value: "vip24" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(await screen.findByText("Tickets unlocked.")).toBeInTheDocument();
     expect(props.onUnlockEvent).toHaveBeenCalledWith("EV-1", "VIP24");
     fireEvent.click(screen.getByRole("button", { name: "Increase VIP" }));
     fireEvent.click(screen.getByRole("button", { name: /Continue to checkout/ }));
-    expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ id: "vip" }), 1, { accessCode: "VIP24" });
+    expect(props.onContinue).toHaveBeenCalledWith(expect.objectContaining({ id: "vip" }), 1, {
+      accessCode: "VIP24",
+    });
   });
 });
 
 describe("password-protected tickets", () => {
   const locked = {
     ...(event as object),
-    tiers: [{ id: "vip", name: "VIP", price: 80, quantity: 10, sold: 0, visibility: "code", accessCode: "VIP24" }],
+    tiers: [
+      {
+        id: "vip",
+        name: "VIP",
+        price: 80,
+        quantity: 10,
+        sold: 0,
+        visibility: "code",
+        accessCode: "VIP24",
+      },
+    ],
   } as never;
 
   it("hides code-only tickets on the event page and offers the password", () => {
     const onChooseTickets = vi.fn();
-    render(<EventDetailView event={locked} onBack={vi.fn()} onChooseTickets={onChooseTickets} showToast={vi.fn()} />);
+    render(
+      <EventDetailView
+        event={locked}
+        onBack={vi.fn()}
+        onChooseTickets={onChooseTickets}
+        showToast={vi.fn()}
+      />,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Have a password? Enter it" }));
     expect(onChooseTickets).toHaveBeenCalled();
   });
@@ -220,7 +270,9 @@ describe("password-protected tickets", () => {
     };
     render(<TicketSelectView {...(props as never)} />);
     expect(screen.queryByRole("button", { name: "Increase VIP" })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Password, promo or presale code"), { target: { value: "vip24" } });
+    fireEvent.change(screen.getByLabelText("Password, promo or presale code"), {
+      target: { value: "vip24" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(await screen.findByText("Tickets unlocked.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Increase VIP" })).toBeInTheDocument();
@@ -229,8 +281,12 @@ describe("password-protected tickets", () => {
 
 describe("mapQuery", () => {
   it("prefers the street address, then the map point, then venue and city", () => {
-    expect(mapQuery({ venue: "Hall", city: "Atlanta" }, details)).toBe("Test Hall, 123 Peachtree St NE, Atlanta, GA");
-    expect(mapQuery({ venue: "Hall", city: "Atlanta" }, { ...details, address: "" })).toBe("33.759,-84.388");
+    expect(mapQuery({ venue: "Hall", city: "Atlanta" }, details)).toBe(
+      "Test Hall, 123 Peachtree St NE, Atlanta, GA",
+    );
+    expect(mapQuery({ venue: "Hall", city: "Atlanta" }, { ...details, address: "" })).toBe(
+      "33.759,-84.388",
+    );
     expect(mapQuery({ venue: "Hall", city: "Atlanta" }, null)).toBe("Hall, Atlanta");
     expect(mapQuery({ venue: "", city: "" }, null)).toBe("");
   });

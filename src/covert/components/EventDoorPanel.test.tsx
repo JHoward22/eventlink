@@ -78,6 +78,14 @@ beforeEach(() => {
 });
 
 describe("Event › Door", () => {
+  it("keeps optional instructions behind compact help buttons", () => {
+    render(<EventDoorPanel event={event} showToast={vi.fn()} />);
+    expect(screen.queryByText(/Import outside guest lists here/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Help: How Door operations works" }));
+    expect(screen.getByRole("dialog", { name: "How Door operations works" })).toBeInTheDocument();
+    expect(screen.getByText(/Import outside guest lists here/)).toBeInTheDocument();
+  });
+
   it("previews a Posh CSV before saving it as the event's guest list", async () => {
     const showToast = vi.fn();
     render(<EventDoorPanel event={event} showToast={showToast} />);
