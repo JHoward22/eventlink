@@ -59,7 +59,6 @@ const renderPage = (onChooseTickets = vi.fn()) =>
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("VITE_GOOGLE_MAPS_EMBED_KEY", "test-google-key");
   service.getPublicEventDetails.mockResolvedValue(details);
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
@@ -84,6 +83,10 @@ describe("fan event page", () => {
     expect(
       screen.getByRole("button", { name: "Swipe down to close location" }),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Swipe down to close location" })).toHaveClass(
+      "w-[calc(100%+2rem)]",
+      "min-h-16",
+    );
     expect(
       screen
         .getAllByTitle("Map of Test Hall")
@@ -91,7 +94,7 @@ describe("fan event page", () => {
     ).toBe(true);
     expect(screen.getAllByTitle("Map of Test Hall")[0]).toHaveAttribute(
       "src",
-      expect.stringMatching(/^https:\/\/www\.google\.com\/maps\/embed\/v1\/place\?/),
+      `https://maps.google.com/maps?q=${encodeURIComponent("Test Hall, 123 Peachtree St NE, Atlanta, GA")}&z=15&output=embed`,
     );
     const googleMaps = await screen.findByRole("link", { name: "Open in Google Maps" });
     expect(googleMaps).toHaveAttribute(
@@ -130,12 +133,17 @@ describe("fan event page", () => {
     await screen.findByRole("button", { name: /View location/ });
   });
 
-  it("shows a clean location fallback instead of Google's iframe error without a key", async () => {
-    vi.stubEnv("VITE_GOOGLE_MAPS_EMBED_KEY", "");
+  it("uses the working no-key Google Maps embed for the preview and location sheet", async () => {
     renderPage();
     const location = await screen.findByRole("button", { name: /View location for Test Hall/ });
-    expect(location.querySelector("iframe")).toBeNull();
-    expect(screen.getByText("Open Google Maps for the live map")).toBeInTheDocument();
+    expect(location.querySelector("iframe")).toHaveAttribute(
+      "src",
+      expect.stringContaining("output=embed"),
+    );
+    expect(location.querySelector("iframe")?.getAttribute("src")).not.toContain("key=");
+    fireEvent.click(location);
+    expect(screen.getAllByTitle("Map of Test Hall")).toHaveLength(2);
+    expect(screen.getAllByTitle("Map of Test Hall")[1]).toHaveClass("co-dark-google-map");
   });
 
   it("past events say they've ended instead of selling", async () => {
