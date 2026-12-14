@@ -50,7 +50,6 @@ import { getTicketingService } from "../services";
 import type { FeeConfig } from "../services/TicketingService";
 import { serviceFeeFor } from "../fees";
 import { formatEventDate, formatEventTime, formatEventWhen } from "../dates";
-import { googleMapsEmbedUrl } from "../googleMaps";
 import {
   backOrReplaceUiHistory,
   pushUiHistory,
@@ -1999,7 +1998,7 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
   ) : null;
   if (!query) return contact ? <section aria-label="Contact">{contact}</section> : null;
   const encoded = encodeURIComponent(query);
-  const embedUrl = googleMapsEmbedUrl(query, import.meta.env.VITE_GOOGLE_MAPS_EMBED_KEY);
+  const embedUrl = `https://maps.google.com/maps?q=${encoded}&z=15&output=embed`;
   const directionsUrl = `https://www.google.com/maps/dir/?api=1&destination=${encoded}`;
   const appleMapsUrl = `https://maps.apple.com/?daddr=${encoded}&dirflg=d`;
   const venue = details?.venue || event.venue;
@@ -2042,19 +2041,15 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
         aria-label={`View location for ${venue || query}`}
       >
         <div className="relative h-44 w-full overflow-hidden bg-[#1A1A1A] md:h-56">
-          {embedUrl ? (
-            <iframe
-              title={`Map of ${venue || query}`}
-              src={embedUrl}
-              loading="lazy"
-              referrerPolicy="no-referrer-when-downgrade"
-              tabIndex={-1}
-              aria-hidden="true"
-              className="co-dark-google-map pointer-events-none absolute inset-0 h-full w-full border-0"
-            />
-          ) : (
-            <MapFallback venue={venue || query} />
-          )}
+          <iframe
+            title={`Map of ${venue || query}`}
+            src={embedUrl}
+            loading="lazy"
+            referrerPolicy="no-referrer-when-downgrade"
+            tabIndex={-1}
+            aria-hidden="true"
+            className="co-dark-google-map pointer-events-none absolute inset-0 h-full w-full border-0"
+          />
         </div>
         <div className="flex items-center justify-between gap-3 px-4 py-3">
           <div className="min-w-0">
@@ -2104,7 +2099,7 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
                     aria-label="Swipe down to close location"
                     onPointerDown={(pointerEvent) => dragControls.start(pointerEvent)}
                     onClick={() => setOpen(false)}
-                    className="mx-auto mb-4 flex min-h-6 w-24 touch-none items-center justify-center rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                    className="-mx-4 -mt-4 mb-1 flex min-h-16 w-[calc(100%+2rem)] touch-none cursor-grab items-start justify-center rounded-t-[30px] pt-4 active:cursor-grabbing focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-white/60 sm:-mx-5 sm:-mt-5 sm:w-[calc(100%+2.5rem)] sm:pt-5"
                   >
                     <span className="h-1.5 w-16 rounded-full bg-white/25" />
                   </button>
@@ -2120,19 +2115,15 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
                   </div>
 
                   <div className="relative mt-5 h-60 overflow-hidden rounded-2xl border border-white/[0.08] bg-[#151515] sm:h-72">
-                    {embedUrl ? (
-                      <iframe
-                        title={`Map of ${venue || query}`}
-                        src={embedUrl}
-                        loading="lazy"
-                        referrerPolicy="no-referrer-when-downgrade"
-                        tabIndex={-1}
-                        aria-hidden="true"
-                        className="co-dark-google-map pointer-events-none absolute inset-0 h-full w-full border-0"
-                      />
-                    ) : (
-                      <MapFallback venue={venue || query} />
-                    )}
+                    <iframe
+                      title={`Map of ${venue || query}`}
+                      src={embedUrl}
+                      loading="lazy"
+                      referrerPolicy="no-referrer-when-downgrade"
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      className="co-dark-google-map pointer-events-none absolute inset-0 h-full w-full border-0"
+                    />
                     <span className="absolute left-1/2 top-1/2 grid size-11 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full bg-white/20 shadow-xl backdrop-blur-md">
                       <span className="size-5 rounded-full border-[5px] border-white bg-white" />
                     </span>
@@ -2184,20 +2175,6 @@ function EventLocation({ event, details }: { event: Event; details: PublicEventD
           document.body,
         )}
     </section>
-  );
-}
-
-function MapFallback({ venue }: { venue: string }) {
-  return (
-    <div className="absolute inset-0 flex items-center justify-center bg-[radial-gradient(circle_at_center,rgba(245,165,36,0.12),transparent_48%),linear-gradient(145deg,#202020,#0d0d0d)] px-6 text-center">
-      <div>
-        <span className="mx-auto grid size-11 place-items-center rounded-full border border-white/10 bg-black/35 text-[#F5A524] backdrop-blur-xl">
-          <MapPin size={20} />
-        </span>
-        <p className="mt-2 text-[12px] font-semibold text-white/65">{venue}</p>
-        <p className="mt-0.5 text-[10px] text-white/35">Open Google Maps for the live map</p>
-      </div>
-    </div>
   );
 }
 
